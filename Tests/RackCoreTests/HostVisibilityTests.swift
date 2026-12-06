@@ -162,7 +162,13 @@ func hostVisibilityExternalVolumeCanDisconnectAndRestoreInPlace() throws {
                    ProcessInfo.processInfo.environment["PLUGIN_SHELF_TEST_HOST_AU"] == "1"))
 func hostVisibilityCoreAudioRegistrarSeesInstalledHiddenAndRestoredAU() throws {
     let f = try Fixture()
-    let machineScope = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
+    let macOSMajor = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+    #if arch(x86_64)
+    // This headless Intel runner does not discover the fixture in the runner's user library.
+    let machineScope = true
+    #else
+    let machineScope = macOSMajor >= 27
+    #endif
     let systemRoot = Layout().root(.au, user: !machineScope)
     let name = "PluginShelfProbe" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
     let bundle = systemRoot.appendingPathComponent(name + ".component")
@@ -300,7 +306,7 @@ func hostVisibilityCoreAudioRegistrarSeesInstalledHiddenAndRestoredAU() throws {
     if !registered {
         // No vault operation has happened yet. A system that did not register the installed
         // control cannot measure a global registration transition. Keep the native host mandatory.
-        try #require(machineScope, "macOS 15 did not register the installed AU control")
+        try #require(macOSMajor >= 27, "macOS \(macOSMajor) did not register the installed AU control at \(systemRoot.path)")
         print("::notice::This runner did not register the installed ad hoc AU before any vault operation. Global auval transition is unavailable; the independent native AU host is tested in all three states.")
     }
     let vault = Vault(f.layout) { try fixtureWorker($0, admin: true) }
