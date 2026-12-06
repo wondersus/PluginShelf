@@ -46,6 +46,10 @@ final class Model: ObservableObject {
     @Published var savedSearches: [SavedSearch] = []
     @Published var receiptDates: [String: Date] = [:]
     @Published var organizePlan: OrganizationPlan?
+    @Published var hostPanel = false
+    @Published var hostPlan: HostVisibilityPlan?
+    @Published var hostResult: HostVisibilityResult?
+    @Published var hostRoots: [String]
     @Published var plan: Plan?
     @Published var message: String?
     @Published var busy: String?
@@ -65,6 +69,7 @@ final class Model: ObservableObject {
     let defaults: UserDefaults
     init(layout: RackCore.Layout = Layout(), defaults: UserDefaults = .standard) {
         self.layout = layout; self.defaults = defaults
+        hostRoots = defaults.stringArray(forKey: "hostScanFolders") ?? []
         filters = Set(defaults.stringArray(forKey: "protectedPaths") ?? [])
         ignored = Set(defaults.stringArray(forKey: "ignoredReceipts") ?? [])
         favorites = Set(defaults.stringArray(forKey: "catalogFavorites") ?? [])
@@ -255,9 +260,14 @@ final class Model: ObservableObject {
         self.plan = nil
         let items = plan.items.filter { !locked($0.path) }
         run("正在暂存选中项目") { [layout] in
+            let authorizationProgress = self.batchAuthorizationProgress()
+            let id = self.operationID
             let worker = Task.detached {
-                try Vault(layout).stage(items, finder: finder, progress: { path in
-                    Task { @MainActor in self.busy = "正在核对或移动  " + URL(fileURLWithPath: path).lastPathComponent }
+                try Vault(layout).stage(items, finder: finder, authorizationProgress: authorizationProgress, progress: { path in
+                    Task { @MainActor in
+                        guard self.operationID == id, self.busy != nil else { return }
+                        self.busy = "正在核对或移动  " + URL(fileURLWithPath: path).lastPathComponent
+                    }
                 })
             }
             var batch = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
@@ -272,7 +282,11 @@ final class Model: ObservableObject {
     }
     func finish(_ batch: Batch, ids: Set<UUID>, trash: Bool, finder: Bool) {
         run(trash ? "正在移至废纸篓" : "正在恢复原始路径") { [layout] in
-            let result = try await Task.detached { try Vault(layout).finish(batch.id, entries: ids, trash: trash, finder: finder) }.value
+            let authorizationProgress = self.batchAuthorizationProgress()
+            let worker = Task.detached {
+                try Vault(layout).finish(batch.id, entries: ids, trash: trash, finder: finder, authorizationProgress: authorizationProgress)
+            }
+            let result = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
             let selectedEntries = result.entries.filter { ids.contains($0.id) }
             self.transferCatalogSettings(selectedEntries.compactMap { entry in
                 guard entry.state == .restored, let source = entry.organizedPath else { return nil }
@@ -281,6 +295,17 @@ final class Model: ObservableObject {
             self.scanAfterOperation(selectedEntries)
         }
     }
+
+    func batchAuthorizationProgress() -> @Sendable (Int) -> Void {
+        let id = operationID
+        return { count in
+            Task { @MainActor in
+                guard self.operationID == id, self.busy != nil else { return }
+                self.busy = "正在批量授权移动 \(count) 项"
+            }
+        }
+    }
+
     private func scanAfterOperation(_ entries: [Entry]) {
         let issues = entries.filter { !$0.note.isEmpty }
         if !issues.isEmpty { message = "有 \(issues.count) 项需要核查。\n" + issues.prefix(3).map { $0.original + "\n" + $0.note }.joined(separator: "\n\n") }
@@ -321,7 +346,7 @@ final class Model: ObservableObject {
         }
     }
     func cancelWork() { activeTask?.cancel() }
-    private func run(_ title: String, _ work: @escaping () async throws -> Void) {
+    func run(_ title: String, _ work: @escaping () async throws -> Void) {
         guard busy == nil else { return }
         let id = UUID()
         operationID = id

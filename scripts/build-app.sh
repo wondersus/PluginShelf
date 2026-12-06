@@ -6,15 +6,36 @@ sdk_path="$(xcrun --sdk macosx --show-sdk-path)"
 sdk_version="$(xcrun --sdk macosx --show-sdk-version)"
 scratch_path=".build/packaging-sdk-$sdk_version"
 export SDKROOT="$sdk_path"
-build_dir=$(mktemp -d)
-trap 'rm -rf "$build_dir"' EXIT
-bundle="$build_dir/PluginShelf.app"
 output="${DIST_DIR:-dist}"
-mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$output"
+mkdir -p "$output"
+build_dir=$(mktemp -d "$output/.pluginshelf-build.XXXXXXXX")
+bundle="$build_dir/PluginShelf.app"
+app="$output/PluginShelf.app"
+previous_app="$build_dir/previous.app"
+app_published=0
+products_published=0
+cleanup() {
+    local status=$?
+    if (( status != 0 && ! products_published )); then
+        if (( app_published )); then
+            mv "$app" "$build_dir/rejected.app" || return "$status"
+        fi
+        if [[ -e "$previous_app" || -L "$previous_app" ]]; then
+            mv "$previous_app" "$app" || return "$status"
+        fi
+    fi
+    rm -rf "$build_dir"
+}
+trap cleanup EXIT
+mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 read -r -a architectures <<< "${BUILD_ARCHS:-arm64 x86_64}"
 archive=PluginShelf-universal.zip
 if [[ "${#architectures[@]}" -eq 1 ]]; then
     archive="PluginShelf-${architectures[0]}.zip"
+fi
+if [[ -d "$output/$archive" ]]; then
+    printf 'Cannot replace archive directory %s\n' "$output/$archive" >&2
+    exit 1
 fi
 bins=()
 for arch in "${architectures[@]}"; do
@@ -36,8 +57,13 @@ cp Resources/PluginShelf.icns "$bundle/Contents/Resources/PluginShelf.icns"
 codesign --force --sign "${SIGN_IDENTITY:--}" --options runtime --entitlements Resources/Automation.entitlements "$bundle"
 codesign --verify --strict --all-architectures "$bundle"
 ditto -c -k --keepParent "$bundle" "$build_dir/$archive"
-# Only replace the two products owned by this script.
-ditto "$bundle" "$output/PluginShelf.app"
+# Replace the bundle as a unit so a rebuilt App cannot inherit obsolete signed resources.
+if [[ -e "$app" || -L "$app" ]]; then
+    mv "$app" "$previous_app"
+fi
+mv "$bundle" "$app"
+app_published=1
+codesign --verify --strict --all-architectures "$app"
 mv -f "$build_dir/$archive" "$output/$archive"
-codesign --verify --strict --all-architectures "$output/PluginShelf.app"
+products_published=1
 shasum -a 256 "$output/$archive"

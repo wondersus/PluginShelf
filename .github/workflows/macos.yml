@@ -7,7 +7,13 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v5
-      - run: scripts/build-app.sh
+      - name: Build the universal ZIP over previous output
+        run: |
+          obsolete="dist/PluginShelf.app/Contents/Resources/obsolete-ci-fixture.txt"
+          mkdir -p "$(dirname "$obsolete")"
+          touch "$obsolete"
+          scripts/build-app.sh
+          test ! -e "$obsolete"
       - name: Build and verify the universal PKG installer
         run: |
           scripts/build-installer-pkg.py
@@ -22,6 +28,12 @@ jobs:
         with:
           name: PluginShelf-universal
           path: dist/PluginShelf-universal.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: PluginShelf-universal-PKG
+          path: dist/PluginShelf-*-universal.pkg
+          if-no-files-found: error
   verify:
     needs: package
     strategy:
@@ -43,6 +55,10 @@ jobs:
           xcrun --show-sdk-version
           test "$(sw_vers -productVersion | cut -d. -f1)" = "${{ matrix.major }}"
       - run: swift test --disable-xctest
+        env:
+          PLUGIN_SHELF_TEST_ADMIN_BATCH: "1"
+          PLUGIN_SHELF_TEST_HOST_AU: "1"
+          PLUGIN_SHELF_TEST_HOST_VOLUME: "1"
       - uses: actions/download-artifact@v7
         with:
           name: PluginShelf-universal

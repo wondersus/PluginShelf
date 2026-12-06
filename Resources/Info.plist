@@ -8,10 +8,10 @@
 <key>CFBundleIconFile</key><string>PluginShelf.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.5.0</string>
-<key>CFBundleVersion</key><string>18</string>
+<key>CFBundleVersion</key><string>20</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+<key>NSAppleEventsUsageDescription</key><string>PluginShelf 使用系统脚本处理你已确认的文件移动和安装收据操作。</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSDownloadsFolderUsageDescription</key><string>在安装包页面识别下载中的安装文件，并按你的选择归档或恢复。</string>
-<key>NSAppleEventsUsageDescription</key><string>在你启用 Finder 协助后，请 Finder 将选中的插件移入恢复区或恢复原位。</string>
 </dict></plist>

@@ -150,11 +150,11 @@ struct HistoryView: View {
             let allRestorableSelected = !restorableIDs.isEmpty && restorableIDs.isSubset(of: ids)
             let selectedRestorableIDs = ids.intersection(restorableIDs)
             VStack(alignment: .leading, spacing: ShelfMetrics.gap) {
-                ShelfMenu(title: batch.date.formatted(date: .abbreviated, time: .shortened) + " · \(batch.entries.count) 项",
+                ShelfMenu(title: (batch.hostSession == nil ? "" : "宿主隐藏 · ") + batch.date.formatted(date: .abbreviated, time: .shortened) + " · \(batch.entries.count + (batch.hostSession?.extensions.count ?? 0)) 项",
                           symbol: "calendar") {
                     Picker("操作批次", selection: Binding(get: { batch.id }, set: { batchID = $0; ids = [] })) {
                         ForEach(m.history) { entryBatch in
-                            Text(entryBatch.date.formatted(date: .abbreviated, time: .standard) + " · \(entryBatch.entries.count) 项")
+                            Text((entryBatch.hostSession == nil ? "" : "宿主隐藏 · ") + entryBatch.date.formatted(date: .abbreviated, time: .standard) + " · \(entryBatch.entries.count + (entryBatch.hostSession?.extensions.count ?? 0)) 项")
                                 .tag(entryBatch.id)
                         }
                     }.pickerStyle(.inline)
@@ -167,20 +167,32 @@ struct HistoryView: View {
                         .shelfType(.supporting).foregroundStyle(colors.error)
                 }
 
-                List(batch.entries, selection: $ids) { entry in
-                    historyRow(entry)
-                        .tag(entry.id)
-                        .contextMenu {
-                            if entry.state == .organized, let path = entry.organizedPath {
-                                Button("查看整理后的位置") { m.reveal([path]) }
-                            } else if entry.state == .stored {
-                                Button("查看暂存文件") { m.reveal([Vault(m.layout).payload(batch.id, entry).path]) }
-                            } else if entry.state == .trashed, let path = entry.trashPath {
-                                Button("在废纸篓中显示") { m.reveal([path]) }
-                            } else if entry.state == .restored {
-                                Button("查看已恢复文件") { m.reveal([entry.original]) }
+                List(selection: $ids) {
+                    ForEach(batch.entries) { entry in
+                        historyRow(entry)
+                            .tag(entry.id)
+                            .contextMenu {
+                                if entry.state == .organized, let path = entry.organizedPath {
+                                    Button("查看整理后的位置") { m.reveal([path]) }
+                                } else if entry.state == .stored {
+                                    Button("查看暂存文件") { m.reveal([Vault(m.layout).payload(batch.id, entry).path]) }
+                                } else if entry.state == .trashed, let path = entry.trashPath {
+                                    Button("在废纸篓中显示") { m.reveal([path]) }
+                                } else if entry.state == .restored {
+                                    Button("查看已恢复文件") { m.reveal([entry.original]) }
+                                }
+                            }
+                    }
+                    if let session = batch.hostSession {
+                        ForEach(Array(session.extensions.enumerated()), id: \.offset) { _, change in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("AUv3 · " + change.unit.id).shelfType(.label)
+                                Text(change.unit.path).shelfType(.supporting).textSelection(.enabled)
+                                Text(change.note.isEmpty ? extensionStatus(change.state) : change.note)
+                                    .shelfType(.supporting).foregroundStyle(colors.muted)
                             }
                         }
+                    }
                 }
                 .shelfList()
 
@@ -193,8 +205,14 @@ struct HistoryView: View {
                     .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
                     .disabled(restorableIDs.isEmpty)
                     Spacer()
-                    Button("移至废纸篓…", systemImage: "trash") { confirm = true }
-                        .buttonStyle(ShelfButtonStyle(.outlined)).disabled(stored(batch).isEmpty)
+                    if batch.hostSession == nil {
+                        Button("移至废纸篓…", systemImage: "trash") { confirm = true }
+                            .buttonStyle(ShelfButtonStyle(.outlined)).disabled(stored(batch).isEmpty)
+                    }
+                    if batch.hostRecoveryCount > 0, m.hostBatch?.id == batch.id {
+                        Button("恢复整批宿主可见", systemImage: "eye") { m.changeHostVisibility(restoring: true) }
+                            .buttonStyle(ShelfButtonStyle(.outlined))
+                    }
                     Button("恢复原位", systemImage: "arrow.uturn.backward") {
                         m.finish(batch, ids: selectedRestorableIDs, trash: false, finder: finder)
                     }
@@ -211,6 +229,15 @@ struct HistoryView: View {
                             symbol: hasUnreadableRecords ? "exclamationmark.triangle" : "archivebox",
                             description: hasUnreadableRecords ? "查看下方的扫描提示，了解需要核查的批次。" : "停用和目录整理记录会按批次显示。")
                 .modifier(ShelfCard())
+        }
+    }
+
+    private func extensionStatus(_ state: HostExtensionRecord.State) -> String {
+        switch state {
+        case .hidden: return "已停用"
+        case .restored: return "已恢复原设置"
+        case .pending: return "待核对系统设置"
+        case .unchanged: return "保留原设置"
         }
     }
 

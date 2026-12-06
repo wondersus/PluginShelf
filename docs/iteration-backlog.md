@@ -497,3 +497,17 @@
 本机重跑新增的生成与核对步骤耗时 0.514 秒。 [v0.4.7 发布文件](https://github.com/simonli41/PluginShelf/releases/tag/v0.4.7)
 
 本机 macOS 15.5 的 74 项测试全部通过，包含原生窗口、实时只读扫描与临时样本废纸篓检查。默认并行配置也通过。通用 ZIP 和 PKG 所含 App 文件的校验值一致，Apple Silicon 和 Rosetta 的只读自检通过。本机重新打包的通用 ZIP 增加 14 字节，PKG 减少 5 字节。 [独立分支运行记录](https://github.com/simonli41/PluginShelf/actions?query=branch%3Acodex%2Findependent-iteration)
+
+## 2026-12-07
+
+以独立分支的 52 项记录为起点，合入 PluginShelf 0.5.0 构建 20 的最新开发提交。GitHub 发布目标为原仓库分叉 `wondersus/PluginShelf` 的 `codex/independent-iteration`。 [开发版基线](https://github.com/simonli41/PluginShelf/commit/50a8aeea20d4b055f9f528269410fbb5c64ae6c3)
+
+| 需求 | 来源与用户价值 | 实现与验证 |
+| --- | --- | --- |
+| 将批量授权和宿主可见性纳入独立分支 | 构建 20 已加入批量授权、宿主插件隐藏与恢复、外接卷和 AUv3 状态处理。 | 复用构建 20 的批次移动和恢复入口，保留独立分支的取消、恢复冲突说明、选中项结果和一次性设置迁移。恢复区同时显示无法读取的批次和 AUv3 状态。用原生窗口验证隐藏、重开及恢复。用构建 18 生成的旧暂存记录验证新版本仍可读取和逐字节恢复。 |
+| 重复打包时完整替换 App | 用 `ditto` 覆盖已有 App 会留下旧的资源，导致严格签名验证失败。 | 在输出目录的同一卷内生成签名 App 和 ZIP，整体替换 App，再发布 ZIP。ZIP 发布失败时还原上一份 App。通过实际重复打包与注入 ZIP 发布失败验证两条路径。 |
+| 为分支同时生成 ZIP 与 PKG | 已验证的 PKG 也需要能作为工作流产物获取。 | 通用打包作业运行重复打包回归，检查 PKG 安装位置、双架构签名和 App 文件一致性，再分别上传 ZIP 和 PKG。双系统验证继续使用同一通用 ZIP，并在各自系统运行批量授权、临时卷和 Core Audio 测试。 |
+
+本机 macOS 15.5 在 Apple Silicon 下执行 88 项测试并通过，包括原生窗口、真实插件与收据的只读扫描、临时卷和废纸篓。默认并行配置在 Apple Silicon 和 Rosetta 下各执行 82 项并通过。独立 AudioToolbox 宿主在临时自定义目录验证同一 AU 插件可加载、隐藏后不可见、恢复后可加载。图形管理员确认和全局 Core Audio 注册实验各有单独的环境条件。
+
+本机通用 ZIP 为 4,491,167 字节，PKG 为 4,492,337 字节。同机同 SDK 下，对纯构建 20 的包分别增加 49,991 字节（1.13%）和 49,024 字节（1.10%）。应用继续使用系统框架，Swift 包的外部依赖为零。ZIP、PKG 与原始 App 的文件内容一致，两个架构均通过严格签名验证和打包后二进制只读自检。

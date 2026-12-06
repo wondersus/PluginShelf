@@ -11,6 +11,16 @@ public struct Entry: Codable, Identifiable, Sendable {
     public var note: String
     public var trashPath: String?
     public var organizedPath: String?
+    var staysOnSourceVolume: Bool?
+    var volumeUUID: String?
+
+    func matches(_ other: Identity, at path: String) -> Bool {
+        guard let volumeUUID else { return other.sameObject(identity) }
+        let folder = URL(fileURLWithPath: path).deletingLastPathComponent()
+        guard (try? folder.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString) == volumeUUID else { return false }
+        return other.sameObject(identity) || (other.inode == identity.inode && other.mode == identity.mode
+            && other.seconds == identity.seconds && other.nanos == identity.nanos)
+    }
     public enum State: String, Codable, Sendable {
         case planned = "待执行", organized = "已整理", stored = "已停用", restored = "已恢复", trashed = "已移至废纸篓", failed = "未完成", missing = "需核查"
     }
@@ -19,16 +29,29 @@ public struct Batch: Codable, Identifiable, Sendable {
     public let id: UUID
     public let date: Date
     public var entries: [Entry]
+    public internal(set) var hostSession: HostSession?
 }
 
 public struct Vault: Sendable {
     public let layout: Layout
-    public init(_ layout: Layout) { self.layout = layout }
+    private let authorize: BatchMoveAuthorization.Runner
+    let registry: HostExtensionRegistry
+    public init(_ layout: Layout) { self.init(layout, authorize: { try BatchMoveAuthorization.move($0) }) }
+
+    init(_ layout: Layout, registry: HostExtensionRegistry? = nil, authorize: @escaping BatchMoveAuthorization.Runner) {
+        self.layout = layout
+        self.authorize = authorize
+        self.registry = registry ?? (layout.libraries.map(\.path) == Layout().libraries.map(\.path) ? .system : .empty)
+    }
     private var fm: FileManager { .default }
     private var batches: URL { layout.store.appendingPathComponent("Batches") }
     private func folder(_ id: UUID) -> URL { batches.appendingPathComponent(id.uuidString) }
     private func manifest(_ id: UUID) -> URL { folder(id).appendingPathComponent("manifest.json") }
     public func payload(_ batch: UUID, _ item: Entry) -> URL {
+        if item.staysOnSourceVolume == true {
+            return URL(fileURLWithPath: item.original).deletingLastPathComponent()
+                .appendingPathComponent(".PluginShelf-" + item.id.uuidString + ".disabled")
+        }
         if let path = item.organizedPath { return URL(fileURLWithPath: path) }
         return folder(batch).appendingPathComponent(item.id.uuidString).appendingPathComponent(URL(fileURLWithPath: item.original).lastPathComponent)
     }
@@ -51,22 +74,36 @@ public struct Vault: Sendable {
         guard try Identity.read(file.path).isFile else { throw ShelfError("操作记录类型异常") }
         var batch = try JSONDecoder().decode(Batch.self, from: Data(contentsOf: file))
         guard batch.id == id, Set(batch.entries.map(\.id)).count == batch.entries.count else { throw ShelfError("操作记录损坏") }
+        for root in batch.hostSession?.roots ?? [] { try layout.validateHostFolder(root) }
         for i in batch.entries.indices {
             let e = batch.entries[i], dest = payload(id, e)
-            try validatePath(e.original, e.role, e.receipt)
+            guard e.staysOnSourceVolume != true || batch.hostSession != nil else { throw ShelfError("暂存位置异常") }
+            try validatePath(e.original, e.role, e.receipt, session: batch.hostSession)
+            if batch.hostSession != nil && e.organizedPath != nil { throw ShelfError("隐藏记录的目标不正确") }
             if e.organizedPath != nil {
                 try Organizer.validatePaths(layout, from: URL(fileURLWithPath: e.original), to: dest)
             }
-            try plainAncestors(dest)
+            do {
+                try plainAncestors(dest)
+                if batch.hostSession != nil { try plainAncestors(URL(fileURLWithPath: e.original)) }
+            } catch where batch.hostSession != nil {
+                if e.state == .restored || e.state == .failed { continue }
+                batch.entries[i].state = .missing
+                batch.entries[i].note = error.localizedDescription
+                continue
+            }
             if let node = try? Identity.read(dest.path) {
-                if node.sameObject(e.identity) { batch.entries[i].state = e.organizedPath == nil ? .stored : .organized }
+                if e.matches(node, at: dest.path) {
+                    batch.entries[i].state = e.organizedPath == nil ? .stored : .organized
+                    if e.state == .missing { batch.entries[i].note = "" }
+                }
                 else { batch.entries[i].state = .missing; batch.entries[i].note = "暂存位置的文件已被替换" }
             } else if e.state == .planned || e.state == .stored || e.state == .organized || e.state == .missing {
-                if let source = try? Identity.read(e.original), source.sameObject(e.identity) {
+                if let source = try? Identity.read(e.original), e.matches(source, at: e.original) {
                     batch.entries[i].state = e.state == .planned ? .failed : .restored
                 } else {
                     batch.entries[i].state = .missing
-                    batch.entries[i].note = "原位和暂存位置都无法核对，请检查 Finder 废纸篓及备份"
+                    batch.entries[i].note = e.staysOnSourceVolume == true ? "请连接原来的磁盘，并检查原始目录。" : "原位和暂存位置都无法核对，请检查 Finder 废纸篓及备份"
                 }
             }
         }
@@ -79,19 +116,26 @@ public struct Vault: Sendable {
     }
     public func readHistory() throws -> ([Batch], [String]) {
         guard fm.fileExists(atPath: batches.path) else { return ([], []) }
-        return try lock {
-            var records: [Batch] = [], issues: [String] = []
-            for url in try fm.contentsOfDirectory(at: batches, includingPropertiesForKeys: nil) {
-                guard let id = UUID(uuidString: url.lastPathComponent) else { continue }
-                do { records.append(try load(id)) }
-                catch { issues.append("无法读取批次 " + url.path + " · " + error.localizedDescription) }
-            }
-            return (records.sorted { $0.date > $1.date }, issues)
-        }
+        return try lock { try recordsLocked() }
     }
-    private func validatePath(_ path: String, _ role: Role, _ receipt: String?) throws {
+    private func recordsLocked() throws -> ([Batch], [String]) {
+        var records: [Batch] = [], issues: [String] = []
+        for url in try fm.contentsOfDirectory(at: batches, includingPropertiesForKeys: nil) {
+            guard let id = UUID(uuidString: url.lastPathComponent) else { continue }
+            do { records.append(try load(id)) }
+            catch { issues.append("无法读取批次 " + url.path + " · " + error.localizedDescription) }
+        }
+        return (records.sorted { $0.date > $1.date }, issues)
+    }
+    private func validatePath(_ path: String, _ role: Role, _ receipt: String?, session: HostSession? = nil) throws {
         guard path.hasPrefix("/"), !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
               !path.contains("//"), !path.contains("\0"), !path.hasSuffix("/") else { throw ShelfError("路径无效") }
+        if let session {
+            guard role == .plugin, receipt == nil, layout.hostPlugin(path, roots: session.roots) else {
+                throw ShelfError("超出宿主插件目录：" + path)
+            }
+            return
+        }
         let allowed: Bool
         switch role {
         case .plugin: allowed = layout.format(at: path) != nil
@@ -105,84 +149,137 @@ public struct Vault: Sendable {
         }
         guard allowed else { throw ShelfError("超出可操作范围：" + path) }
     }
-    // renamex_np is atomic, refuses collisions and never silently copies across volumes.
-    private func move(_ src: URL, _ dest: URL, finder: Bool) throws {
-        try plainAncestors(src); try plainAncestors(dest)
-        guard renamex_np(src.path, dest.path, UInt32(RENAME_EXCL)) == 0 else {
-            let code = errno
-            if finder && (code == EACCES || code == EPERM) {
-                guard (try Identity.read(src.path)).device == (try Identity.read(dest.deletingLastPathComponent().path)).device,
-                      src.lastPathComponent == dest.lastPathComponent else { throw ShelfError("授权移动仅支持同一卷上的同名项目") }
-                let script = """
-                on run argv
-                    set sourceItem to POSIX file (item 1 of argv) as alias
-                    set targetFolder to POSIX file (item 2 of argv) as alias
-                    tell application "Finder" to move sourceItem to targetFolder without replacing
-                end run
-                """
-                let p = Process(), errors = Pipe()
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-                p.arguments = ["-e", script, src.path, dest.deletingLastPathComponent().path]
-                p.standardError = errors; p.standardOutput = FileHandle.nullDevice
-                try p.run()
-                let data = errors.fileHandleForReading.readDataToEndOfFile()
-                p.waitUntilExit()
-                guard p.terminationStatus == 0 else { throw ShelfError(String(decoding: data, as: UTF8.self)) }
-                return
-            }
-            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+    // An ordinary same-volume rename always gets the first opportunity and never overwrites a file.
+    private func move(_ source: URL, _ destination: URL) throws {
+        try plainAncestors(source)
+        try plainAncestors(destination)
+        guard renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
     }
+
+    /// False means the original file is still in place, queued for this batch's single authorization.
+    private func moveOrQueue(_ source: URL, to destination: URL, expected: Identity, index: Int,
+                             assisted: Bool, requiresEmptyDirectory: Bool = false,
+                             pending: inout [AssistedMove]) throws -> Bool {
+        do {
+            try move(source, destination)
+            return true
+        } catch let error as POSIXError where assisted && !expected.isLink && (error.code == .EACCES || error.code == .EPERM) {
+            pending.append(try AssistedMove(index: index, from: source, to: destination, expected: expected,
+                                            requiresEmptyDirectory: requiresEmptyDirectory))
+            return false
+        }
+    }
+
+    private func completeAssisted(_ pending: [AssistedMove], batch: inout Batch, restoring: Bool,
+                                  authorizationProgress: (Int) -> Void) throws {
+        guard !pending.isEmpty else { return }
+        let results: BatchMoveAuthorization.Results
+        let batchError: String?
+        do {
+            try Task.checkCancellation()
+            authorizationProgress(pending.count)
+            results = try authorize(pending)
+            batchError = nil
+        } catch {
+            results = [:]
+            batchError = error is CancellationError ? "本次批量移动已取消" : error.localizedDescription
+        }
+        // Reconcile the actual files even when the broker exits after moving only part of the batch.
+        for request in pending {
+            let i = request.index
+            let entry = batch.entries[i]
+            let source = URL(fileURLWithPath: request.source.path).appendingPathComponent(request.name)
+            let target = URL(fileURLWithPath: request.destination.path).appendingPathComponent(request.targetName)
+            let arrived = (try? entry.matches(Identity.read(target.path), at: target.path)) == true
+            let departed: Bool
+            do { departed = try !entry.matches(Identity.read(source.path), at: source.path) }
+            catch let error as POSIXError where error.code == .ENOENT { departed = true }
+            catch { departed = false }
+            if arrived && departed {
+                batch.entries[i].state = restoring ? .restored : .stored
+                batch.entries[i].note = ""
+            } else {
+                if !restoring { batch.entries[i].state = .failed }
+                batch.entries[i].note = results[String(i)] ?? batchError ?? "无法核实移动结果，请检查两个位置后重试"
+            }
+            try save(batch)
+        }
+    }
+
     public func stage(_ items: [Candidate], finder: Bool = false,
                       owners: (String) throws -> Set<String> = { try Receipts().ownership(of: $0) },
+                      authorizationProgress: (Int) -> Void = { _ in },
                       progress: (String) -> Void = { _ in }) throws -> Batch {
         guard !items.isEmpty, Set(items.map(\.path)).count == items.count else { throw ShelfError("请选择互不重复的项目") }
         return try lock {
             var batch = Batch(id: UUID(), date: Date(), entries: [])
-            for item in items {
-                try validatePath(item.path, item.role, item.receipt)
-                batch.entries.append(Entry(id: UUID(), original: item.path, role: item.role, receipt: item.receipt,
-                                           identity: item.identity, state: .planned, note: ""))
-            }
-            try fm.createDirectory(at: folder(batch.id), withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-            try save(batch)
-            for i in batch.entries.indices {
-                let entry = batch.entries[i], src = URL(fileURLWithPath: entry.original), dest = payload(batch.id, entry)
-                do {
-                    try Task.checkCancellation()
-                    progress(entry.original)
-                    try Task.checkCancellation()
-                    try plainAncestors(src)
-                    guard try Identity.read(src.path) == entry.identity else { throw ShelfError("预览后文件发生变化，请重新扫描") }
-                    if [.support, .preference].contains(entry.role) && !entry.identity.isFile { throw ShelfError("关联文件类型已变化") }
-                    if entry.role == .emptyDirectory {
-                        guard entry.identity.isDirectory, try fm.contentsOfDirectory(atPath: src.path).isEmpty else { throw ShelfError("目录并非空目录") }
-                    }
-                    if entry.role == .preference {
-                        guard try items[i].accepts(owners(src.path)) else { throw ShelfError("偏好文件存在其他收据归属") }
-                    } else if let id = entry.receipt {
-                        try verifyTree(src, receipt: id, owners: owners)
-                    }
-                    try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-                    guard try Identity.read(src.path) == entry.identity else { throw ShelfError("核对期间文件发生变化") }
-                    // A Finder alias to a symlink may resolve its target. Keep links on the native move path.
-                    try move(src, dest, finder: finder && !entry.identity.isLink)
-                    guard try Identity.read(dest.path).sameObject(entry.identity) else { throw ShelfError("移动结果需人工核对") }
-                    batch.entries[i].state = .stored
-                } catch is CancellationError where Task.isCancelled {
-                    for remaining in i..<batch.entries.endIndex {
-                        batch.entries[remaining].state = .failed
-                        batch.entries[remaining].note = "已取消此项目的移动"
-                    }
-                    try save(batch)
-                    break
-                } catch {
-                    batch.entries[i].state = .failed; batch.entries[i].note = error.localizedDescription
-                }
-                try save(batch)
-            }
+            try stageItems(items, in: &batch, create: true, finder: finder, owners: owners, authorizationProgress: authorizationProgress, progress: progress)
             return batch
         }
+    }
+
+    private func createFolder(_ id: UUID) throws {
+        try fm.createDirectory(at: folder(id), withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    }
+
+    private func stageItems(_ items: [Candidate], in batch: inout Batch, create: Bool, finder: Bool,
+                            owners: (String) throws -> Set<String>, authorizationProgress: (Int) -> Void,
+                            progress: (String) -> Void) throws {
+        let offset = batch.entries.count
+        let storeDevice = try Identity.read(batches.path).device
+        for item in items {
+            try validatePath(item.path, item.role, item.receipt, session: batch.hostSession)
+            let external = batch.hostSession != nil && storeDevice != item.identity.device
+            let parent = URL(fileURLWithPath: item.path).deletingLastPathComponent()
+            let volume = external ? try? parent.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString : nil
+            batch.entries.append(Entry(id: UUID(), original: item.path, role: item.role, receipt: item.receipt,
+                                       identity: item.identity, state: .planned, note: "",
+                                       staysOnSourceVolume: external ? true : nil, volumeUUID: volume))
+        }
+        if create { try createFolder(batch.id) }
+        try save(batch)
+        var pending: [AssistedMove] = []
+        for i in offset..<batch.entries.count {
+            let entry = batch.entries[i], src = URL(fileURLWithPath: entry.original), dest = payload(batch.id, entry)
+            do {
+                try Task.checkCancellation()
+                progress(entry.original)
+                try Task.checkCancellation()
+                try plainAncestors(src)
+                guard try Identity.read(src.path) == entry.identity else { throw ShelfError("预览后文件发生变化，请重新扫描") }
+                if [.support, .preference].contains(entry.role) && !entry.identity.isFile { throw ShelfError("关联文件类型已变化") }
+                if entry.role == .emptyDirectory {
+                    guard entry.identity.isDirectory, try fm.contentsOfDirectory(atPath: src.path).isEmpty else { throw ShelfError("目录并非空目录") }
+                }
+                if entry.role == .preference {
+                    guard try items[i - offset].accepts(owners(src.path)) else { throw ShelfError("偏好文件存在其他收据归属") }
+                } else if let id = entry.receipt {
+                    try verifyTree(src, receipt: id, owners: owners)
+                }
+                if entry.staysOnSourceVolume != true {
+                    try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+                }
+                guard try Identity.read(src.path) == entry.identity else { throw ShelfError("核对期间文件发生变化") }
+                if try moveOrQueue(src, to: dest, expected: entry.identity, index: i, assisted: finder,
+                                   requiresEmptyDirectory: entry.role == .emptyDirectory, pending: &pending) {
+                    guard try Identity.read(dest.path).sameObject(entry.identity) else { throw ShelfError("移动结果需人工核对") }
+                    batch.entries[i].state = .stored
+                }
+            } catch is CancellationError where Task.isCancelled {
+                for remaining in i..<batch.entries.endIndex {
+                    batch.entries[remaining].state = .failed
+                    batch.entries[remaining].note = "已取消此项目的移动"
+                }
+                try save(batch)
+                break
+            } catch {
+                batch.entries[i].state = .failed; batch.entries[i].note = error.localizedDescription
+            }
+            try save(batch)
+        }
+        try completeAssisted(pending, batch: &batch, restoring: false, authorizationProgress: authorizationProgress)
     }
     public func organize(_ plan: OrganizationPlan,
                          owners: (String) throws -> Set<String> = { try Receipts().ownership(of: $0) }) throws -> Batch {
@@ -202,7 +299,7 @@ public struct Vault: Sendable {
                     let identity = try Organizer.check(layout, from: source, to: destination, owners: owners)
                     guard identity == item.identity else { throw ShelfError("预览后源插件发生变化") }
                     try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try move(source, destination, finder: false)
+                    try move(source, destination)
                     batch.entries[index].state = .organized
                 } catch {
                     batch.entries[index].state = .failed
@@ -234,43 +331,153 @@ public struct Vault: Sendable {
         }
         if let failure { throw failure }
     }
-    public func finish(_ id: UUID, entries: Set<UUID>, trash: Bool, finder: Bool = false) throws -> Batch {
+    public func finish(_ id: UUID, entries: Set<UUID>, trash: Bool, finder: Bool = false,
+                       authorizationProgress: (Int) -> Void = { _ in }) throws -> Batch {
         try lock {
             var batch = try load(id)
-            for i in batch.entries.indices where entries.contains(batch.entries[i].id) {
-                let state = batch.entries[i].state
-                guard state == .stored || (!trash && state == .organized) else { continue }
-                let item = batch.entries[i], source = payload(id, item)
-                do {
-                    try plainAncestors(source)
-                    guard try Identity.read(source.path).sameObject(item.identity) else { throw ShelfError("暂存项目身份已变化") }
-                    if trash {
-                        var trashURL: NSURL?
-                        try fm.trashItem(at: source, resultingItemURL: &trashURL)
-                        batch.entries[i].trashPath = trashURL?.path
-                        batch.entries[i].state = .trashed
-                    } else {
-                        let dest = URL(fileURLWithPath: item.original)
-                        try plainAncestors(dest)
-                        try move(source, dest, finder: finder && !item.identity.isLink)
-                        batch.entries[i].state = .restored
-                    }
-                    batch.entries[i].note = ""
-                } catch let error as POSIXError where !trash && error.code == .EEXIST {
-                    batch.entries[i].note = "原位置已有同名项目。移开该项目后，可再次恢复。"
-                } catch let error as POSIXError where !trash && (error.code == .ENOENT || error.code == .ENOTDIR) {
-                    let folder = URL(fileURLWithPath: item.original).deletingLastPathComponent().path
-                    let folderAvailable = (try? Identity.read(folder).isDirectory) == true
-                    batch.entries[i].note = folderAvailable ? error.localizedDescription
-                        : "原位置的文件夹不可用。恢复以下文件夹后再试。\n" + folder
-                } catch { batch.entries[i].note = error.localizedDescription }
-                try save(batch)
-            }
+            guard !trash || batch.hostSession == nil else { throw ShelfError("宿主隐藏批次可恢复原位") }
+            try finishItems(&batch, entries: entries, trash: trash, finder: finder, authorizationProgress: authorizationProgress)
             return batch
         }
+    }
+
+    private func finishItems(_ batch: inout Batch, entries: Set<UUID>, trash: Bool, finder: Bool,
+                             authorizationProgress: (Int) -> Void) throws {
+        var pending: [AssistedMove] = []
+        for i in batch.entries.indices where entries.contains(batch.entries[i].id) {
+            let state = batch.entries[i].state
+            guard state == .stored || (!trash && state == .organized) else { continue }
+            let item = batch.entries[i], source = payload(batch.id, item)
+            do {
+                try Task.checkCancellation()
+                try plainAncestors(source)
+                let actual = try Identity.read(source.path)
+                guard item.matches(actual, at: source.path) else { throw ShelfError("暂存项目身份已变化") }
+                if trash {
+                    var trashURL: NSURL?
+                    try fm.trashItem(at: source, resultingItemURL: &trashURL)
+                    batch.entries[i].trashPath = trashURL?.path
+                    batch.entries[i].state = .trashed
+                } else {
+                    let dest = URL(fileURLWithPath: item.original)
+                    try plainAncestors(dest)
+                    if try moveOrQueue(source, to: dest, expected: actual, index: i, assisted: finder, pending: &pending) {
+                        batch.entries[i].state = .restored
+                    }
+                }
+                batch.entries[i].note = ""
+            } catch let error as POSIXError where !trash && error.code == .EEXIST {
+                batch.entries[i].note = "原位置已有同名项目。移开该项目后，可再次恢复。"
+            } catch let error as POSIXError where !trash && (error.code == .ENOENT || error.code == .ENOTDIR) {
+                let folder = URL(fileURLWithPath: item.original).deletingLastPathComponent().path
+                let folderAvailable = (try? Identity.read(folder).isDirectory) == true
+                batch.entries[i].note = folderAvailable ? error.localizedDescription
+                    : "原位置的文件夹不可用。恢复以下文件夹后再试。\n" + folder
+            } catch { batch.entries[i].note = error.localizedDescription }
+            try save(batch)
+        }
+        try completeAssisted(pending, batch: &batch, restoring: true, authorizationProgress: authorizationProgress)
     }
 }
 
 extension Receipts {
     public func ownership(of path: String) throws -> Set<String> { try owners(path) }
+}
+
+extension Vault {
+    public func hideFromHosts(_ plan: HostVisibilityPlan, expectedSession: UUID?,
+                              protected: Set<String> = [], authorizationProgress: (Int) -> Void = { _ in }) throws -> Batch {
+        try lock {
+            let (records, issues) = try recordsLocked()
+            guard issues.isEmpty else { throw ShelfError(issues.joined(separator: "\n")) }
+            let active = records.filter { $0.hostRecoveryCount > 0 }
+            guard active.count <= 1, active.first?.id == expectedSession else {
+                throw ShelfError("宿主隐藏记录已改变，请刷新插件库后重试")
+            }
+            let isNew = active.isEmpty
+            var batch = active.first ?? Batch(id: UUID(), date: Date(), entries: [], hostSession: HostSession(roots: []))
+            for root in plan.roots { try layout.validateHostFolder(root) }
+            var session = batch.hostSession ?? HostSession(roots: [])
+            session.roots = Set(session.roots + plan.roots).sorted()
+            batch.hostSession = session
+            let reserved = Set(batch.entries.filter { [.stored, .missing, .planned].contains($0.state) }.map(\.original))
+            let files = plan.files.filter { !reserved.contains($0.path) && !HostVisibilityPlan.protects($0.path, protected) }
+            let pendingUnits = Set((batch.hostSession?.extensions ?? []).filter(\.needsRestore).map(\.unit.id))
+            let units = plan.extensions.filter { !pendingUnits.contains($0.id) && !HostVisibilityPlan.protects($0.path, protected) }
+            guard !files.isEmpty || !units.isEmpty else { throw ShelfError("没有可继续隐藏的项目。若同名插件占用了原位，请在恢复前移开新副本。") }
+            try Task.checkCancellation()
+            try stageItems(files, in: &batch, create: isNew, finder: true, owners: { _ in [] }, authorizationProgress: authorizationProgress, progress: { _ in })
+            for unit in units {
+                if Task.isCancelled { break }
+                // Capture the exact pre-existing election before making a system change.
+                let index = session.extensions.count
+                var change = HostExtensionRecord(unit: unit)
+                do {
+                    guard try registry.current(unit).election == unit.election, unit.election != .ignore else {
+                        throw ShelfError("预览后 AUv3 启用设置已改变")
+                    }
+                } catch {
+                    change.state = .unchanged
+                    change.note = error.localizedDescription
+                }
+                session.extensions.append(change)
+                batch.hostSession = session
+                try save(batch)
+                guard change.state == .pending else { continue }
+                do {
+                    try registry.set(unit, .ignore)
+                    guard try registry.current(unit).election == .ignore else { throw ShelfError("系统未确认停用此 AUv3") }
+                    change.state = .hidden
+                } catch {
+                    if let actual = try? registry.current(unit).election {
+                        change.state = actual == .ignore ? .hidden : .unchanged
+                    }
+                    change.note = error.localizedDescription
+                }
+                session.extensions[index] = change
+                batch.hostSession = session
+                try save(batch)
+            }
+            return batch
+        }
+    }
+
+    public func restoreHostVisibility(_ id: UUID, authorizationProgress: (Int) -> Void = { _ in }) throws -> Batch {
+        try lock {
+            var batch = try load(id)
+            guard var session = batch.hostSession else { throw ShelfError("请选择宿主隐藏记录") }
+            try finishItems(&batch, entries: Set(batch.entries.map(\.id)), trash: false, finder: true, authorizationProgress: authorizationProgress)
+            for index in session.extensions.indices where session.extensions[index].needsRestore {
+                if Task.isCancelled { break }
+                var change = session.extensions[index]
+                let unit = change.unit
+                do {
+                    let current = try registry.current(unit)
+                    if current.election == .ignore {
+                        try registry.set(unit, unit.election)
+                        guard try registry.current(unit).election == unit.election else { throw ShelfError("系统未确认恢复此 AUv3") }
+                    }
+                    change.state = .restored
+                    change.note = current.election == .ignore || current.election == unit.election ? "" : "保留了在系统中另行设置的启用状态"
+                } catch { change.note = error.localizedDescription }
+                session.extensions[index] = change
+                batch.hostSession = session
+                try save(batch)
+            }
+            return batch
+        }
+    }
+
+    public func hostRegistrationNotices(in batch: Batch) -> [String] {
+        var notices = (batch.hostSession?.extensions ?? []).filter { $0.state == .hidden && registry.stillEnumerated($0.unit) }
+            .map { "Core Audio 仍列出此 AUv3，请在宿主中核对 · " + $0.unit.path }
+        let units = Set(batch.entries.filter { $0.state == .stored && $0.original.lowercased().hasSuffix(".component") }.map(\.original))
+        if !units.isEmpty, layout.libraries.map(\.path) == Layout().libraries.map(\.path) {
+            do {
+                let remaining = try units.intersection(HostExtensionRegistry.registeredAUFiles())
+                notices += remaining.sorted().map { "Core Audio 缓存仍列出此插件，请在重开宿主后重新扫描 · " + $0 }
+            } catch { notices.append("无法检查 Core Audio 缓存 · " + error.localizedDescription) }
+        }
+        return notices
+    }
 }

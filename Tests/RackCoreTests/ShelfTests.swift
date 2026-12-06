@@ -4,7 +4,7 @@ import os
 import Testing
 @testable import RackCore
 
-private final class Fixture {
+final class Fixture {
     let fm = FileManager.default
     let root: URL
     let layout: Layout
