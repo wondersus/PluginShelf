@@ -1,14 +1,37 @@
 import Combine
+import InstallerShelfCore
 import InstallerShelfWorkflow
 import RackCore
 import SwiftUI
+
+enum PluginShelfIdentity {
+    static let displayName = "PluginShelf"
+    static let storageName = "PluginShelf Independent"
+    static let bundleIdentifier = "org.pluginshelf.independent.desktop"
+
+    static let layout = Layout(store: FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support", isDirectory: true)
+        .appendingPathComponent(storageName, isDirectory: true))
+
+    static var installerLocations: ShelfLocations {
+        ShelfLocations(downloads: ShelfLocations.standard.downloads,
+                       stateDirectory: layout.store.appendingPathComponent("Installers", isDirectory: true),
+                       archiveNamespace: .independent)
+    }
+
+    static let defaults: UserDefaults = {
+        // A packaged launch already has the fork's preference domain.
+        if Bundle.main.bundleIdentifier == bundleIdentifier { return .standard }
+        return UserDefaults(suiteName: bundleIdentifier) ?? .standard
+    }()
+}
 
 @main
 enum Launcher {
     @MainActor static func main() {
         if CommandLine.arguments.contains("--check") {
-            let catalog = scan(Layout())
-            print("PluginShelf · " + ProcessInfo.processInfo.operatingSystemVersionString)
+            let catalog = scan(PluginShelfIdentity.layout)
+            print(PluginShelfIdentity.displayName + " · " + ProcessInfo.processInfo.operatingSystemVersionString)
             print("Plugins: \(catalog.plugins.count), scan warnings: \(catalog.warnings.count)")
             print("Vendor metadata: \(catalog.plugins.filter { $0.metadata?.vendor != nil }.count)")
             let vendorsFromFolders = catalog.plugins.count {
@@ -26,15 +49,16 @@ enum Launcher {
 }
 
 struct PluginShelfApp: App {
-    @State private var model = Model()
-    @StateObject private var installers = ShelfModel()
-    @AppStorage(ShelfAppearance.storageKey) private var appearance: ShelfAppearance = .system
+    @State private var model = Model(layout: PluginShelfIdentity.layout, defaults: PluginShelfIdentity.defaults)
+    @StateObject private var installers = ShelfModel(store: ShelfStore(locations: PluginShelfIdentity.installerLocations))
+    @AppStorage(ShelfAppearance.storageKey, store: PluginShelfIdentity.defaults) private var appearance: ShelfAppearance = .system
 
     var body: some Scene {
-        Window("PluginShelf", id: "main") {
+        Window(PluginShelfIdentity.displayName, id: "main") {
             ShelfWindow(installers: installers, appearance: $appearance)
                 .equatable()
                 .environment(model).environmentObject(installers)
+                .defaultAppStorage(PluginShelfIdentity.defaults)
                 .frame(minWidth: 890, minHeight: 560)
                 .shelfAppearance(appearance)
                 .task { if !model.inventoryReady { model.start() } }
@@ -159,7 +183,7 @@ private struct ShelfWindow: View, Equatable {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 ShelfMark()
-                Text("PluginShelf")
+                Text(PluginShelfIdentity.displayName)
                     .shelfType(.prominentTitle)
                     .foregroundStyle(colors.ink).lineLimit(1).minimumScaleFactor(0.76)
             }

@@ -3,12 +3,13 @@
 <plist version="1.0"><dict>
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
 <key>CFBundleExecutable</key><string>PluginShelf</string>
-<key>CFBundleIdentifier</key><string>org.pluginshelf.desktop</string>
+<key>CFBundleIdentifier</key><string>org.pluginshelf.independent.desktop</string>
 <key>CFBundleName</key><string>PluginShelf</string>
+<key>CFBundleDisplayName</key><string>PluginShelf</string>
 <key>CFBundleIconFile</key><string>PluginShelf.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0.0</string>
-<key>CFBundleVersion</key><string>30</string>
+<key>CFBundleShortVersionString</key><string>1.0.1</string>
+<key>CFBundleVersion</key><string>31</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 <key>NSAppleEventsUsageDescription</key><string>PluginShelf 使用系统脚本处理你已确认的文件移动和安装收据操作。</string>

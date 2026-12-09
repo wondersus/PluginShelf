@@ -21,7 +21,8 @@ struct PluginRecognitionSheet: View {
     }
 
     var body: some View {
-        ShelfSheet(title: "插件安装包识别", subtitle: "检查「\(model.folderName)」和「安装包归档」。磁盘映像会以只读方式打开。") {
+        ShelfSheet(title: "插件安装包识别",
+                   subtitle: "检查「\(model.folderName)」和「\(model.locations.archive.lastPathComponent)」。磁盘映像会以只读方式打开。") {
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
                     Text(status).shelfType(.control).lineLimit(1).truncationMode(.middle).help(status)

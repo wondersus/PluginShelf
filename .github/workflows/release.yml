@@ -1,13 +1,9 @@
-name: Publish PluginShelf release
+name: Prepare PluginShelf release
 on:
-  push:
-    branches: [main]
-    paths: [Resources/Info.plist]
   workflow_dispatch:
     inputs:
       version:
-        description: Version in Resources/Info.plist to publish
-        default: '1.0.0'
+        description: Version in Resources/Info.plist for the release draft
         required: true
         type: string
 
@@ -23,7 +19,6 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: macos-15-intel
     outputs:
-      publish: ${{ steps.version.outputs.publish }}
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
@@ -35,44 +30,30 @@ jobs:
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
         run: |
-          expected="${REQUESTED_VERSION:-1.0.0}"
+          expected="$REQUESTED_VERSION"
           [[ "$expected" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
           build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Resources/Info.plist)
           if [[ "$version" != "$expected" ]]; then
-            if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-              printf 'This push did not select release %s.\n' "$expected"
-              exit 0
-            fi
             printf 'Requested version %s does not match %s.\n' "$expected" "$version" >&2
             exit 1
           fi
           [[ "$build" =~ ^[0-9]+$ ]]
-          if [[ "$version" == "1.0.0" ]]; then
-            [[ "$build" == "27" ]]
-          fi
-          printf 'publish=true\nversion=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - name: Run release tests
-        if: steps.version.outputs.publish == 'true'
-        run: swift test -c release -Xswiftc -Osize --disable-xctest
+        run: scripts/swift-project.sh test -c release -Xswiftc -Osize --disable-xctest --no-parallel
       - name: Build and verify the universal packages
-        if: steps.version.outputs.publish == 'true'
         env:
           DIST_DIR: dist/release
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           scripts/build-app.sh
           python3 scripts/build-installer-pkg.py
-          if /usr/bin/arch -arm64 /usr/bin/true 2>/dev/null && /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
-            python3 scripts/verify-build.py "$DIST_DIR"
-          else
-            python3 scripts/verify-build.py "$DIST_DIR" --skip-smoke
-            "$DIST_DIR/PluginShelf.app/Contents/MacOS/PluginShelf" --check
-          fi
+          python3 scripts/verify-build.py "$DIST_DIR" --skip-smoke
+          "$DIST_DIR/PluginShelf.app/Contents/MacOS/PluginShelf" --check
           cd "$DIST_DIR"
           shasum -a 256 "PluginShelf-$VERSION-universal.zip" "PluginShelf-$VERSION-universal.pkg" > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
-        if: steps.version.outputs.publish == 'true'
         with:
           name: PluginShelf-release-assets
           if-no-files-found: error
@@ -81,9 +62,8 @@ jobs:
             dist/release/PluginShelf-${{ steps.version.outputs.version }}-universal.pkg
             dist/release/SHA256SUMS.txt
 
-  publish:
+  draft:
     needs: package
-    if: needs.package.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -95,7 +75,7 @@ jobs:
         with:
           name: PluginShelf-release-assets
           path: dist/release
-      - name: Publish verified packages
+      - name: Upload and reverify the draft packages
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

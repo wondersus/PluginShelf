@@ -13,6 +13,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+SWIFT_PROJECT = ROOT / "scripts" / "swift-project.sh"
 MODULES = ("RackCore", "InstallerShelfCore", "InstallerShelfWorkflow", "PluginShelf")
 SCENARIOS = ("first", "steady", "rapid", "alternate")
 OBSERVATION_SECONDS = 0.25
@@ -133,10 +134,10 @@ def build_probe(options, executable, log):
     env.pop("PLUGIN_SHELF_NATIVE_UI", None)
     source = options.source.resolve()
     if not options.skip_build:
-        subprocess.run(["swift", "test", "-c", "release", "-Xswiftc", "-Osize", "--disable-xctest",
+        subprocess.run([SWIFT_PROJECT, "test", "-c", "release", "-Xswiftc", "-Osize", "--disable-xctest",
                         "--filter", "shelfPalettePreservesReadingContrast"],
                        cwd=source, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
-    build = Path(subprocess.check_output(["swift", "build", "-c", "release", "--show-bin-path"],
+    build = Path(subprocess.check_output([SWIFT_PROJECT, "build", "-c", "release", "--show-bin-path"],
                                          cwd=source, env=env, text=True).strip())
     objects = []
     for module in MODULES:
@@ -145,7 +146,8 @@ def build_probe(options, executable, log):
             raise SystemExit(f"Missing compiled release objects for {module}. Run without --skip-build.")
         objects.extend(compiled)
     probe = "SidebarRevealBenchmark.swift" if options.sidebar_reveal else "NavigationBenchmark.swift"
-    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-target", f"{platform.machine()}-apple-macos15.0",
+    sdk = subprocess.check_output([SWIFT_PROJECT, "sdk-path"], cwd=source, env=env, text=True).strip()
+    subprocess.run(["xcrun", "swiftc", "-sdk", sdk, "-parse-as-library", "-target", f"{platform.machine()}-apple-macos15.0",
                     "-I", str(build / "Modules"), "-I", str(source / "Sources" / "CArchive"),
                     str(ROOT / "Tests" / "Support" / probe),
                     *map(str, objects), "-larchive", "-o", str(executable)],
@@ -202,6 +204,7 @@ def main():
         "revision": revision,
         "platform": platform.platform(),
         "machine": platform.machine(),
+        "sdk": subprocess.check_output([SWIFT_PROJECT, "sdk-version"], text=True).strip(),
         "requested_hz": 60,
         "median_refresh_interval_ms": refresh_ms,
         "observation_window_ms": OBSERVATION_SECONDS * 1_000,

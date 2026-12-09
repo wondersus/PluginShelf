@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+SWIFT_PROJECT = ROOT / "scripts" / "swift-project.sh"
 MODULES = ("RackCore", "InstallerShelfCore", "InstallerShelfWorkflow", "PluginShelf")
 
 
@@ -28,17 +29,18 @@ def main():
     with output.open("w", encoding="utf-8") as log, tempfile.TemporaryDirectory(prefix="shelf-native-soak-", dir="/private/tmp") as name:
         fixture = Path(name)
         if not options.skip_build:
-            subprocess.run(["swift", "test", "-c", "release", "--disable-xctest",
+            subprocess.run([SWIFT_PROJECT, "test", "-c", "release", "-Xswiftc", "-Osize", "--disable-xctest",
                             "--filter", "shelfPalettePreservesReadingContrast"], env=env, cwd=ROOT,
                            stdout=log, stderr=subprocess.STDOUT, check=True)
-        build = Path(subprocess.check_output(["swift", "build", "-c", "release", "--show-bin-path"],
+        build = Path(subprocess.check_output([SWIFT_PROJECT, "build", "-c", "release", "--show-bin-path"],
                                              cwd=ROOT, text=True).strip())
         files = [file for module in MODULES for file in sorted((build / f"{module}.build").glob("*.swift.o"))]
         for module in MODULES:
             if not any(file.parent.name == f"{module}.build" for file in files):
                 raise SystemExit(f"Missing compiled objects for {module}. See {output}")
         executable = fixture / "NativeSoak"
-        subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-target", f"{platform.machine()}-apple-macos15.0",
+        sdk = subprocess.check_output([SWIFT_PROJECT, "sdk-path"], cwd=ROOT, env=env, text=True).strip()
+        subprocess.run(["xcrun", "swiftc", "-sdk", sdk, "-parse-as-library", "-target", f"{platform.machine()}-apple-macos15.0",
                         "-I", str(build / "Modules"), "-I", str(ROOT / "Sources" / "CArchive"),
                         str(ROOT / "Tests" / "Support" / "NativeSoak.swift"),
                         *map(str, files), "-larchive", "-o", str(executable)],

@@ -2,37 +2,36 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MACOSX_DEPLOYMENT_TARGET=15.0
-sdk_path="$(xcrun --sdk macosx --show-sdk-path)"
-sdk_version="$(xcrun --sdk macosx --show-sdk-version)"
+sdk_path="$(scripts/swift-project.sh sdk-path)"
+sdk_version="$(xcrun --sdk "$sdk_path" --show-sdk-version)"
 scratch_path=".build/packaging-sdk-$sdk_version"
-export SDKROOT="$sdk_path"
+export PLUGIN_SHELF_SDK="$sdk_path"
 build_dir=$(mktemp -d)
 trap 'rm -rf "$build_dir"' EXIT
-bundle="$build_dir/PluginShelf.app"
+app_name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' Resources/Info.plist)
+[[ "$app_name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { printf 'Invalid app name: %s\n' "$app_name" >&2; exit 1; }
+bundle="$build_dir/$app_name.app"
 output="${DIST_DIR:-dist}"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$output"
 read -r -a architectures <<< "${BUILD_ARCHS:-arm64 x86_64}"
-archive=PluginShelf-universal.zip
+archive="$app_name-universal.zip"
 versioned_archive=""
 if [[ "${#architectures[@]}" -eq 1 ]]; then
-    archive="PluginShelf-${architectures[0]}.zip"
+    archive="$app_name-${architectures[0]}.zip"
 else
     version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { printf 'Invalid app version: %s\n' "$version" >&2; exit 1; }
-    versioned_archive="PluginShelf-$version-universal.zip"
+    versioned_archive="$app_name-$version-universal.zip"
 fi
 bins=()
 for arch in "${architectures[@]}"; do
     triple="$arch-apple-macosx$MACOSX_DEPLOYMENT_TARGET"
     # Keep the SDK used for linking distinct from the deployment target.
-    build_flags=(--build-system native --scratch-path "$scratch_path" --triple "$triple" --sdk "$sdk_path"
+    build_flags=(--scratch-path "$scratch_path" --triple "$triple"
         -Xswiftc -Osize
         -Xlinker -platform_version -Xlinker macos -Xlinker "$MACOSX_DEPLOYMENT_TARGET" -Xlinker "$sdk_version")
-    if (( ${sdk_version%%.*} >= 27 )); then
-        build_flags+=(-Xswiftc -D -Xswiftc SHELF_MACOS27_SDK)
-    fi
-    swift build -c release "${build_flags[@]}" --product PluginShelf
-    bin_dir=$(swift build -c release "${build_flags[@]}" --show-bin-path)
+    scripts/swift-project.sh build -c release "${build_flags[@]}" --product PluginShelf
+    bin_dir=$(scripts/swift-project.sh build -c release "${build_flags[@]}" --show-bin-path)
     bins+=("$bin_dir/PluginShelf")
 done
 lipo -create "${bins[@]}" -output "$bundle/Contents/MacOS/PluginShelf"
@@ -48,11 +47,11 @@ ditto -c -k --keepParent "$bundle" "$build_dir/$archive"
 if [[ -n "$versioned_archive" ]]; then
     cp "$build_dir/$archive" "$build_dir/$versioned_archive"
 fi
-ditto "$bundle" "$output/PluginShelf.app"
+ditto "$bundle" "$output/$app_name.app"
 if [[ -n "$versioned_archive" ]]; then
     mv -f "$build_dir/$versioned_archive" "$output/$versioned_archive"
     shasum -a 256 "$output/$versioned_archive"
 fi
 mv -f "$build_dir/$archive" "$output/$archive"
-codesign --verify --strict --all-architectures "$output/PluginShelf.app"
+codesign --verify --strict --all-architectures "$output/$app_name.app"
 shasum -a 256 "$output/$archive"

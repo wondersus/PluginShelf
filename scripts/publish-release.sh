@@ -85,5 +85,4 @@ cmp "$asset_directory/$manifest" "$work/$manifest"
 verify_assets "$work"
 
 verify_tag_target
-gh release edit "$tag" --draft=false --prerelease=false --latest
-[[ "$(read_tag)" == "$GITHUB_SHA" ]]
+printf 'Verified draft %s for %s at %s.\n' "$tag" "$GH_REPO" "$GITHUB_SHA"

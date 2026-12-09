@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package the already-built universal PluginShelf.app for installation in /Applications."""
+"""Package the already-built universal app for installation in /Applications."""
 import os
 from pathlib import Path
 import plistlib
@@ -14,8 +14,11 @@ def run(*args):
 def main():
     project = Path(__file__).resolve().parents[1]
     output = project / os.environ.get("DIST_DIR", "dist")
-    app = output / "PluginShelf.app"
-    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    info = plistlib.loads((project / "Resources/Info.plist").read_bytes())
+    name = info["CFBundleName"]
+    app = output / f"{name}.app"
+    if plistlib.loads((app / "Contents/Info.plist").read_bytes()) != info:
+        raise SystemExit("App metadata differs from Resources/Info.plist. Rebuild the app before packaging.")
     version = info["CFBundleShortVersionString"]
     run("codesign", "--verify", "--strict", "--all-architectures", app)
     run("lipo", app / "Contents/MacOS" / info["CFBundleExecutable"], "-verify_arch", "arm64", "x86_64")
@@ -36,7 +39,7 @@ def main():
             info["CFBundleIdentifier"] + ".installer", "--version", version, "--install-location", "/Applications", component)
         requirements = work / "requirements.plist"
         requirements.write_bytes(plistlib.dumps({"os": [info["LSMinimumSystemVersion"]], "arch": ["arm64", "x86_64"]}))
-        result = work / f"PluginShelf-{version}-universal.pkg"
+        result = work / f"{name}-{version}-universal.pkg"
         run("productbuild", "--product", requirements, "--package", component, result)
         result.replace(output / result.name)
 

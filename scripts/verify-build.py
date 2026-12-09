@@ -35,15 +35,20 @@ def file_inventory(path):
 
 def verify_app(app, expected, archs, smoke):
     actual = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
-    for key in ("CFBundleIdentifier", "CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion"):
+    for key in ("CFBundleIdentifier", "CFBundleName", "CFBundleDisplayName", "CFBundleExecutable",
+                "CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion"):
         require(actual[key] == expected[key], f"{app.name}: {key} is {actual[key]}, expected {expected[key]}")
     icon = app / "Contents" / "Resources" / "PluginShelf.icns"
     require(digest(icon) == digest(REPO / "Resources" / icon.name), f"{app.name}: icon differs from the repository")
     command("codesign", "--verify", "--strict", "--all-architectures", app)
     executable = app / "Contents" / "MacOS" / expected["CFBundleExecutable"]
     require(set(command("lipo", "-archs", executable).split()) == set(archs), f"{app.name}: unexpected architectures")
-    if smoke:
-        for arch in archs:
+    for arch in archs:
+        build = command("xcrun", "vtool", "-arch", arch, "-show-build", executable)
+        minimum = re.search(r"^\s+minos (\S+)$", build, flags=re.MULTILINE)
+        require(minimum is not None and minimum[1] == expected["LSMinimumSystemVersion"],
+                f"{app.name}: {arch} Mach-O deployment target differs from Info.plist")
+        if smoke:
             output = command("/usr/bin/arch", "-" + arch, executable, "--check")
             require("scan warnings:" in output, f"{app.name}: {arch} self-check output did not contain a scan result")
             print(f"{arch}  {output.splitlines()[1]}")
@@ -59,10 +64,11 @@ def main():
     folder = args.dist.resolve()
     info = plistlib.loads((REPO / "Resources" / "Info.plist").read_bytes())
     version = info["CFBundleShortVersionString"]
-    app = folder / "PluginShelf.app"
-    archive = folder / "PluginShelf-universal.zip"
-    release_archive = folder / f"PluginShelf-{version}-universal.zip"
-    installer = folder / f"PluginShelf-{version}-universal.pkg"
+    name = info["CFBundleName"]
+    app = folder / f"{name}.app"
+    archive = folder / f"{name}-universal.zip"
+    release_archive = folder / f"{name}-{version}-universal.zip"
+    installer = folder / f"{name}-{version}-universal.pkg"
     require(release_archive.is_file(), f"Missing release archive {release_archive.name}")
     require(digest(release_archive) == digest(archive), "Versioned and compatibility ZIPs differ")
     archives = [release_archive, installer]
@@ -71,9 +77,9 @@ def main():
         work = Path(directory)
         command("ditto", "-x", "-k", archive, work / "zip")
         command("pkgutil", "--expand-full", installer, work / "pkg")
-        from_zip = work / "zip" / "PluginShelf.app"
-        matches = list((work / "pkg").rglob("PluginShelf.app"))
-        require(len(matches) == 1, "Installer should expand to one PluginShelf.app")
+        from_zip = work / "zip" / app.name
+        matches = list((work / "pkg").rglob(app.name))
+        require(len(matches) == 1, f"Installer should expand to one {app.name}")
         arches = ("arm64", "x86_64")
         verify_app(app, info, arches, smoke)
         fingerprint = file_inventory(app)
@@ -83,12 +89,12 @@ def main():
         if args.sdk27:
             sdk = args.sdk27.resolve()
             command("ditto", "-x", "-k", sdk, work / "sdk")
-            executable = verify_app(work / "sdk" / "PluginShelf.app", info, ("arm64",), smoke)
+            executable = verify_app(work / "sdk" / app.name, info, ("arm64",), smoke)
             build = command("xcrun", "vtool", "-show-build", executable)
             require(re.search(r"^\s+sdk 27\.", build, flags=re.MULTILINE), "Expected macOS 27 SDK in Mach-O")
             require(re.search(r"^\s+minos 15\.0$", build, flags=re.MULTILINE), "Expected macOS 15 deployment target")
             archives.append(sdk)
-    print(f"Verified PluginShelf {version} ({info['CFBundleVersion']}). The universal ZIP and PKG have identical signed app contents.")
+    print(f"Verified {name} {version} ({info['CFBundleVersion']}). The universal ZIP and PKG have identical signed app contents.")
     for path in archives:
         print(f"{digest(path)}  {path.name}")
 

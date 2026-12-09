@@ -2,12 +2,17 @@ name: macOS compatibility
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
+concurrency:
+  group: macos-compatibility-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   package:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - run: scripts/build-app.sh
+      - run: python3 scripts/build-installer-pkg.py
+      - run: python3 scripts/verify-build.py dist --skip-smoke
       - uses: actions/upload-artifact@v4
         with:
           name: PluginShelf-universal
@@ -31,12 +36,11 @@ jobs:
           swift --version
           xcrun --show-sdk-version
           test "$(sw_vers -productVersion | cut -d. -f1)" = "${{ matrix.major }}"
-      - run: swift test --disable-xctest
+      - run: scripts/swift-project.sh test -c release -Xswiftc -Osize --disable-xctest --no-parallel
         env:
           PLUGIN_SHELF_TEST_ADMIN_BATCH: "1"
           PLUGIN_SHELF_TEST_HOST_AU: "1"
           PLUGIN_SHELF_TEST_HOST_VOLUME: "1"
-      - run: swift build -c release
       - uses: actions/download-artifact@v4
         with:
           name: PluginShelf-universal

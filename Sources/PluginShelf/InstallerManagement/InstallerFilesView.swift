@@ -306,7 +306,7 @@ struct InstallerFilesView: View {
                     }
                     .buttonStyle(ShelfButtonStyle(.filled))
                     .disabled(checked == 0 || !model.canArchive)
-                    .help("移动到「\(model.folderName)」里的「安装包归档」（⇧⌘A）")
+                    .help("移动到「\(model.folderName)」里的「\(model.locations.archive.lastPathComponent)」（⇧⌘A）")
                 }
             }
         }
@@ -454,7 +454,7 @@ private struct InstallerFileInspector: View {
     }
 
     private func path(_ item: InstallerItem) -> String {
-        let parent = page == .archive ? model.folderName + " / " + ShelfLocations.archiveName : model.folderName
+        let parent = page == .archive ? model.folderName + " / " + model.locations.archive.lastPathComponent : model.folderName
         return parent + " / " + item.name
     }
 
