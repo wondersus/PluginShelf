@@ -251,6 +251,72 @@ func fileTitleWithVariantKeepsBothLinesInsideTheRow() async throws {
     #expect(abs((top + bottom) / 2 - row.midY) <= 1.5, "双行文字整体应在行内居中")
 }
 
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_NATIVE_UI"] == "1"))
+func filteredLibraryRefreshesTheVariantWhenAnotherFormatJoinsItsFamily() async throws {
+    _ = NSApplication.shared
+    let fixture = FileManager.default.temporaryDirectory.appendingPathComponent("PluginShelf-family-" + UUID().uuidString)
+    let suite = "test.PluginShelf.family." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let layout = Layout(user: fixture.appendingPathComponent("UserLibrary"),
+                        system: fixture.appendingPathComponent("SystemLibrary"), store: fixture.appendingPathComponent("Vault"))
+    let model = Model(layout: layout, defaults: defaults)
+    model.inventoryReady = true
+    model.receiptReady = true
+    model.format = .vst3
+
+    func plugin(_ format: Format) -> Plugin {
+        let name = "Fixture Channel"
+        var metadata = CatalogMetadata(name: name, format: format, info: ["CFBundleVendor": "Fixture Audio"],
+                                       module: [:], fileCreated: nil)
+        metadata.variant = "Fixture Variant"
+        return Plugin(path: fixture.appendingPathComponent(name + "." + format.suffix).path, name: name,
+                      format: format, scope: "当前用户", version: "1.0", bundleID: "test.fixture.channel",
+                      modified: .distantPast, link: false, metadata: metadata)
+    }
+    let visible = plugin(.vst3)
+    model.inventory.plugins = [visible]
+    model.selected = [visible.id]
+    let installers = ShelfModel(store: ShelfStore(locations: .init(downloads: fixture,
+                                                                   stateDirectory: fixture.appendingPathComponent("Installers"))))
+    let host = NSHostingView(rootView: MainView().environment(model).environmentObject(installers)
+        .defaultAppStorage(defaults).environment(\.shelfMotionOverride, true))
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 720),
+                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.makeKeyAndOrderFront(nil)
+    defer { window.close() }
+
+    func table(in view: NSView) -> NSTableView? {
+        if let table = view as? NSTableView { return table }
+        return view.subviews.lazy.compactMap(table).first
+    }
+    func titles(in list: NSTableView?) -> [String] {
+        list?.view(atColumn: 0, row: 0, makeIfNecessary: false)?.subviews.compactMap { view in
+            guard let label = view as? NSTextField, !label.isHidden else { return nil }
+            return label.stringValue
+        } ?? []
+    }
+    func settle(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(4)
+        while !condition() && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(15)) }
+        try #require(condition())
+    }
+
+    try await settle { titles(in: table(in: host)) == [visible.name] }
+    let list = try #require(table(in: host))
+    let prior = model.visibleCatalog
+    model.inventory.plugins.append(plugin(.au))
+    #expect(model.visibleCatalog == prior)
+    try await settle { titles(in: list).contains("Fixture Variant") }
+    #expect(list.numberOfRows == 1 && list.selectedRowIndexes == IndexSet(integer: 0))
+    #expect(model.selected == [visible.id])
+
+    model.inventory.plugins = [visible]
+    try await settle { titles(in: list) == [visible.name] }
+}
+
 @MainActor
 struct NativeRowBitmap {
     let root: NSView
@@ -276,7 +342,7 @@ struct NativeRowBitmap {
         for x in [0.08, 0.33, 0.58, 0.86, 0.98] {
             for y in [0.12, 0.5, 0.88] {
                 let p = CGPoint(x: rect.minX + x * rect.width, y: rect.minY + y * rect.height)
-                if let pixel = pixel(at: p)?.usingColorSpace(.sRGB),
+                if let pixel = pixel(at: p),
                    max(abs(pixel.redComponent - target.redComponent), abs(pixel.greenComponent - target.greenComponent),
                        abs(pixel.blueComponent - target.blueComponent)) < 0.075 {
                     matches += 1
@@ -302,7 +368,7 @@ struct NativeRowBitmap {
         var ink: [Int] = []
         for y in lower..<upper {
             let lit = (start..<end).count { x in
-                guard let color = pixel(at: NSPoint(x: CGFloat(x) / scaleX, y: CGFloat(y) / scaleY))?.usingColorSpace(.sRGB)
+                guard let color = pixel(at: NSPoint(x: CGFloat(x) / scaleX, y: CGFloat(y) / scaleY))
                 else { return false }
                 return min(color.redComponent, color.greenComponent, color.blueComponent) > 0.59
             }
@@ -317,6 +383,19 @@ struct NativeRowBitmap {
         let top = root.isFlipped ? p.y - root.bounds.minY : root.bounds.maxY - p.y
         let y = Int((top * scaleY).rounded())
         guard (0..<bitmap.pixelsWide).contains(x), (0..<bitmap.pixelsHigh).contains(y) else { return nil }
-        return bitmap.colorAt(x: x, y: y)
+        return bitmap.sRGBColorAt(x: x, y: y)
+    }
+}
+
+extension NSBitmapImageRep {
+    func sRGBColorAt(x: Int, y: Int) -> NSColor? {
+        guard let sample = colorAt(x: x, y: y) else { return nil }
+        // AppKit's sampled color can be tagged as calibrated RGB even when the bitmap has a display profile.
+        guard sample.colorSpace.colorSpaceModel == .rgb, let profile = colorSpace.cgColorSpace, profile.model == .rgb,
+              let pixel = CGColor(colorSpace: profile, components: [sample.redComponent, sample.greenComponent,
+                                                                    sample.blueComponent, sample.alphaComponent]) else {
+            return sample.usingColorSpace(.sRGB)
+        }
+        return NSColor(cgColor: pixel)?.usingColorSpace(.sRGB)
     }
 }

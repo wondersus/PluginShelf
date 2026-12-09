@@ -77,7 +77,19 @@ extension Model {
 
     var catalog: [CatalogItem] { catalogIndex.items }
 
-    var visibleCatalog: [CatalogItem] { visibleCatalog(in: catalogIndex) }
+    var visibleCatalog: [CatalogItem] { catalogResults.rows }
+
+    var catalogResults: CatalogResults {
+        let request = CatalogRequest(query: query, format: format, scope: scope, filter: catalogFilter,
+                                     family: focusedFamily, sort: catalogSort)
+        return catalogIndex.visible(for: request)
+    }
+
+    var selectedCatalog: [CatalogItem] {
+        let ids = selected
+        guard !ids.isEmpty else { return [] }
+        return catalogResults.selected(ids)
+    }
 
     var hasCatalogFilters: Bool {
         !query.isEmpty || format != nil || scope != "全部位置" || catalogFilter != CatalogFilter() || focusedFamily != nil
@@ -86,12 +98,6 @@ extension Model {
     func focusLibrarySearch() {
         page = .library
         librarySearchRequest = UUID()
-    }
-
-    private func visibleCatalog(in index: CatalogIndex) -> [CatalogItem] {
-        let request = CatalogRequest(query: query, format: format, scope: scope, filter: catalogFilter,
-                                     family: focusedFamily, sort: catalogSort)
-        return index.visible(for: request)
     }
 
     func clearSearch() {
@@ -154,6 +160,22 @@ private struct CatalogRequest: Equatable {
     let sort: KeyPathComparator<CatalogItem>
 }
 
+final class CatalogResults {
+    let rows: [CatalogItem]
+    private(set) lazy var positions = Dictionary(rows.enumerated().lazy.map { ($0.element.id, $0.offset) },
+                                                uniquingKeysWith: { first, _ in first })
+
+    init(_ rows: [CatalogItem]) { self.rows = rows }
+
+    func selected(_ ids: Set<String>) -> [CatalogItem] {
+        guard !ids.isEmpty else { return [] }
+        if ids.count < rows.count / 4, positions.count == rows.count {
+            return ids.compactMap { positions[$0] }.sorted().map { rows[$0] }
+        }
+        return rows.filter { ids.contains($0.id) }
+    }
+}
+
 final class CatalogIndex {
     private let data: CatalogData
     var items: [CatalogItem] { data.items }
@@ -172,12 +194,12 @@ final class CatalogIndex {
     }
 
     private var orderedIndices: [KeyPathComparator<CatalogItem>: [Int]] = [:]
-    private var previous: (request: CatalogRequest, rows: [CatalogItem])?
+    private var previous: (request: CatalogRequest, results: CatalogResults)?
 
-    fileprivate func visible(for request: CatalogRequest) -> [CatalogItem] {
+    fileprivate func visible(for request: CatalogRequest) -> CatalogResults {
         let period = request.filter.period
         let usesRelativeDate = period != .all && period != .unknown
-        if !usesRelativeDate, let previous, previous.request == request { return previous.rows }
+        if !usesRelativeDate, let previous, previous.request == request { return previous.results }
         previous = nil
         let search = CatalogQuery(request.query)
         let vendor = request.filter.vendor.map(VendorCatalog.canonicalName)
@@ -194,9 +216,9 @@ final class CatalogIndex {
             (request.family == nil || request.family == item.familyKey) &&
             dateMatches(item.date) && search.matches(item)
         }
-        let rows = Array(filtered)
-        if !usesRelativeDate { previous = (request, rows) }
-        return rows
+        let results = CatalogResults(Array(filtered))
+        if !usesRelativeDate { previous = (request, results) }
+        return results
     }
 
     private func order(for sort: KeyPathComparator<CatalogItem>) -> [Int] {

@@ -77,7 +77,7 @@ final class Model {
     }
     var snapshotSelectedPath: String?
     private(set) var preparedSnapshotDifferences: [Snapshot.Change]? = []
-    var filters: Set<String> = []
+    var filters: Set<String> = [] { didSet { indexProtectedAncestors() } }
     var ignored = Set<String>()
     var inventoryReady = false
     @ObservationIgnored private let receiptReader: Receipts
@@ -87,12 +87,14 @@ final class Model {
     @ObservationIgnored private var snapshotTask: Task<Void, Never>?
     @ObservationIgnored private var operationID = UUID()
     @ObservationIgnored private var activeTask: Task<Void, Never>?
+    @ObservationIgnored private var protectedAncestors = Set<String>()
     let defaults: UserDefaults
     init(layout: RackCore.Layout = Layout(), defaults: UserDefaults = .standard, receiptReader: Receipts = Receipts()) {
         self.layout = layout; self.defaults = defaults
         self.receiptReader = receiptReader
         hostRoots = defaults.stringArray(forKey: "hostScanFolders") ?? []
         filters = Set(defaults.stringArray(forKey: "protectedPaths") ?? [])
+        indexProtectedAncestors()
         ignored = Set(defaults.stringArray(forKey: "ignoredReceipts") ?? [])
         favorites = Set(defaults.stringArray(forKey: "catalogFavorites") ?? [])
         if let data = defaults.data(forKey: "catalogOverrides") {
@@ -119,10 +121,7 @@ final class Model {
         if panel.runModal() == .OK { protect(panel.urls.map(\.path), add: true) }
     }
     var visible: [Plugin] { visibleCatalog.map(\.plugin) }
-    var chosen: [Plugin] {
-        let ids = selected
-        return visibleCatalog.lazy.filter { ids.contains($0.id) }.map(\.plugin)
-    }
+    var chosen: [Plugin] { selectedCatalog.map(\.plugin) }
     var differences: [Snapshot.Change] {
         preparedSnapshotDifferences ?? baseline.map { Snapshot(inventory.plugins).changeEntries(from: $0) } ?? []
     }
@@ -158,7 +157,18 @@ final class Model {
         defaults.set(Array(filters).sorted(), forKey: "protectedPaths")
     }
     func locked(_ path: String) -> Bool {
-        filters.contains { $0 == "/" || path == $0 || path.hasPrefix($0 + "/") || $0.hasPrefix(path + "/") }
+        guard !filters.isEmpty else { return false }
+        if filters.contains("/") || filters.contains(path) || protectedAncestors.contains(path) { return true }
+        return path.indices.contains { path[$0] == "/" && filters.contains(String(path[..<$0])) }
+    }
+
+    private func indexProtectedAncestors() {
+        protectedAncestors.removeAll(keepingCapacity: true)
+        for path in filters {
+            for separator in path.indices where path[separator] == "/" {
+                protectedAncestors.insert(String(path[..<separator]))
+            }
+        }
     }
     func start() {
         refresh(readSavedBaseline: true)
@@ -283,7 +293,7 @@ final class Model {
         } catch { message = "预览失败，请刷新插件库。\n" + error.localizedDescription }
     }
     func previewOrganization(_ rule: OrganizationRule) {
-        let catalog = visibleCatalog.filter { selected.contains($0.id) }
+        let catalog = selectedCatalog
         let protected = filters
         run("正在检查插件目录") { [layout] in
             self.organizePlan = try await Task.detached {

@@ -18,19 +18,15 @@ struct LibraryView: View {
 
     var body: some View {
         let catalog = m.catalogIndex
-        let rows = m.visibleCatalog
+        let results = m.catalogResults
+        let rows = results.rows
         let tokens = filterTokens(in: catalog)
-        let ids = m.selected
-        let selected: [CatalogItem] = if ids.count == 1, let id = ids.first {
-            rows.filter { $0.id == id }
-        } else {
-            ids.isEmpty ? [] : rows.filter { ids.contains($0.id) }
-        }
+        let selected = results.selected(m.selected)
         VStack(alignment: .leading, spacing: ShelfMetrics.gap) {
             commandBar(catalog, stacked: layout.stackedFilters)
             if !tokens.isEmpty { activeFilters(tokens) }
             CatalogColumns {
-                catalogTable(rows, catalog: catalog, compact: layout.compactTable)
+                catalogTable(results, catalog: catalog, compact: layout.compactTable)
                     .frame(minWidth: 0, maxWidth: .infinity)
                 if showInspector {
                     inspector(selected, catalog: catalog)
@@ -255,8 +251,9 @@ struct LibraryView: View {
         }.scrollIndicators(.hidden)
     }
 
-    private func catalogTable(_ rows: [CatalogItem], catalog: CatalogIndex, compact: Bool) -> some View {
+    private func catalogTable(_ results: CatalogResults, catalog: CatalogIndex, compact: Bool) -> some View {
         @Bindable var m = m
+        let rows = results.rows
         let columns: [ShelfTableColumn<CatalogItem>] = [
             ShelfTableColumn(id: "name", title: "插件", minWidth: 124, width: compact ? 145 : 212,
                              sort: CatalogOrder.name.comparator) { item in
@@ -290,7 +287,8 @@ struct LibraryView: View {
             }
         ]
         return ShelfNativeTable(rows: rows, selection: $m.selected, sort: $m.catalogSort, columns: columns,
-                                colors: colors, protectedPaths: m.filters, menuItems: catalogActions) { ids in
+                                colors: colors, protectedPaths: m.filters, rowPositions: results.positions,
+                                contentRevision: ObjectIdentifier(catalog), menuItems: catalogActions) { ids in
             m.reveal(Array(ids))
         }
         .overlay {

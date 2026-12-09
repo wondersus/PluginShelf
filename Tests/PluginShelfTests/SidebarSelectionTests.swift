@@ -57,7 +57,7 @@ func sidebarBackgroundTracksAllDestinationsAndProgrammaticNavigation() async thr
         let srgb = try #require(expected.usingColorSpace(.sRGB))
         let x = Int(145 / host.bounds.width * Double(bitmap.pixelsWide))
         func isSelected(y: Int) -> Bool {
-            guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+            guard let pixel = bitmap.sRGBColorAt(x: x, y: y) else { return false }
             return abs(pixel.redComponent - srgb.redComponent) < 0.06
                 && abs(pixel.greenComponent - srgb.greenComponent) < 0.06
                 && abs(pixel.blueComponent - srgb.blueComponent) < 0.06
@@ -84,7 +84,7 @@ func sidebarBackgroundTracksAllDestinationsAndProgrammaticNavigation() async thr
         for (_, y) in rows {
             for px in Int(3 * xScale)..<Int(14 * xScale) {
                 for py in (y - half)..<(y + half) {
-                    guard let p = bitmap.colorAt(x: px, y: py)?.usingColorSpace(.sRGB) else { continue }
+                    guard let p = bitmap.sRGBColorAt(x: px, y: py) else { continue }
                     if p.blueComponent - p.redComponent > 0.25 && p.blueComponent - p.greenComponent > 0.13 {
                         focusBlue += 1
                     }

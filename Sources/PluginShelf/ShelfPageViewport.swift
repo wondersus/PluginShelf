@@ -39,6 +39,7 @@ struct ShelfPageViewport: NSViewRepresentable {
         private static let inactiveLifetime: DispatchTimeInterval = .seconds(5)
         private var pressure: DispatchSourceMemoryPressure?
         private var scrollPositions: [ScrollRoute: [ScrollPosition]] = [:]
+        private var pendingScrollRestore: DispatchWorkItem?
         private weak var sidebarSplit: NSSplitView?
         private weak var sidebarItem: NSSplitViewItem?
         private var originalSidebarAnimation: Any?
@@ -81,6 +82,7 @@ struct ShelfPageViewport: NSViewRepresentable {
             pressure?.cancel()
             idleEviction?.cancel()
             inactiveEviction?.cancel()
+            pendingScrollRestore?.cancel()
         }
 
         fileprivate func present(_ content: ShelfHostedPage, installerPage: ShelfPage?, surface: CGColor, reduceMotion: Bool) {
@@ -106,11 +108,17 @@ struct ShelfPageViewport: NSViewRepresentable {
                 discardInactivePages()
             }
             if let current, current.rootView.page == content.page {
-                if let installerPage { cachedInstallerPage = installerPage }
+                if let installerPage, cachedInstallerPage != installerPage {
+                    pendingScrollRestore?.cancel()
+                    pendingScrollRestore = nil
+                    cachedInstallerPage = installerPage
+                }
                 if current.rootView.preferencesDiffer(from: content) { current.rootView = content }
                 return
             }
 
+            pendingScrollRestore?.cancel()
+            pendingScrollRestore = nil
             let hadPage = current != nil
             if let current {
                 if let firstResponder = window?.firstResponder as? NSView, firstResponder.isDescendant(of: current) {
@@ -232,6 +240,8 @@ struct ShelfPageViewport: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if window == nil {
+                pendingScrollRestore?.cancel()
+                pendingScrollRestore = nil
                 if let sidebarSplit {
                     NotificationCenter.default.removeObserver(self, name: NSSplitView.didResizeSubviewsNotification, object: sidebarSplit)
                 }
@@ -335,7 +345,8 @@ struct ShelfPageViewport: NSViewRepresentable {
         private func scrollViews(in view: NSView) -> [NSScrollView] {
             var scrolls: [NSScrollView] = []
             func visit(_ node: NSView) {
-                guard !node.isHidden else { return }
+                // The table's enclosing scroll view is already recorded. Its reused cells do not hold page scroll positions.
+                guard !node.isHidden, !(node is NSTableView) else { return }
                 if let scroll = node as? NSScrollView, scroll.documentView != nil { scrolls.append(scroll) }
                 for child in node.subviews { visit(child) }
             }
@@ -344,8 +355,9 @@ struct ShelfPageViewport: NSViewRepresentable {
         }
 
         private func restore(_ positions: [ScrollPosition], in host: NSView) {
-            DispatchQueue.main.async { [weak self, weak host] in
+            let restore = DispatchWorkItem { [weak self, weak host] in
                 guard let self, let host, host === self.current, host.window != nil else { return }
+                self.pendingScrollRestore = nil
                 host.layoutSubtreeIfNeeded()
                 let scrolls = self.scrollViews(in: host)
                 guard scrolls.count == positions.count else { return }
@@ -362,6 +374,8 @@ struct ShelfPageViewport: NSViewRepresentable {
                     }
                 }
             }
+            pendingScrollRestore = restore
+            DispatchQueue.main.async(execute: restore)
         }
 
     }
@@ -465,8 +479,8 @@ private struct InstallerPageHeading: View {
 
     private var subtitle: String {
         switch installers.page {
-        case .inbox: return "将勾选的安装包移到「\(installers.folderName)」里的「安装包归档」。"
-        case .archive: return "\(installers.folderName) / 安装包归档"
+        case .inbox: return "将勾选的安装包移到「\(installers.folderName)」里的「\(installers.locations.archive.lastPathComponent)」。"
+        case .archive: return "\(installers.folderName) / \(installers.locations.archive.lastPathComponent)"
         case .history: return "按批次查看归档记录，或恢复到「\(installers.folderName)」。"
         }
     }

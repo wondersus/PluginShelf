@@ -67,6 +67,46 @@ func receiptDiscoveryPublishesAReadyCatalogWithReceiptDates() async throws {
     #expect(model.visibleCatalog.first?.receiptDate == date)
 }
 
+@MainActor @Test
+func catalogSelectionFollowsTheCurrentFilterAndSort() {
+    let model = Model()
+    let keep = (0..<40).map { navigationPlugin(path: "/Fixture/Keep \($0).vst3") }
+    let hidden = navigationPlugin(path: "/Fixture/Hidden.vst3")
+    model.inventory.plugins = keep + [hidden]
+    model.query = "Keep"
+    model.selected = [keep[2].id, keep[10].id, hidden.id, "/Fixture/Missing.vst3"]
+
+    #expect(model.chosen.map(\.id) == [keep[2].id, keep[10].id])
+    model.catalogSort.order = .reverse
+    #expect(model.chosen.map(\.id) == [keep[10].id, keep[2].id])
+    model.query = "Hidden"
+    #expect(model.chosen.map(\.id) == [hidden.id])
+    model.selected = []
+    #expect(model.chosen.isEmpty)
+}
+
+@MainActor @Test
+func batchProtectionKeepsAncestorDescendantAndLiteralPathSemantics() throws {
+    let suite = "test.PluginShelf.protection." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let old = ["/Fixture/音频", "/Fixture/Résumé/Plugin.vst3", "/Fixture/Case"]
+    defaults.set(old, forKey: "protectedPaths")
+    let model = Model(defaults: defaults)
+
+    #expect(model.locked("/Fixture"))
+    #expect(model.locked("/Fixture/音频"))
+    #expect(model.locked("/Fixture/音频/Plugin.vst3"))
+    #expect(model.locked("/Fixture/Re\u{301}sume\u{301}"))
+    #expect(!model.locked("/Fixture/音频扩展"))
+    #expect(!model.locked("/Fixture/case"))
+    model.protect(old, add: false)
+    #expect(!model.locked("/Fixture"))
+    #expect(!model.locked("/Fixture/音频/Plugin.vst3"))
+    model.protect(["/"], add: true)
+    #expect(model.locked("/Another/Plugin.vst3"))
+}
+
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_NATIVE_UI"] == "1"))
 func libraryKeepsSelectionAndScrollPositionAfterIdlePageEviction() async throws {
     _ = NSApplication.shared

@@ -63,6 +63,8 @@ struct ShelfNativeTable<Row: Identifiable & Equatable>: NSViewRepresentable wher
     let columns: [ShelfTableColumn<Row>]
     let colors: ShelfColors
     let protectedPaths: Set<String>
+    var rowPositions: [String: Int]? = nil
+    var contentRevision: ObjectIdentifier? = nil
     let menuItems: (Set<String>, Row?) -> [ShelfTableAction]
     let open: (Set<String>) -> Void
 
@@ -132,6 +134,7 @@ struct ShelfNativeTable<Row: Identifiable & Equatable>: NSViewRepresentable wher
         private var rowFill: CGColor
         private var textInk: TableInk
         private var rowIndices: [String: Int] = [:]
+        private var appliedSelection: Set<String>?
         private var applying = false
         private var imageCache: [String: NSImage] = [:]
         private var columnIDs: [String] = []
@@ -147,14 +150,14 @@ struct ShelfNativeTable<Row: Identifiable & Equatable>: NSViewRepresentable wher
         func update(_ next: ShelfNativeTable, in table: NSTableView) {
             let rowsChanged = source.rows != next.rows || rowIndices.isEmpty && !next.rows.isEmpty
             let colorsChanged = source.colors != next.colors || table.tableColumns.isEmpty
-            let protectsChanged = source.protectedPaths != next.protectedPaths
+            let contentChanged = source.protectedPaths != next.protectedPaths || source.contentRevision != next.contentRevision
             let motionChanged = source.reduceMotion != next.reduceMotion
             source = next
             applying = true
             defer { applying = false }
             if rowsChanged {
-                rowIndices = Dictionary(next.rows.enumerated().lazy.map { ($0.element.id, $0.offset) },
-                                        uniquingKeysWith: { first, _ in first })
+                rowIndices = next.rowPositions ?? Dictionary(next.rows.enumerated().lazy.map { ($0.element.id, $0.offset) },
+                                                              uniquingKeysWith: { first, _ in first })
             }
             if colorsChanged {
                 rowFill = NSColor(next.colors.rowSelection).cgColor
@@ -163,15 +166,31 @@ struct ShelfNativeTable<Row: Identifiable & Equatable>: NSViewRepresentable wher
             }
             if table.isEnabled != next.enabled { table.isEnabled = next.enabled }
             let columnsChanged = updateColumns(table)
-            if rowsChanged || colorsChanged || protectsChanged || columnsChanged { table.reloadData() }
+            let reloaded = rowsChanged || colorsChanged || columnsChanged
+            if reloaded {
+                table.reloadData()
+            } else if contentChanged {
+                var available = IndexSet()
+                table.enumerateAvailableRowViews { _, row in
+                    if next.rows.indices.contains(row) { available.insert(row) }
+                }
+                if !available.isEmpty {
+                    table.reloadData(forRowIndexes: available, columnIndexes: IndexSet(integersIn: 0..<table.numberOfColumns))
+                }
+            }
             if motionChanged {
                 table.enumerateAvailableRowViews { view, _ in
                     (view as? HighlightRow)?.setReduceMotion(next.reduceMotion)
                 }
             }
 
-            let current = IndexSet(next.selection.compactMap { rowIndices[$0] })
-            if table.selectedRowIndexes != current { table.selectRowIndexes(current, byExtendingSelection: false) }
+            let wanted = next.selection
+            if reloaded || contentChanged || appliedSelection != wanted {
+                // AppKit coalesces ordered indexes without shifting partial ranges for each insertion.
+                let current = IndexSet(wanted.compactMap { rowIndices[$0] }.sorted())
+                if table.selectedRowIndexes != current { table.selectRowIndexes(current, byExtendingSelection: false) }
+                appliedSelection = wanted
+            }
 
             let descriptors = table.sortDescriptors
             let sort = next.sort
@@ -250,6 +269,7 @@ struct ShelfNativeTable<Row: Identifiable & Equatable>: NSViewRepresentable wher
         func tableViewSelectionDidChange(_ note: Notification) {
             guard !applying, let table = note.object as? NSTableView else { return }
             let ids = selection(in: table)
+            appliedSelection = ids
             if ids != source.selection { source.selection = ids }
         }
 

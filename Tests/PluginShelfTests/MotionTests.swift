@@ -16,7 +16,7 @@ func pageArrivalRendersIntermediateFramesAndHonorsReduceMotion() async throws {
         let bitmap = try NativeRowBitmap(root: host).bitmap
         let x = bitmap.pixelsWide / 2
         let samples = (0..<bitmap.pixelsHigh).compactMap { y -> (Int, NSColor)? in
-            guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+            guard let color = bitmap.sRGBColorAt(x: x, y: y),
                   max(color.redComponent, color.greenComponent, color.blueComponent) > 0.45 else { return nil }
             return (y, color)
         }
@@ -71,7 +71,7 @@ func sidebarHighlightSlidesAsOneShapeAndSnapsWithReducedMotion() async throws {
         let fill = try #require(NSColor(palette.sidebarSelection).usingColorSpace(.sRGB))
         let x = bitmap.pixelsWide * 4 / 5
         let painted = (0..<bitmap.pixelsHigh).filter { y in
-            guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+            guard let pixel = bitmap.sRGBColorAt(x: x, y: y) else { return false }
             return max(abs(pixel.redComponent - fill.redComponent), abs(pixel.greenComponent - fill.greenComponent),
                        abs(pixel.blueComponent - fill.blueComponent)) < 0.055
         }
