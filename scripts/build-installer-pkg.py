@@ -21,7 +21,10 @@ def main():
         raise SystemExit("App metadata differs from Resources/Info.plist. Rebuild the app before packaging.")
     version = info["CFBundleShortVersionString"]
     run("codesign", "--verify", "--strict", "--all-architectures", app)
-    run("lipo", app / "Contents/MacOS" / info["CFBundleExecutable"], "-verify_arch", "arm64", "x86_64")
+    executable = app / "Contents/MacOS" / info["CFBundleExecutable"]
+    architectures = subprocess.check_output(["lipo", "-archs", executable], text=True).split()
+    if set(architectures) != {"arm64", "x86_64"}:
+        raise SystemExit("The installer requires a universal arm64 and x86_64 app.")
 
     with tempfile.TemporaryDirectory(prefix="packaging-", dir=output) as directory:
         work = Path(directory)
