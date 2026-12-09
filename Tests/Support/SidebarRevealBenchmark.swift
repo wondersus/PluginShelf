@@ -146,6 +146,8 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
             .environment(\.shelfMotionOverride, motionOverride)
             .frame(minWidth: 890, minHeight: 560)
             .shelfAppearance(.dark))
+        // Match the minimum-size constraints of the app's SwiftUI Window scene.
+        root.sizingOptions = .minSize
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1395, height: 710),
                               styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         self.window = window
@@ -214,14 +216,21 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
         model.selected = selected
         window.setContentSize(NSSize(width: 890, height: 560))
         try await Task.sleep(for: .milliseconds(200))
+        let resizedWidth = window.frame.width
         let close = try await toggle(in: window, opening: false)
+        let closedWidth = window.frame.width
         let open = try await toggle(in: window, opening: true)
+        let openedWidth = window.frame.width
         let reversal = try await reverseSidebar(in: window)
-        guard let settled = ticks.last, !settled.collapsed, abs(settled.sidebarWidth - openWidth) <= 1,
-              let contentWidth = window.contentView?.bounds.width, abs(contentWidth - 890) <= 1,
+        guard let settled = ticks.last, let contentWidth = window.contentView?.bounds.width else {
+            throw ShelfError("The compact window did not report its final sidebar and content geometry.")
+        }
+        guard !settled.collapsed, abs(settled.sidebarWidth - openWidth) <= 1, abs(contentWidth - 890) <= 1,
               abs(hostedPage.frame.width - viewport.bounds.width) <= 1,
               model.page == .library, model.selected == selected, hostedPage.superview === viewport else {
-            throw ShelfError("Resizing and reversing the sidebar did not preserve the active page, selection or final widths.")
+            throw ShelfError("""
+                Compact sidebar state after reversal: collapsed=\(settled.collapsed), sidebar=\(settled.sidebarWidth) (wide=\(openWidth)), window=\(contentWidth) (expected=890), page=\(model.page.rawValue), selectionPreserved=\(model.selected == selected), pane=\(hostedPage.frame.width), viewport=\(viewport.bounds.width), paneAttached=\(hostedPage.superview === viewport). Window widths after resize/close/open: \(resizedWidth)/\(closedWidth)/\(openedWidth), minimum=\(window.contentMinSize.width).
+                """)
         }
         model.focusLibrarySearch()
         try await Task.sleep(for: .milliseconds(220))
