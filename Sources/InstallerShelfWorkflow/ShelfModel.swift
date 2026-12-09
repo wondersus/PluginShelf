@@ -117,7 +117,7 @@ private struct VisibleFiles {
     let query: String
     let rows: [InstallerFileRow]
     let ids: [String]
-    let checked: [InstallerItem]
+    let checkedCount: Int
     let eligibleCount: Int
 
     init(order: FileListOrder, query: String, rows: [InstallerFileRow]) {
@@ -126,15 +126,15 @@ private struct VisibleFiles {
         self.rows = rows
         var ids: [String] = []
         ids.reserveCapacity(rows.count)
-        var checked: [InstallerItem] = []
+        var checked = 0
         var eligible = 0
         for row in rows {
             ids.append(row.id)
-            if row.isChecked { checked.append(row.item) }
+            if row.isChecked { checked += 1 }
             if !row.item.isRetained { eligible += 1 }
         }
         self.ids = ids
-        self.checked = checked
+        checkedCount = checked
         eligibleCount = eligible
     }
 }
@@ -165,6 +165,7 @@ public final class ShelfModel: ObservableObject {
     @Published public var query = ""
     @Published public var selectedItemID: String?
     @Published public var selectedBatchID: UUID?
+    @Published public var historySort = [KeyPathComparator(\ArchiveBatch.date, order: .reverse)]
     @Published public var searchRequest: UUID?
     @Published public var presentedIssues: ShelfNotice?
     @Published public private(set) var notice: ShelfNotice?
@@ -178,7 +179,7 @@ public final class ShelfModel: ObservableObject {
     }
 
     @Published public private(set) var audioGeneration = 0
-    @Published private var pluginSelection: [String: InstallerItem] = [:] {
+    @Published private var pluginSelection: [String: FileRevision] = [:] {
         didSet { updateCheckmarks(forAudioPlugins: true) }
     }
     @Published public private(set) var activeRecognition: PluginRecognitionReport?
@@ -282,7 +283,7 @@ public final class ShelfModel: ObservableObject {
     public var visibleItems: [InstallerItem] { visibleRows.map(\.item) }
     public var visibleRows: [InstallerFileRow] { visibleFiles.rows }
     public var visibleFileIDs: [String] { visibleFiles.ids }
-    public var visibleCheckedCount: Int { visibleFiles.checked.count }
+    public var visibleCheckedCount: Int { visibleFiles.checkedCount }
     public var visibleEligibleCount: Int { visibleFiles.eligibleCount }
 
     private var visibleFiles: VisibleFiles {
@@ -303,11 +304,11 @@ public final class ShelfModel: ObservableObject {
         if let cached = orderedFiles[order.page], cached.order == order { return cached.rows }
         let items = (page == .archive ? snapshot?.archived : snapshot?.downloads) ?? []
         let usesSize = fileSort.keyPath == \InstallerFileRow.item.bytes
-        let rows = items.filter { item in
+        var rows = Array(items.lazy.filter { [self] item in
             if format == .audioPlugins { return audioResults[itemURL(item, on: page)]?.verdict == .confirmed }
             return (page == .archive || scope.matches(item)) && format.matches(item)
-        }.map { InstallerFileRow(item: $0, isChecked: page == .inbox && isChecked($0)) }
-        .sorted { lhs, rhs in
+        }.map { [self] in InstallerFileRow(item: $0, isChecked: page == .inbox && isChecked($0)) })
+        rows.sort { lhs, rhs in
             if usesSize, (lhs.item.bytes == nil) != (rhs.item.bytes == nil) {
                 return lhs.item.bytes != nil
             }
@@ -321,7 +322,12 @@ public final class ShelfModel: ObservableObject {
     }
 
     public var checkedItems: [InstallerItem] {
-        page == .inbox ? visibleFiles.checked : []
+        guard page == .inbox else { return [] }
+        let files = visibleFiles
+        var items: [InstallerItem] = []
+        items.reserveCapacity(files.checkedCount)
+        for row in files.rows where row.isChecked { items.append(row.item) }
+        return items
     }
 
     private func updateCheckmarks(forAudioPlugins audio: Bool) {
@@ -348,8 +354,8 @@ public final class ShelfModel: ObservableObject {
     private func indexSnapshot() {
         let downloads = snapshot?.downloads ?? []
         let archived = snapshot?.archived ?? []
-        downloadRows = Dictionary(uniqueKeysWithValues: downloads.enumerated().map { ($0.element.id, $0.offset) })
-        archiveRows = Dictionary(uniqueKeysWithValues: archived.enumerated().map { ($0.element.id, $0.offset) })
+        downloadRows = Dictionary(uniqueKeysWithValues: downloads.enumerated().lazy.map { ($0.element.id, $0.offset) })
+        archiveRows = Dictionary(uniqueKeysWithValues: archived.enumerated().lazy.map { ($0.element.id, $0.offset) })
         var counts: [ShelfScope: Int] = [:]
         for item in downloads {
             let scope: ShelfScope = item.isRetained ? .kept : item.needsReview ? .review : .ready
@@ -413,19 +419,19 @@ public final class ShelfModel: ObservableObject {
 
     public func isPluginSelected(_ item: InstallerItem) -> Bool {
         guard !item.isRetained, let selected = pluginSelection[item.id] else { return false }
-        return Self.sameRevision(selected, item)
+        return selected.matches(item)
     }
 
     public func setPluginSelected(_ selected: Bool, for item: InstallerItem) {
         guard !item.isRetained else { return }
-        pluginSelection[item.id] = selected ? item : nil
+        pluginSelection[item.id] = selected ? FileRevision(item) : nil
     }
 
     public func togglePluginSelection(_ items: [InstallerItem]) {
         let eligible = items.filter { !$0.isRetained }
         let select = !eligible.allSatisfy(isPluginSelected)
         var updated = pluginSelection
-        for item in eligible { updated[item.id] = select ? item : nil }
+        for item in eligible { updated[item.id] = select ? FileRevision(item) : nil }
         pluginSelection = updated
     }
 
@@ -447,7 +453,7 @@ public final class ShelfModel: ObservableObject {
     }
 
     private static func sameRevision(_ lhs: InstallerItem, _ rhs: InstallerItem) -> Bool {
-        lhs.identity == rhs.identity && lhs.bytes == rhs.bytes && lhs.modified == rhs.modified
+        FileRevision(lhs).matches(rhs)
     }
 
     public func focusSearch() {
@@ -659,25 +665,34 @@ public final class ShelfModel: ObservableObject {
 
     private func apply(_ updated: ShelfSnapshot, preservingAudio: Bool = false) {
         cancelRowInspections()
-        var reusable: Set<URL> = []
-        if preservingAudio, let before = snapshot {
-            for (page, old, current) in [(ShelfPage.inbox, before.downloads, updated.downloads), (.archive, before.archived, updated.archived)] {
-                let revisions = Dictionary(uniqueKeysWithValues: old.map { ($0.id, $0) })
+        var reusableAudio: [URL: AudioPluginInspection] = [:]
+        var reusableDeep: Set<URL> = []
+        if preservingAudio, let before = snapshot, !audioResults.isEmpty || !deeplyInspected.isEmpty {
+            let pairs = [(ShelfPage.inbox, before.downloads, updated.downloads, downloadRows),
+                         (.archive, before.archived, updated.archived, archiveRows)]
+            for (page, old, current, positions) in pairs {
                 for item in current {
-                    if let prior = revisions[item.id], Self.sameRevision(prior, item) {
-                        reusable.insert(itemURL(item, on: page))
+                    if let index = positions[item.id], Self.sameRevision(old[index], item) {
+                        let url = itemURL(item, on: page)
+                        if let result = audioResults[url] { reusableAudio[url] = result }
+                        if deeplyInspected.contains(url) { reusableDeep.insert(url) }
                     }
                 }
             }
         }
-        audioResults = audioResults.filter { reusable.contains($0.key) }
-        deeplyInspected.formIntersection(reusable)
-        let current = Dictionary(uniqueKeysWithValues: updated.downloads.map { ($0.id, $0) })
-        pluginSelection = pluginSelection.filter { key, selected in
-            current[key].map { !$0.isRetained && Self.sameRevision(selected, $0) } == true
+        audioResults = reusableAudio
+        deeplyInspected = reusableDeep
+        if !pluginSelection.isEmpty || !checks.isEmpty {
+            let current = Dictionary(uniqueKeysWithValues: updated.downloads.enumerated().lazy.map { ($0.element.id, $0.offset) })
+            pluginSelection = pluginSelection.filter { key, selected in
+                guard let index = current[key] else { return false }
+                let item = updated.downloads[index]
+                return !item.isRetained && selected.matches(item)
+            }
+            checks = checks.filter { key, check in
+                current[key].map { updated.downloads[$0].identity == check.identity } == true
+            }
         }
-        let identities = Dictionary(uniqueKeysWithValues: updated.downloads.map { ($0.id, $0.identity) })
-        checks = checks.filter { identities[$0.key] == $0.value.identity }
         snapshot = updated
         loadError = nil
     }
@@ -721,5 +736,21 @@ public final class ShelfModel: ObservableObject {
     private struct Check {
         let identity: FileIdentity
         let value: Bool
+    }
+
+    private struct FileRevision {
+        let identity: FileIdentity
+        let bytes: Int64?
+        let modified: Date
+
+        init(_ item: InstallerItem) {
+            identity = item.identity
+            bytes = item.bytes
+            modified = item.modified
+        }
+
+        func matches(_ item: InstallerItem) -> Bool {
+            identity == item.identity && bytes == item.bytes && modified == item.modified
+        }
     }
 }

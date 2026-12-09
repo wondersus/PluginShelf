@@ -61,6 +61,23 @@ def summarize(result):
 def summarize_sidebar(result):
     ticks = result["ticks"]
     refresh = statistics.median(tick["refreshInterval"] for tick in ticks if tick["refreshInterval"] > 0)
+
+    def right_edges(windows):
+        mismatches = []
+        offsets = []
+        for window in windows:
+            samples = [tick for tick in ticks if window["input"] <= tick["callback"] <= window["end"]]
+            offsets.extend(tick["hostedRightEdgeOffset"] for tick in samples)
+            mismatches.extend((tick["callback"] - window["input"]) * 1_000 for tick in samples
+                              if abs(tick["hostedRightEdgeOffset"]) > 1)
+        return {
+            "right_edge_samples": len(offsets),
+            "mismatched_right_edge_ticks": len(mismatches),
+            "maximum_right_clip_points": max([0, *offsets]),
+            "maximum_uncovered_right_points": max([0, *(-offset for offset in offsets)]),
+            "last_right_edge_mismatch_ms": max(mismatches, default=None),
+        }
+
     summary = {}
     for opening in (True, False):
         actions = [action for action in result["actions"] if action["opening"] == opening]
@@ -92,7 +109,12 @@ def summarize_sidebar(result):
             "callback_intervals": len(callback_gaps),
             "late_callback_intervals": sum(gap > 1.5 * refresh for gap in callback_gaps),
             "controls": sorted({action["control"] for action in actions}),
+            **right_edges(actions),
         }
+    for action in result["compactActions"]:
+        summary["compact_open" if action["opening"] else "compact_close"] = right_edges([action])
+    summary["reversal"] = right_edges([result["reversal"]])
+    summary["compact_reversal"] = right_edges([result["compactReversal"]])
     return refresh * 1_000, summary
 
 
@@ -132,6 +154,8 @@ def main():
                         help="Measure opening and closing with the window's native toolbar action.")
     parser.add_argument("--reduce-motion", action="store_true",
                         help="Override the sidebar probe's SwiftUI environment to enable Reduce Motion.")
+    parser.add_argument("--require-matched-edges", action="store_true",
+                        help="Fail if the live page and viewport right edges differ by over one point during a sidebar toggle.")
     parser.add_argument("--skip-build", action="store_true", help="Use already compiled release test objects.")
     parser.add_argument("--output", type=Path, default=Path("dist/validation/navigation.json"))
     options = parser.parse_args()
@@ -139,6 +163,8 @@ def main():
         parser.error("--rounds must be between 1 and 20")
     if options.reduce_motion and not options.sidebar_reveal:
         parser.error("--reduce-motion requires --sidebar-reveal")
+    if options.require_matched_edges and not options.sidebar_reveal:
+        parser.error("--require-matched-edges requires --sidebar-reveal")
     output = options.output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     log_path = output.with_suffix(".log")
@@ -176,6 +202,11 @@ def main():
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     print(f"Raw callbacks and actions: {output}")
+    if options.require_matched_edges:
+        failed = [name for name, window in summary.items()
+                  if not window["right_edge_samples"] or window["mismatched_right_edge_ticks"]]
+        if failed:
+            raise SystemExit(f"Sidebar right-edge regression in {', '.join(failed)}. See {output}.")
 
 
 if __name__ == "__main__":

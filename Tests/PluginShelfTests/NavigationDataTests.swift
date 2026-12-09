@@ -1,4 +1,8 @@
+import AppKit
 import Foundation
+import InstallerShelfCore
+import InstallerShelfWorkflow
+import SwiftUI
 import Testing
 @testable import PluginShelf
 @testable import RackCore
@@ -61,6 +65,85 @@ func receiptDiscoveryPublishesAReadyCatalogWithReceiptDates() async throws {
     #expect(prepared !== previous)
     #expect(model.receiptDates == [path: date])
     #expect(model.visibleCatalog.first?.receiptDate == date)
+}
+
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_NATIVE_UI"] == "1"))
+func libraryKeepsSelectionAndScrollPositionAfterIdlePageEviction() async throws {
+    _ = NSApplication.shared
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appendingPathComponent("PluginShelf-page-eviction-" + UUID().uuidString)
+    try files.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: root) }
+    let suite = "test.PluginShelf.page-eviction." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(false, forKey: "shelfInspector")
+
+    let layout = Layout(user: root.appendingPathComponent("UserLibrary"), system: root.appendingPathComponent("SystemLibrary"),
+                        applications: root.appendingPathComponent("Applications"), store: root.appendingPathComponent("State"))
+    let model = Model(layout: layout, defaults: defaults, receiptReader: Receipts(query: { _ in Data() }))
+    let plugins = (0..<240).map { navigationPlugin(path: root.appendingPathComponent("Fixture \($0).vst3").path) }
+    model.inventory.plugins = plugins
+    model.inventoryReady = true
+    model.receipts = [Receipt(id: "org.pluginshelf.eviction.fixture", version: "1.0", date: nil, base: "/", plugins: [plugins[0].path])]
+    model.receiptReady = true
+    let store = ShelfStore(locations: ShelfLocations(downloads: root, stateDirectory: root.appendingPathComponent("Installers")))
+    let host = NSHostingView(rootView: MainView().environment(model).environmentObject(ShelfModel(store: store))
+        .defaultAppStorage(defaults).environment(\.shelfMotionOverride, true))
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 720),
+                          styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.makeKeyAndOrderFront(nil)
+    defer { window.close() }
+
+    func descendant<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+        (view as? T) ?? view.subviews.lazy.compactMap { descendant(type, in: $0) }.first
+    }
+
+    func tables(in view: NSView) -> [NSTableView] {
+        if let table = view as? NSTableView { return [table] }
+        return view.subviews.flatMap { tables(in: $0) }
+    }
+
+    func visibleTable(rows: Int) -> NSTableView? {
+        tables(in: host).first { $0.numberOfRows == rows && !$0.isHiddenOrHasHiddenAncestor }
+    }
+
+    try await waitForNavigationData("The library table did not appear.") { visibleTable(rows: plugins.count) != nil }
+    let viewport = try #require(descendant(ShelfPageViewport.Viewport.self, in: host))
+    let row = 120
+    let selected = try #require(model.visibleCatalog.dropFirst(row).first?.id)
+    let indexes = IndexSet(integer: row)
+    let origin: CGPoint
+    do {
+        let table = try #require(visibleTable(rows: plugins.count))
+        let scroll = try #require(table.enclosingScrollView)
+        table.selectRowIndexes(indexes, byExtendingSelection: false)
+        try await waitForNavigationData("The native row selection did not reach the model.") { model.selected == [selected] }
+        table.scrollRowToVisible(row)
+        origin = scroll.contentView.bounds.origin
+        try #require(origin.y > 0)
+    }
+
+    model.page = .receipts
+    try await waitForNavigationData("The receipt table did not appear.") { visibleTable(rows: 1) != nil }
+    #expect(tables(in: viewport).contains { $0.numberOfRows == plugins.count && $0.isHiddenOrHasHiddenAncestor })
+    try await Task.sleep(for: .milliseconds(900))
+    let attached = tables(in: viewport)
+    #expect(viewport.subviews.count == 1)
+    #expect(attached.count == 1)
+    #expect(attached.allSatisfy { !$0.isHiddenOrHasHiddenAncestor })
+
+    model.page = .library
+    try await waitForNavigationData("The library table did not return.") { visibleTable(rows: plugins.count) != nil }
+    let restored = try #require(visibleTable(rows: plugins.count))
+    let clip = try #require(restored.enclosingScrollView?.contentView)
+    // Restoration waits one main-queue turn for the rebuilt table to lay out.
+    try await Task.sleep(for: .milliseconds(80))
+    #expect(clip.bounds.origin == origin)
+    #expect(restored.selectedRowIndexes == indexes)
+    #expect(model.selected == [selected])
 }
 
 @MainActor

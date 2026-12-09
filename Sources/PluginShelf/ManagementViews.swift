@@ -4,7 +4,6 @@ import SwiftUI
 struct ReceiptView: View {
     @Environment(Model.self) private var m
     @Environment(\.shelfColors) private var colors
-    @State private var find = ""
     @State private var report = false
 
     var body: some View {
@@ -49,13 +48,13 @@ struct ReceiptView: View {
     private var receiptIndex: some View {
         @Bindable var m = m
         let receipts = m.receipts.filter {
-            !m.ignored.contains($0.id) && (find.isEmpty || $0.id.localizedCaseInsensitiveContains(find))
+            !m.ignored.contains($0.id) && (m.receiptQuery.isEmpty || $0.id.localizedCaseInsensitiveContains(m.receiptQuery))
         }
         return VStack(alignment: .leading, spacing: 8) {
-            ShelfSearchField(text: $find, prompt: "查找安装包", label: "查找安装收据")
+            ShelfSearchField(text: $m.receiptQuery, prompt: "查找安装包", label: "查找安装收据")
                 .padding(.horizontal, 11).padding(.top, 11)
             if receipts.isEmpty {
-                ShelfEmptyState(title: find.isEmpty ? "没有可显示的收据" : "没有匹配的收据", symbol: "doc.text.magnifyingglass")
+                ShelfEmptyState(title: m.receiptQuery.isEmpty ? "没有可显示的收据" : "没有匹配的收据", symbol: "doc.text.magnifyingglass")
             } else {
                 List(receipts, selection: $m.selectedPackage) { receipt in
                     let selected = m.selectedPackage == receipt.id
@@ -135,21 +134,21 @@ struct HistoryView: View {
     @Environment(Model.self) private var m
     @Environment(\.shelfColors) private var colors
     let finder: Bool
-    @State private var batchID: UUID?
-    @State private var ids = Set<UUID>()
     @State private var confirm = false
 
-    private var batch: Batch? { m.history.first { $0.id == batchID } ?? m.history.first }
+    private var batch: Batch? { m.history.first { $0.id == m.vaultSelectedBatch } ?? m.history.first }
 
     var body: some View {
+        @Bindable var m = m
         if let batch {
+            let ids = m.vaultSelectedEntries
             let restorableIDs = Set(batch.entries.filter { [.stored, .organized].contains($0.state) }.map(\.id))
             let allRestorableSelected = !restorableIDs.isEmpty && restorableIDs.isSubset(of: ids)
             let selectedRestorableIDs = ids.intersection(restorableIDs)
             VStack(alignment: .leading, spacing: ShelfMetrics.gap) {
                 ShelfMenu(title: (batch.hostSession == nil ? "" : "宿主隐藏 · ") + batch.date.formatted(date: .abbreviated, time: .shortened) + " · \(batch.entries.count + (batch.hostSession?.extensions.count ?? 0)) 项",
                           symbol: "calendar") {
-                    Picker("操作批次", selection: Binding(get: { batch.id }, set: { batchID = $0; ids = [] })) {
+                    Picker("操作批次", selection: Binding(get: { batch.id }, set: { m.vaultSelectedBatch = $0; m.vaultSelectedEntries = [] })) {
                         ForEach(m.history) { entryBatch in
                             Text((entryBatch.hostSession == nil ? "" : "宿主隐藏 · ") + entryBatch.date.formatted(date: .abbreviated, time: .standard) + " · \(entryBatch.entries.count + (entryBatch.hostSession?.extensions.count ?? 0)) 项")
                                 .tag(entryBatch.id)
@@ -159,7 +158,7 @@ struct HistoryView: View {
                 .fixedSize()
                 .accessibilityLabel("操作批次")
 
-                List(selection: $ids) {
+                List(selection: $m.vaultSelectedEntries) {
                     ForEach(batch.entries) { entry in
                         historyRow(entry)
                             .tag(entry.id)
@@ -192,7 +191,7 @@ struct HistoryView: View {
                     Text("已选 \(ids.intersection(batch.entries.map(\.id)).count) 项")
                         .shelfType(.label).foregroundStyle(colors.muted)
                     Button(allRestorableSelected ? "取消全选" : "全选可恢复项") {
-                        ids = allRestorableSelected ? [] : restorableIDs
+                        m.vaultSelectedEntries = allRestorableSelected ? [] : restorableIDs
                     }
                     .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
                     .disabled(restorableIDs.isEmpty)
@@ -233,7 +232,7 @@ struct HistoryView: View {
 
     private func historyRow(_ entry: Entry) -> some View {
         let tone = status(entry.state)
-        let selected = ids.contains(entry.id)
+        let selected = m.vaultSelectedEntries.contains(entry.id)
         let secondary = colors.rowInk(selected: selected, secondary: true)
         return HStack(spacing: 11) {
             ShelfSymbol(name: tone.symbol, fill: tone.fill, ink: tone.ink)
@@ -271,7 +270,7 @@ struct HistoryView: View {
     }
 
     private func stored(_ batch: Batch) -> Set<UUID> {
-        Set(batch.entries.filter { ids.contains($0.id) && $0.state == .stored }.map(\.id))
+        Set(batch.entries.filter { m.vaultSelectedEntries.contains($0.id) && $0.state == .stored }.map(\.id))
     }
 }
 
@@ -279,9 +278,9 @@ struct SnapshotView: View {
     @Environment(Model.self) private var m
     @Environment(\.shelfColors) private var colors
     @State private var replace = false
-    @State private var selectedPath: String?
 
     var body: some View {
+        @Bindable var m = m
         let changes = m.preparedSnapshotDifferences
         VStack(alignment: .leading, spacing: ShelfMetrics.gap) {
             HStack(spacing: 8) {
@@ -303,9 +302,9 @@ struct SnapshotView: View {
                                 description: "安装完成后按 ⌘R 刷新，即可查看变化。")
                     .modifier(ShelfCard())
             } else if let changes, !changes.isEmpty {
-                List(changes, selection: $selectedPath) { change in
+                List(changes, selection: $m.snapshotSelectedPath) { change in
                     changeRow(change)
-                        .modifier(ShelfRowSelection(selected: selectedPath == change.id))
+                        .modifier(ShelfRowSelection(selected: m.snapshotSelectedPath == change.id))
                         .tag(change.id)
                 }.shelfList()
             } else if changes == nil {
@@ -320,7 +319,6 @@ struct SnapshotView: View {
         .confirmationDialog("用当前扫描覆盖旧基准？", isPresented: $replace) {
             Button("更新基准") { m.record() }
         }
-        .onChange(of: m.baseline?.date) { selectedPath = nil }
     }
 
     private func changeRow(_ change: Snapshot.Change) -> some View {
@@ -333,7 +331,7 @@ struct SnapshotView: View {
         case .modified(let from, let to):
             appearance = ("变更", "arrow.left.arrow.right", colors.primaryContainer, colors.onPrimaryContainer, "\(from) → \(to)")
         }
-        let selected = selectedPath == change.id
+        let selected = m.snapshotSelectedPath == change.id
         return HStack(spacing: 11) {
             ShelfSymbol(name: appearance.icon, fill: appearance.fill, ink: appearance.ink)
             VStack(alignment: .leading, spacing: 4) {

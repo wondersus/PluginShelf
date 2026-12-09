@@ -51,7 +51,7 @@ struct PluginShelfApp: App {
                     Button("刷新管理目录") { installers.refresh() }.keyboardShortcut("r").disabled(installers.busy != nil)
                     Button("归档已勾选项目") { installers.archiveChecked() }
                         .keyboardShortcut("a", modifiers: [.command, .shift])
-                        .disabled(!installers.canArchive || installers.checkedItems.isEmpty)
+                        .disabled(!installers.canArchive || installers.visibleCheckedCount == 0)
                 } else {
                     Button("搜索插件库") { model.focusLibrarySearch() }.keyboardShortcut("f")
                     Button("刷新插件库") { model.refresh() }.keyboardShortcut("r").disabled(model.busy != nil)

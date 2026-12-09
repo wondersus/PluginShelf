@@ -1,5 +1,6 @@
 import AppKit
 import Darwin
+import Dispatch
 import InstallerShelfCore
 import InstallerShelfWorkflow
 import QuartzCore
@@ -37,6 +38,29 @@ private final class NavigationProbe: NSObject, NSApplicationDelegate {
         let refreshInterval: Double
     }
 
+    private struct MemorySample: Codable {
+        let stage: String
+        let page: String?
+        let elapsedSeconds: Double
+        let physicalFootprintBytes: UInt64
+        let residentBytes: UInt64
+        let visibleTables: Int
+        let hiddenTables: Int
+    }
+
+    private struct PressureEvent: Codable {
+        let elapsedSeconds: Double
+        let warning: Bool
+        let critical: Bool
+    }
+
+    private struct MemoryProfile: Codable {
+        let input: String
+        let idleSeconds: Int
+        let samples: [MemorySample]
+        let pressureEvents: [PressureEvent]
+    }
+
     private var model: Model?
     private var window: NSWindow?
     private var targetCounts: [Page: Int] = [:]
@@ -44,6 +68,8 @@ private final class NavigationProbe: NSObject, NSApplicationDelegate {
     private var displayLink: CADisplayLink?
     private var ticks: [Tick] = []
     private var actions: [Action] = []
+    private var pressureSource: DispatchSourceMemoryPressure?
+    private var pressureEvents: [PressureEvent] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
@@ -61,10 +87,24 @@ private final class NavigationProbe: NSObject, NSApplicationDelegate {
         let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         let rounds = Int(CommandLine.arguments[2]) ?? 3
         let output = URL(fileURLWithPath: CommandLine.arguments[3])
+        // Opt in with PLUGIN_SHELF_MEMORY_IDLE_SECONDS=8 when running navigation-benchmark.py.
+        // The memory profile uses the same route without initializing Vision for click calibration.
+        let idleSeconds: Int?
+        if let setting = ProcessInfo.processInfo.environment["PLUGIN_SHELF_MEMORY_IDLE_SECONDS"] {
+            guard let seconds = Int(setting), (1...15).contains(seconds) else {
+                throw ShelfError("PLUGIN_SHELF_MEMORY_IDLE_SECONDS must be between 1 and 15.")
+            }
+            idleSeconds = seconds
+        } else {
+            idleSeconds = nil
+        }
+        let began = CACurrentMediaTime()
+        var memorySamples: [MemorySample] = []
         let suite = "PluginShelf.NavigationBenchmark." + UUID().uuidString
         guard let defaults = UserDefaults(suiteName: suite) else { throw ShelfError("Could not create test preferences.") }
         defer {
             displayLink?.invalidate()
+            pressureSource?.cancel()
             window?.close()
             defaults.removePersistentDomain(forName: suite)
         }
@@ -108,6 +148,17 @@ private final class NavigationProbe: NSObject, NSApplicationDelegate {
             throw ShelfError("The installer fixture did not load 1,500 rows.")
         }
         targetCounts = [.library: 3_600, .installers: 1_500, .receipts: 420, .vault: 72, .snapshots: 1_800]
+        if idleSeconds != nil {
+            let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+            pressureSource = source
+            source.setEventHandler { [weak self] in
+                guard let self, let events = self.pressureSource?.data else { return }
+                self.pressureEvents.append(PressureEvent(elapsedSeconds: CACurrentMediaTime() - began,
+                    warning: events.contains(.warning), critical: events.contains(.critical)))
+            }
+            source.resume()
+            memorySamples.append(try memorySample(stage: "fixtures-loaded", began: began))
+        }
         let host = NSHostingView(rootView: MainView().environment(model).environmentObject(installers)
             .defaultAppStorage(defaults).environment(\.shelfMotionOverride, false)
             .environment(\.locale, Locale(identifier: "zh_CN")))
@@ -122,39 +173,58 @@ private final class NavigationProbe: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
         try await Task.sleep(for: .milliseconds(400))
-        let points = try navigationPoints(in: host)
+        let points = try idleSeconds == nil ? navigationPoints(in: host) : nil
         let link = window.displayLink(target: self, selector: #selector(frame(_:)))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
         displayLink = link
         link.add(to: .main, forMode: .common)
         try await Task.sleep(for: .milliseconds(340))
         guard ticks.count > 5 else { throw ShelfError("The window received no display callbacks.") }
-        let initialFootprint = try physicalFootprint()
+        let initial = try memorySample(stage: "initial-page", began: began)
+        if idleSeconds != nil { memorySamples.append(initial) }
 
         for page in [Page.installers, .receipts, .vault, .snapshots, .library] {
             try navigate(page, at: points, scenario: "first")
             try await Task.sleep(for: .milliseconds(360))
+            if idleSeconds != nil { memorySamples.append(try memorySample(stage: "first-visit", began: began)) }
         }
+        if idleSeconds != nil { memorySamples.append(try memorySample(stage: "all-pages-visited", began: began)) }
         let route: [Page] = [.installers, .library, .receipts, .installers, .snapshots, .library, .vault, .installers, .library, .receipts]
-        for _ in 0..<rounds {
+        for round in 1...rounds {
             for page in route {
                 try navigate(page, at: points, scenario: "steady")
                 try await Task.sleep(for: .milliseconds(325))
             }
+            if idleSeconds != nil { memorySamples.append(try memorySample(stage: "steady-round-\(round)", began: began)) }
         }
-        for _ in 0..<rounds {
+        for round in 1...rounds {
             for page in route {
                 try navigate(page, at: points, scenario: "rapid")
                 try await Task.sleep(for: .milliseconds(40))
             }
             try await Task.sleep(for: .milliseconds(320))
+            if idleSeconds != nil { memorySamples.append(try memorySample(stage: "rapid-round-\(round)", began: began)) }
         }
         let unconfirmed = actions.filter { $0.scenario != "rapid" && $0.readyMs == nil }
         guard unconfirmed.isEmpty, actions.allSatisfy(\.delivered), actions.last?.readyMs != nil else {
             throw ShelfError("Unconfirmed navigation or missing table: \(unconfirmed.map(\.page)). Last route: \(model.page.rawValue).")
         }
+        let memoryProfile: MemoryProfile?
+        if let idleSeconds {
+            link.isPaused = true
+            for second in 1...idleSeconds {
+                try await Task.sleep(for: .seconds(1))
+                memorySamples.append(try memorySample(stage: "idle-\(second)s", began: began))
+            }
+            memoryProfile = MemoryProfile(input: "programmatic route", idleSeconds: idleSeconds, samples: memorySamples,
+                                          pressureEvents: pressureEvents)
+        } else {
+            memoryProfile = nil
+        }
         let result = Result(actions: actions, ticks: ticks, windowWidth: host.bounds.width, windowHeight: host.bounds.height,
-                            initialFootprintBytes: initialFootprint, finalFootprintBytes: try physicalFootprint())
+                            initialFootprintBytes: initial.physicalFootprintBytes,
+                            finalFootprintBytes: try memorySample(stage: "final", began: began).physicalFootprintBytes,
+                            memoryProfile: memoryProfile)
         let encoder = JSONEncoder()
         try encoder.encode(result).write(to: output, options: .atomic)
     }
@@ -166,9 +236,10 @@ private final class NavigationProbe: NSObject, NSApplicationDelegate {
         let windowHeight: Double
         let initialFootprintBytes: UInt64
         let finalFootprintBytes: UInt64
+        let memoryProfile: MemoryProfile?
     }
 
-    private func physicalFootprint() throws -> UInt64 {
+    private func memorySample(stage: String, began: Double) throws -> MemorySample {
         var info = task_vm_info_data_t()
         let capacity = MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size
         var count = mach_msg_type_number_t(capacity)
@@ -178,7 +249,20 @@ private final class NavigationProbe: NSObject, NSApplicationDelegate {
             }
         }
         guard status == KERN_SUCCESS else { throw ShelfError("Unable to measure navigation process memory.") }
-        return info.phys_footprint
+        let tables = window?.contentView.map { countTables(in: $0) } ?? (0, 0)
+        return MemorySample(stage: stage, page: window == nil ? nil : model?.page.rawValue,
+                            elapsedSeconds: CACurrentMediaTime() - began, physicalFootprintBytes: info.phys_footprint,
+                            residentBytes: info.resident_size, visibleTables: tables.0, hiddenTables: tables.1)
+    }
+
+    private func countTables(in view: NSView, ancestorHidden: Bool = false) -> (visible: Int, hidden: Int) {
+        let hidden = ancestorHidden || view.isHidden || view.alphaValue <= 0.001
+        if view is NSTableView { return hidden ? (0, 1) : (1, 0) }
+        return view.subviews.reduce(into: (visible: 0, hidden: 0)) { counts, child in
+            let nested = countTables(in: child, ancestorHidden: hidden)
+            counts.visible += nested.visible
+            counts.hidden += nested.hidden
+        }
     }
 
     @objc private func frame(_ link: CADisplayLink) {
@@ -202,20 +286,25 @@ private final class NavigationProbe: NSObject, NSApplicationDelegate {
         return view.subviews.contains { hasVisibleTable(in: $0, window: window, rows: rows) }
     }
 
-    private func navigate(_ page: Page, at points: [Page: CGPoint], scenario: String) throws {
-        guard let window, let point = points[page], page != model?.page else {
+    private func navigate(_ page: Page, at points: [Page: CGPoint]?, scenario: String) throws {
+        guard let window, let model, page != model.page else {
             throw ShelfError("Cannot dispatch navigation to \(page.rawValue).")
         }
         let began = CACurrentMediaTime()
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: actions.count + 1, clickCount: 1,
-                pressure: type == .leftMouseDown ? 1 : 0) else { throw ShelfError("Could not create mouse event.") }
-            window.sendEvent(event)
+        if let points {
+            guard let point = points[page] else { throw ShelfError("No sidebar location for \(page.rawValue).") }
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: actions.count + 1, clickCount: 1,
+                    pressure: type == .leftMouseDown ? 1 : 0) else { throw ShelfError("Could not create mouse event.") }
+                window.sendEvent(event)
+            }
+        } else {
+            model.page = page
         }
         actions.append(Action(scenario: scenario, page: page.rawValue, input: began,
-            dispatchMs: (CACurrentMediaTime() - began) * 1_000, delivered: model?.page == page))
+            dispatchMs: (CACurrentMediaTime() - began) * 1_000, delivered: model.page == page))
         activePage = page
     }
 

@@ -208,7 +208,12 @@ func installerNavigationAndActionsInSameWindow() async throws {
     try pressFixtureButton("插件库", in: window, leading: 174)
     try await Task.sleep(for: .milliseconds(250))
     #expect(plugins.page == .library && host.window === window)
-    #expect(catalogTable.window === window && views(host).contains { $0 === catalogTable })
+    let returnedTable = try #require(views(host).compactMap { $0 as? NSTableView }.first {
+        !$0.isHiddenOrHasHiddenAncestor && $0.numberOfRows == plugins.visibleCatalog.count
+    })
+    #expect(returnedTable.window === window)
+    #expect(returnedTable.sortDescriptors == catalogTable.sortDescriptors)
+    #expect(returnedTable.selectedRowIndexes == IndexSet(integersIn: 0..<2))
     #expect(plugins.selected == ["/Button 2", "/Button 10"])
     plugins.page = .vault
     try await Task.sleep(for: .milliseconds(80))

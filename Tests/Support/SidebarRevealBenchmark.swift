@@ -48,6 +48,14 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
         let detailLeading: Double
         let presentationDetailLeading: Double?
         let hostedPageWidth: Double
+        let viewportWidth: Double
+        let hostedRightEdgeOffset: Double
+    }
+
+    private struct Reversal: Codable {
+        let input: Double
+        let reversed: Double
+        let end: Double
     }
 
     private struct Result: Codable {
@@ -60,6 +68,9 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
         let plugInCount: Int
         let compactWindowWidth: Double
         let compactContentWidth: Double
+        let reversal: Reversal
+        let compactActions: [Action]
+        let compactReversal: Reversal
     }
 
     private let defaults: UserDefaults
@@ -73,6 +84,7 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
     private var window: NSWindow?
     private weak var split: NSSplitView?
     private weak var splitController: NSSplitViewController?
+    private weak var viewport: ShelfPageViewport.Viewport?
     private weak var hostedPage: NSView?
     private var actions: [Action] = []
     private var ticks: [Tick] = []
@@ -132,7 +144,7 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
             .environment(\.shelfMotionOverride, motionOverride)
             .frame(minWidth: 890, minHeight: 560)
             .shelfAppearance(.dark))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 740),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1395, height: 710),
                               styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         self.window = window
         window.isReleasedWhenClosed = false
@@ -143,6 +155,7 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
         let toolbar = NSToolbar(identifier: "PluginShelf.SidebarRevealBenchmark")
         toolbar.delegate = self
         window.toolbar = toolbar
+        window.setFrame(NSRect(origin: .zero, size: NSSize(width: 1395, height: 710)), display: false)
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
@@ -155,6 +168,7 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
         }
         split = navigation
         splitController = controller
+        self.viewport = viewport
         self.hostedPage = hostedPage
         let link = window.displayLink(target: self, selector: #selector(frame(_:)))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
@@ -178,27 +192,29 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
         guard model.page == .library, let last = ticks.last, !last.collapsed, last.sidebarWidth > 120 else {
             throw ShelfError("Sidebar toggling did not preserve the library route and open state.")
         }
-        let measuredTicks = ticks
-        let measuredSize = root.bounds.size
-        try await checkCompactWindow(window, viewport: viewport, hostedPage: hostedPage, openWidth: last.sidebarWidth)
-        let result = Result(actions: actions, ticks: measuredTicks, windowWidth: measuredSize.width,
+        let measuredSize = window.frame.size
+        let reversal = try await reverseSidebar(in: window)
+        let compact = try await checkCompactWindow(window, viewport: viewport, hostedPage: hostedPage,
+                                                   openWidth: last.sidebarWidth)
+        let result = Result(actions: actions, ticks: ticks, windowWidth: measuredSize.width,
                             windowHeight: measuredSize.height,
                             reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
                             motionOverride: motionOverride, plugInCount: model.inventory.plugins.count,
-                            compactWindowWidth: root.bounds.width, compactContentWidth: hostedPage.frame.width)
+                            compactWindowWidth: root.bounds.width, compactContentWidth: hostedPage.frame.width,
+                            reversal: reversal,
+                            compactActions: compact.actions, compactReversal: compact.reversal)
         try JSONEncoder().encode(result).write(to: output, options: .atomic)
     }
 
     private func checkCompactWindow(_ window: NSWindow, viewport: ShelfPageViewport.Viewport,
-                                    hostedPage: NSView, openWidth: Double) async throws {
+                                    hostedPage: NSView, openWidth: Double) async throws -> (actions: [Action], reversal: Reversal) {
         let selected = Set(model.inventory.plugins.prefix(1).map(\.path))
         model.selected = selected
         window.setContentSize(NSSize(width: 890, height: 560))
         try await Task.sleep(for: .milliseconds(200))
-        _ = try dispatchToggle(in: window)
-        try await Task.sleep(for: .milliseconds(75))
-        _ = try dispatchToggle(in: window)
-        try await Task.sleep(for: .milliseconds(550))
+        let close = try await toggle(in: window, opening: false)
+        let open = try await toggle(in: window, opening: true)
+        let reversal = try await reverseSidebar(in: window)
         guard let settled = ticks.last, !settled.collapsed, abs(settled.sidebarWidth - openWidth) <= 1,
               let contentWidth = window.contentView?.bounds.width, abs(contentWidth - 890) <= 1,
               abs(hostedPage.frame.width - viewport.bounds.width) <= 1,
@@ -210,6 +226,20 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
         guard window.firstResponder is NSTextView else {
             throw ShelfError("The library could not focus its search after reversing the sidebar.")
         }
+        return ([close, open], reversal)
+    }
+
+    private func reverseSidebar(in window: NSWindow) async throws -> Reversal {
+        let started = CACurrentMediaTime()
+        _ = try dispatchToggle(in: window)
+        try await Task.sleep(for: .milliseconds(75))
+        let reversed = CACurrentMediaTime()
+        _ = try dispatchToggle(in: window)
+        try await Task.sleep(for: .milliseconds(850))
+        guard let settled = ticks.last, settled.callback >= reversed, !settled.collapsed else {
+            throw ShelfError("The sidebar did not finish opening after the reversal.")
+        }
+        return Reversal(input: started, reversed: reversed, end: settled.callback)
     }
 
     private func navigationSplit(in view: NSView) -> NSSplitView? {
@@ -235,14 +265,16 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
 
     @objc private func frame(_ link: CADisplayLink) {
         guard let split, let sidebar = split.arrangedSubviews.first, let detail = split.arrangedSubviews.last,
-              let hostedPage else { return }
+              let viewport, let hostedPage else { return }
         let collapsed = split.isSubviewCollapsed(sidebar)
         ticks.append(Tick(callback: CACurrentMediaTime(), displayTime: link.timestamp,
                           refreshInterval: link.targetTimestamp - link.timestamp, collapsed: collapsed,
                           sidebarWidth: collapsed ? 0 : sidebar.frame.width,
                           detailLeading: detail.frame.minX,
                           presentationDetailLeading: detail.layer?.presentation().map { Double($0.frame.minX) },
-                          hostedPageWidth: hostedPage.frame.width))
+                          hostedPageWidth: hostedPage.frame.width,
+                          viewportWidth: viewport.bounds.width,
+                          hostedRightEdgeOffset: hostedPage.frame.maxX - viewport.bounds.maxX))
     }
 
     private func toggle(in window: NSWindow, opening: Bool) async throws -> Action {
@@ -252,7 +284,7 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
         let began = CACurrentMediaTime()
         let control = try dispatchToggle(in: window)
         let dispatch = (CACurrentMediaTime() - began) * 1_000
-        try await Task.sleep(for: .milliseconds(490))
+        try await Task.sleep(for: .milliseconds(850))
         guard let settled = ticks.last, settled.callback >= began, settled.collapsed != opening,
               opening ? settled.sidebarWidth > 120 : settled.sidebarWidth == 0 else {
             throw ShelfError("The sidebar did not finish \(opening ? "opening" : "closing").")

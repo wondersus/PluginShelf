@@ -6,10 +6,8 @@ struct InstallerHistoryView: View {
     @EnvironmentObject private var model: ShelfModel
     @Environment(\.shelfColors) private var colors
 
-    @State private var sortOrder = [KeyPathComparator(\ArchiveBatch.date, order: .reverse)]
-
     var body: some View {
-        let batches = (model.snapshot?.history ?? []).sorted(using: sortOrder)
+        let batches = (model.snapshot?.history ?? []).sorted(using: model.historySort)
         let selected = batches.first { $0.id == model.selectedBatchID }
         let restorable = selected?.entries.count(where: canRestore) ?? 0
         return GeometryReader { geometry in
@@ -52,7 +50,7 @@ struct InstallerHistoryView: View {
     }
 
     private func batchTable(_ batches: [ArchiveBatch]) -> some View {
-        Table(batches, selection: $model.selectedBatchID, sortOrder: $sortOrder) {
+        Table(batches, selection: $model.selectedBatchID, sortOrder: $model.historySort) {
             TableColumn(Text("归档时间").shelfType(.label), sortUsing: KeyPathComparator(\ArchiveBatch.date, order: .reverse)) { batch in
                 HStack(spacing: 9) {
                     ShelfSymbol(name: "archivebox", fill: colors.primaryContainer, ink: colors.onPrimaryContainer, size: 28)

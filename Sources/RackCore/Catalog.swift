@@ -144,8 +144,14 @@ public struct CatalogItem: Identifiable, Equatable, Sendable {
     }
 
     private static func searchValues(_ plugin: Plugin, vendor: String, family: String, kind: PluginKind, variant: String?) -> [String] {
-        [plugin.name, plugin.bundleID, plugin.path, plugin.version, plugin.format.rawValue, vendor, family, variant ?? "", kind.rawValue]
-            + kind.synonyms + (plugin.metadata?.tags ?? [])
+        var values = [plugin.name, plugin.bundleID, plugin.path, plugin.version, plugin.format.rawValue, vendor]
+        // The default family repeats the plugin name in the searchable text for nearly every row.
+        if family != plugin.name { values.append(family) }
+        if let variant, !variant.isEmpty { values.append(variant) }
+        values.append(kind.rawValue)
+        values.append(contentsOf: kind.synonyms)
+        if let tags = plugin.metadata?.tags { values.append(contentsOf: tags) }
+        return values
     }
 
     public func matches(_ query: String) -> Bool {

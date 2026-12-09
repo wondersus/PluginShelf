@@ -36,8 +36,11 @@ final class Model {
     }
     var history: [Batch] = []
     var historyWarnings: [String] = []
+    var vaultSelectedBatch: UUID?
+    var vaultSelectedEntries = Set<UUID>()
     var warnings: [String] { inventory.warnings + historyWarnings + receiptWarnings }
     var receipts: [Receipt] = []
+    var receiptQuery = ""
     var receiptReady = false
     var forgetConfirm: Receipt?
     var selectedPackage: String?
@@ -66,7 +69,13 @@ final class Model {
     var scanningReceipts = false
     var receiptProgress = ""
     var receiptWarnings: [String] = []
-    var baseline: Snapshot? { didSet { prepareSnapshotDifferences() } }
+    var baseline: Snapshot? {
+        didSet {
+            if oldValue?.date != baseline?.date { snapshotSelectedPath = nil }
+            prepareSnapshotDifferences()
+        }
+    }
+    var snapshotSelectedPath: String?
     private(set) var preparedSnapshotDifferences: [Snapshot.Change]? = []
     var filters: Set<String> = []
     var ignored = Set<String>()

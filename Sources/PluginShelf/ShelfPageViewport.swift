@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import InstallerShelfWorkflow
 import SwiftUI
 
@@ -31,18 +32,22 @@ struct ShelfPageViewport: NSViewRepresentable {
         private var cachedInstallerPage: ShelfPage?
         private let cover = CALayer()
         private static let fadeKey = "pageArrival"
+        private var idleEviction: DispatchWorkItem?
+        private var pressure: DispatchSourceMemoryPressure?
+        private var scrollPositions: [ScrollRoute: [ScrollPosition]] = [:]
+        private weak var sidebarItem: NSSplitViewItem?
+        private var originalSidebarAnimation: Any?
         private var reduceMotion = false
-        private weak var nativeSplit: NSSplitView?
-        private weak var nativeSidebar: NSSplitViewItem?
-        private var sidebarCollapsed: Bool?
-        private var revealedSidebarWidth: CGFloat = 0
-        private var sidebarResize: SidebarResize?
-        private var sidebarResizeDeadline: DispatchWorkItem?
+        private var appliedReduceMotion: Bool?
 
-        private struct SidebarResize {
-            let splitSize: CGSize
-            let hostWidth: CGFloat
-            let sidebarWidth: CGFloat
+        private struct ScrollRoute: Hashable {
+            let page: Page
+            let installerPage: ShelfPage?
+        }
+
+        private struct ScrollPosition {
+            let documentType: ObjectIdentifier
+            let origin: CGPoint
         }
 
         init() {
@@ -53,15 +58,23 @@ struct ShelfPageViewport: NSViewRepresentable {
             cover.zPosition = 1
             cover.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
             layer?.addSublayer(cover)
+            let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+            pressure.setEventHandler { [weak self] in self?.discardInactivePages() }
+            pressure.resume()
+            self.pressure = pressure
         }
 
         required init?(coder: NSCoder) { nil }
 
+        deinit {
+            pressure?.cancel()
+            idleEviction?.cancel()
+        }
+
         fileprivate func present(_ content: ShelfHostedPage, installerPage: ShelfPage?, surface: CGColor, reduceMotion: Bool) {
             if self.reduceMotion != reduceMotion {
                 self.reduceMotion = reduceMotion
-                if reduceMotion { finishSidebarResize() }
-                needsLayout = true
+                updateSidebarAnimation()
             }
             if reduceMotion { cover.removeAnimation(forKey: Self.fadeKey) }
             if cover.backgroundColor != surface || layer?.backgroundColor != surface {
@@ -77,6 +90,8 @@ struct ShelfPageViewport: NSViewRepresentable {
                 self.current = nil
                 cached.removeAll()
                 cachedInstallerPage = nil
+                scrollPositions.removeAll()
+                idleEviction?.cancel()
             }
             if let current, current.rootView.page == content.page {
                 if let installerPage { cachedInstallerPage = installerPage }
@@ -89,6 +104,13 @@ struct ShelfPageViewport: NSViewRepresentable {
                 if let firstResponder = window?.firstResponder as? NSView, firstResponder.isDescendant(of: current) {
                     window?.makeFirstResponder(nil)
                 }
+                let oldPage = current.rootView.page
+                let route = ScrollRoute(page: oldPage, installerPage: oldPage == .installers ? cachedInstallerPage : nil)
+                scrollPositions[route] = scrollViews(in: current).compactMap { scroll in
+                    scroll.documentView.map {
+                        ScrollPosition(documentType: ObjectIdentifier(type(of: $0)), origin: scroll.contentView.bounds.origin)
+                    }
+                }
                 current.isHidden = true
             }
             if let installerPage {
@@ -99,20 +121,33 @@ struct ShelfPageViewport: NSViewRepresentable {
                     cachedInstallerPage = installerPage
                 }
             }
+            let route = ScrollRoute(page: content.page, installerPage: installerPage)
             let next: NSHostingView<ShelfHostedPage>
+            let reused = cached[content.page] != nil
             if let existing = cached[content.page] {
                 if existing.rootView.preferencesDiffer(from: content) { existing.rootView = content }
                 next = existing
             } else {
                 next = NSHostingView(rootView: content)
                 next.sizingOptions = []
-                next.frame = hostedFrame
+                next.frame = bounds
                 cached[content.page] = next
                 addSubview(next)
             }
-            if next.frame != hostedFrame { next.frame = hostedFrame }
+            if next.frame != bounds { next.frame = bounds }
             next.isHidden = false
             current = next
+            if !reused, let positions = scrollPositions[route], !positions.isEmpty {
+                restore(positions, in: next)
+            }
+            idleEviction?.cancel()
+            if cached.count > 1 {
+                // Keep rapid back-and-forth navigation warm, then release its
+                // hidden view graphs, tables, and rendering layers together.
+                let eviction = DispatchWorkItem { [weak self] in self?.discardInactivePages() }
+                idleEviction = eviction
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(700), execute: eviction)
+            }
 
             if hadPage && !reduceMotion {
                 let fade = CABasicAnimation(keyPath: #keyPath(CALayer.opacity))
@@ -126,10 +161,10 @@ struct ShelfPageViewport: NSViewRepresentable {
 
         override func layout() {
             super.layout()
-            trackSidebarResize()
+            if sidebarItem == nil { updateSidebarAnimation() }
             // A parked page keeps its native table but only the active host
             // participates in window resize layout and drawing.
-            if let current, current.frame != hostedFrame { current.frame = hostedFrame }
+            if let current, current.frame != bounds { current.frame = bounds }
             if cover.frame != bounds {
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
@@ -140,84 +175,87 @@ struct ShelfPageViewport: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            nativeSplit = nil
-            nativeSidebar = nil
-            sidebarCollapsed = nil
-            revealedSidebarWidth = 0
-            finishSidebarResize()
+            if window == nil, let sidebarItem {
+                sidebarItem.animations["collapsed"] = originalSidebarAnimation
+                self.sidebarItem = nil
+                originalSidebarAnimation = nil
+                appliedReduceMotion = nil
+            }
         }
 
-        private var hostedFrame: NSRect {
-            var frame = bounds
-            if let sidebarResize { frame.size.width = sidebarResize.hostWidth }
-            return frame
-        }
-
-        private func trackSidebarResize() {
-            if nativeSplit == nil {
-                // Find the public AppKit controller behind the system split view.
+        private func updateSidebarAnimation() {
+            if sidebarItem == nil {
                 var ancestor = superview
                 while let view = ancestor, !(view is NSSplitView) { ancestor = view.superview }
-                if let split = ancestor as? NSSplitView, split.arrangedSubviews.count == 2 {
-                    var responder: NSResponder? = split
-                    while let node = responder, !(node is NSSplitViewController) { responder = node.nextResponder }
-                    if let controller = responder as? NSSplitViewController, controller.splitView === split {
-                        nativeSplit = split
-                        nativeSidebar = controller.splitViewItems.first
+                var responder: NSResponder? = ancestor
+                while let node = responder, !(node is NSSplitViewController) { responder = node.nextResponder }
+                guard let controller = responder as? NSSplitViewController, controller.splitView === ancestor,
+                      let item = controller.splitViewItems.first, item.behavior == .sidebar else { return }
+                originalSidebarAnimation = item.animations["collapsed"]
+                sidebarItem = item
+            }
+            guard let sidebarItem, appliedReduceMotion != reduceMotion else { return }
+            appliedReduceMotion = reduceMotion
+            if reduceMotion {
+                sidebarItem.animations["collapsed"] = originalSidebarAnimation
+            } else {
+                let animation = CABasicAnimation()
+                animation.duration = 0.18
+                animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                sidebarItem.animations["collapsed"] = animation
+            }
+        }
+
+        private func discardInactivePages() {
+            idleEviction?.cancel()
+            idleEviction = nil
+            let previousCount = cached.count
+            if let current {
+                for host in cached.values where host !== current { host.removeFromSuperview() }
+                cached = [current.rootView.page: current]
+            } else {
+                for host in cached.values { host.removeFromSuperview() }
+                cached.removeAll()
+            }
+            if previousCount - cached.count >= 2 {
+                DispatchQueue.global(qos: .utility).async {
+                    _ = malloc_zone_pressure_relief(nil, 8 * 1024 * 1024)
+                }
+            }
+        }
+
+        private func scrollViews(in view: NSView) -> [NSScrollView] {
+            var scrolls: [NSScrollView] = []
+            func visit(_ node: NSView) {
+                guard !node.isHidden else { return }
+                if let scroll = node as? NSScrollView, scroll.documentView != nil { scrolls.append(scroll) }
+                for child in node.subviews { visit(child) }
+            }
+            visit(view)
+            return scrolls
+        }
+
+        private func restore(_ positions: [ScrollPosition], in host: NSView) {
+            DispatchQueue.main.async { [weak self, weak host] in
+                guard let self, let host, host === self.current, host.window != nil else { return }
+                host.layoutSubtreeIfNeeded()
+                let scrolls = self.scrollViews(in: host)
+                guard scrolls.count == positions.count else { return }
+                for (scroll, position) in zip(scrolls, positions) {
+                    guard let document = scroll.documentView,
+                          ObjectIdentifier(type(of: document)) == position.documentType else { continue }
+                    let clip = scroll.contentView
+                    var proposed = clip.bounds
+                    proposed.origin = position.origin
+                    let origin = clip.constrainBoundsRect(proposed).origin
+                    if clip.bounds.origin != origin {
+                        clip.scroll(to: origin)
+                        scroll.reflectScrolledClipView(clip)
                     }
                 }
             }
-            guard let split = nativeSplit, let item = nativeSidebar,
-                  let sidebar = split.arrangedSubviews.first else { return }
-
-            let targetCollapsed = item.isCollapsed
-            let visuallyCollapsed = split.isSubviewCollapsed(sidebar)
-            let sidebarWidth = sidebar.frame.width
-            let previousTarget = sidebarCollapsed
-            sidebarCollapsed = targetCollapsed
-
-            // AppKit also flags the descendant views as live-resizing during
-            // the sidebar's own animation. Only the window flag means the
-            // user is resizing the window itself.
-            if reduceMotion || window?.inLiveResize == true ||
-                (sidebarResize.map { $0.splitSize != split.bounds.size } ?? false) {
-                finishSidebarResize()
-                revealedSidebarWidth = sidebarWidth
-                return
-            }
-
-            if let previousTarget, previousTarget != targetCollapsed {
-                finishSidebarResize()
-                if !visuallyCollapsed, revealedSidebarWidth > 0,
-                   targetCollapsed || sidebarWidth < revealedSidebarWidth - 0.5 {
-                    // The system animates the split geometry. Keep one wide live
-                    // detail layout underneath the moving viewport's clip.
-                    let wideWidth = bounds.width + sidebarWidth + split.dividerThickness
-                    sidebarResize = SidebarResize(splitSize: split.bounds.size,
-                                                  hostWidth: wideWidth,
-                                                  sidebarWidth: revealedSidebarWidth)
-                    let deadline = DispatchWorkItem { [weak self] in
-                        self?.finishSidebarResize()
-                        self?.needsLayout = true
-                    }
-                    sidebarResizeDeadline = deadline
-                    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(450), execute: deadline)
-                }
-            }
-
-            if let sidebarResize {
-                let arrived = targetCollapsed ? visuallyCollapsed :
-                    !visuallyCollapsed && sidebarWidth >= sidebarResize.sidebarWidth - 0.5
-                if arrived { finishSidebarResize() }
-            }
-            if sidebarResize == nil { revealedSidebarWidth = sidebarWidth }
         }
 
-        private func finishSidebarResize() {
-            sidebarResizeDeadline?.cancel()
-            sidebarResizeDeadline = nil
-            sidebarResize = nil
-        }
     }
 }
 
