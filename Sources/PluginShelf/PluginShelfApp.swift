@@ -141,7 +141,6 @@ private struct ShelfWindow: View, Equatable {
                               model: m, installers: installers, finder: finder, warnings: $warnings)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .navigationSplitViewStyle(.balanced)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("搜索", systemImage: "magnifyingglass") {
