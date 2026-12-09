@@ -300,7 +300,8 @@ private final class AudioContentScan {
         defer { _ = rmdir(root.path) }
 
         func ownedMounts() -> [URL] {
-            guard let dir = try? DiskDirectory(root), let names = try? dir.names() else { return [] }
+            guard let dir = try? DiskDirectory(root),
+                  let names = try? dir.names(checkingCancellation: false) else { return [] }
             return names.compactMap { name in
                 guard let info = try? dir.info(name), info.isDirectory, info.identity.device != dir.device else { return nil }
                 return root.appendingPathComponent(name)

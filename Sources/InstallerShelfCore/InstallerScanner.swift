@@ -53,6 +53,7 @@ enum InstallerScanner {
             items.append(InstallerItem(name: name, kind: kind, reason: reason, isRetained: kept.contains(info.identity),
                                        origin: nil, disk: info))
         }
+        try Task.checkCancellation()
         return (items, pending)
     }
 
@@ -89,7 +90,7 @@ enum InstallerScanner {
     private static func suffix(of name: String) -> String { (name as NSString).pathExtension.lowercased() }
 
     private static func mayInspect(_ name: String, suffix: String) -> Bool {
-        !opaqueBundles.contains(suffix) && !skippedDirectories.contains(name)
+        !opaqueBundles.contains(suffix) && !skippedDirectories.contains(name) && name != ShelfLocations.archiveName
     }
 
     private struct FolderMatch {

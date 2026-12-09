@@ -32,12 +32,20 @@ struct ZipInstaller {
 
     private func visitMembers(_ member: (String, Int64, Bool) -> Void) throws -> Bool {
         // APPNOTE 4.3.12–4.3.16. Read a bounded central directory without opening its members.
-        guard let directory = try centralDirectory(),
+        guard let (directory, tail) = try centralDirectory(),
               directory.offset <= directory.endRecordOffset,
               directory.size <= directory.endRecordOffset - directory.offset,
               directory.size <= Self.maxDirectorySize,
-              directory.count > 0, directory.count <= directory.size / UInt64(Self.entrySize),
-              let entries = try read(at: directory.offset, count: Int(directory.size)) else { return false }
+              directory.count > 0, directory.count <= directory.size / UInt64(Self.entrySize) else { return false }
+        let tailStart = size - UInt64(tail.count)
+        let entries: Data
+        if directory.offset >= tailStart {
+            let start = Int(directory.offset - tailStart)
+            entries = tail.subdata(in: start..<(start + Int(directory.size)))
+        } else {
+            guard let data = try read(at: directory.offset, count: Int(directory.size)) else { return false }
+            entries = data
+        }
         var offset = 0
         for _ in 0..<directory.count {
             guard !Task.isCancelled, offset + Self.entrySize <= entries.count,
@@ -63,23 +71,41 @@ struct ZipInstaller {
         return true
     }
 
-    private func centralDirectory() throws -> Directory? {
-        let tailSize = Int(min(size, UInt64(Self.endSize) + UInt64(UInt16.max)))
-        let tailStart = size - UInt64(tailSize)
-        guard let tail = try read(at: tailStart, count: tailSize),
-              let end = stride(from: tailSize - Self.endSize, through: 0, by: -1).first(where: {
-                  tail.u32($0) == 0x06054b50 && $0 + Self.endSize + Int(tail.u16($0 + 20)) == tailSize
-              }), tail.u16(end + 4) == 0, tail.u16(end + 6) == 0 else { return nil }
+    private func centralDirectory() throws -> (Directory, Data)? {
+        // Ordinary archives usually fit the end record and central directory in the final block.
+        // Use the ZIP comment limit when the record lies farther back.
+        let probeSize = Int(min(size, 4_096))
+        guard let probe = try read(at: size - UInt64(probeSize), count: probeSize) else { return nil }
+        let tail: Data
+        let end: Int
+        if let record = Self.endRecord(in: probe) {
+            (tail, end) = (probe, record)
+        } else {
+            let tailSize = Int(min(size, UInt64(Self.endSize) + UInt64(UInt16.max)))
+            guard tailSize > probeSize,
+                  let expanded = try read(at: size - UInt64(tailSize), count: tailSize),
+                  let record = Self.endRecord(in: expanded) else { return nil }
+            (tail, end) = (expanded, record)
+        }
+        guard tail.u16(end + 4) == 0, tail.u16(end + 6) == 0 else { return nil }
 
         let count = tail.u16(end + 10)
         let length = tail.u32(end + 12)
         let offset = tail.u32(end + 16)
-        let endRecordOffset = tailStart + UInt64(end)
+        let endRecordOffset = size - UInt64(tail.count) + UInt64(end)
         if count == .max || length == .max || offset == .max {
-            return try zip64Directory(before: endRecordOffset)
+            guard let directory = try zip64Directory(before: endRecordOffset) else { return nil }
+            return (directory, tail)
         }
         guard count == tail.u16(end + 8) else { return nil }
-        return Directory(offset: UInt64(offset), size: UInt64(length), count: UInt64(count), endRecordOffset: endRecordOffset)
+        return (Directory(offset: UInt64(offset), size: UInt64(length), count: UInt64(count),
+                          endRecordOffset: endRecordOffset), tail)
+    }
+
+    private static func endRecord(in tail: Data) -> Int? {
+        stride(from: tail.count - endSize, through: 0, by: -1).first {
+            tail.u32($0) == 0x06054b50 && $0 + endSize + Int(tail.u16($0 + 20)) == tail.count
+        }
     }
 
     private func zip64Directory(before endRecord: UInt64) throws -> Directory? {

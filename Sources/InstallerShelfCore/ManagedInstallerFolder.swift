@@ -31,7 +31,8 @@ public struct ManagedInstallerFolder: Codable, Sendable {
         }
         let url = resolved ?? URL(fileURLWithPath: path, isDirectory: true)
         let records = defaults.stateDirectory.appendingPathComponent("ManagedFolders", isDirectory: true)
-        var locations = ShelfLocations(downloads: url, stateDirectory: records.appendingPathComponent(identifier, isDirectory: true))
+        let stateDirectory = records.appendingPathComponent(identifier, isDirectory: true)
+        var locations = ShelfLocations(downloads: url, stateDirectory: stateDirectory, archiveNamespace: defaults.archiveNamespace)
         locations.expectedFolderID = identifier
         return locations
     }

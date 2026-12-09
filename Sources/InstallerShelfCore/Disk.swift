@@ -87,7 +87,7 @@ final class DiskDirectory {
         return handle
     }
 
-    func names(limit: Int = .max) throws -> [String] {
+    func names(limit: Int = .max, checkingCancellation: Bool = true) throws -> [String] {
         let fd = openat(descriptor, ".", directoryFlags)
         guard fd >= 0 else { throw diskError() }
         guard let stream = fdopendir(fd) else {
@@ -98,7 +98,10 @@ final class DiskDirectory {
         defer { closedir(stream) }
 
         var names: [String] = []
+        var entryCount = 0
         while names.count < limit {
+            if checkingCancellation, entryCount.isMultiple(of: 256) { try Task.checkCancellation() }
+            entryCount += 1
             errno = 0
             guard let entry = readdir(stream) else {
                 if errno != 0 { throw diskError() }

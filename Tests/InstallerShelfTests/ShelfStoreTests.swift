@@ -175,6 +175,68 @@ import Testing
     #expect(snapshot.archived.count == 1 && snapshot.history.count == 1)
 }
 
+@Test func separateArchiveNamespacesKeepBothJournalsAndDownloadsConsistent() async throws {
+    let fixture = try ShelfFixture()
+    let forkLocations = ShelfLocations(downloads: fixture.downloads,
+                                       stateDirectory: fixture.base.appendingPathComponent("Fork State"),
+                                       archiveNamespace: .independent)
+    let fork = ShelfStore(locations: forkLocations)
+    #expect(forkLocations.archive.lastPathComponent.hasPrefix("."))
+    let managed = try ManagedInstallerFolder(fixture.downloads)
+    let managedLocations = try #require(managed.locations(relativeTo: forkLocations))
+    #expect(managedLocations.archive.lastPathComponent == forkLocations.archive.lastPathComponent)
+
+    try fixture.file("Original.pkg")
+    let originalDownloads = try await fixture.store.snapshot().downloads
+    let originalReport = try await fixture.store.archive(originalDownloads)
+    let originalBatchID = try #require(originalReport.batchID)
+    let firstForkSnapshot = try await fork.snapshot()
+    #expect(firstForkSnapshot.downloads.isEmpty && firstForkSnapshot.archived.isEmpty && firstForkSnapshot.history.isEmpty)
+
+    try fixture.file("Fork.pkg")
+    let forkDownloads = try await fork.snapshot().downloads
+    let forkReport = try await fork.archive(forkDownloads)
+    let forkBatchID = try #require(forkReport.batchID)
+    let originalSnapshot = try await fixture.store.snapshot()
+    let forkSnapshot = try await fork.snapshot()
+    #expect(originalSnapshot.downloads.isEmpty && originalSnapshot.archived.map(\.name) == ["Original.pkg"])
+    #expect(forkSnapshot.downloads.isEmpty && forkSnapshot.archived.map(\.name) == ["Fork.pkg"])
+    #expect(originalSnapshot.history.map(\.id) == [originalBatchID])
+    #expect(forkSnapshot.history.map(\.id) == [forkBatchID])
+    #expect(try await fork.restore(batchID: originalBatchID).count == 0)
+    #expect(try await fixture.store.restore(batchID: forkBatchID).count == 0)
+    #expect(try await fork.restore(batchID: forkBatchID).count == 1)
+    #expect(try fixture.contents("Original.pkg", archived: true) == "installer")
+}
+
+@Test func restoreEligibilityTracksFileIdentityInEachSnapshot() async throws {
+    let fixture = try ShelfFixture()
+    try fixture.file("Studio.pkg")
+    let downloads = try await fixture.store.snapshot().downloads
+    let report = try await fixture.store.archive(downloads)
+    #expect(report.count == 1)
+    let original = try await fixture.store.snapshot()
+    let entry = try #require(original.history.first?.entries.first)
+    #expect(original.canRestore(entry))
+
+    try fixture.archiveFile("Studio.pkg", contents: "replacement")
+    let replaced = try await fixture.store.snapshot()
+    #expect(replaced.archived.map(\.name) == ["Studio.pkg"])
+    #expect(replaced.archived.first?.origin == nil)
+    #expect(!replaced.canRestore(entry))
+    #expect(original.canRestore(entry))
+}
+
+@Test func cancelledScanOfAnEmptyDirectoryDoesNotPublishASnapshot() async throws {
+    let fixture = try ShelfFixture()
+    let scan = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return try await fixture.store.snapshot()
+    }
+    await #expect(throws: CancellationError.self) { try await scan.value }
+    #expect(try await fixture.store.snapshot().downloads.isEmpty)
+}
+
 final class ShelfFixture: Sendable {
     let base: URL
     let locations: ShelfLocations

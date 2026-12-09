@@ -651,11 +651,11 @@ public final class ShelfModel: ObservableObject {
         let source = store
         do {
             let updated = try await source.snapshot()
-            guard source === store else { return false }
+            guard source === store, !Task.isCancelled else { return false }
             apply(updated, preservingAudio: preservingAudio)
             return true
         } catch {
-            guard source === store else { return false }
+            guard source === store, !Task.isCancelled else { return false }
             invalidateAudioResults()
             snapshot = nil
             loadError = scanMessage(error)

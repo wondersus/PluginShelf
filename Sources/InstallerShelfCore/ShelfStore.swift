@@ -17,6 +17,7 @@ public actor ShelfStore {
     }
 
     public func snapshot() throws -> ShelfSnapshot {
+        try Task.checkCancellation()
         let root = try openRoot()
         let archive: DiskDirectory?
         var availability: ArchiveAvailability
@@ -44,6 +45,7 @@ public actor ShelfStore {
             archived = []
             availability = .unavailable(error.localizedDescription)
         }
+        try Task.checkCancellation()
         return ShelfSnapshot(downloads: downloads.items, archived: archived, history: state.batches,
                              pendingDownloads: downloads.pending, availability: availability, journalWarning: warning)
     }
@@ -78,7 +80,7 @@ public actor ShelfStore {
                 return true
             }
             guard !candidates.isEmpty else { return report }
-            let archive = try openArchive(in: root) ?? root.makeChild(ShelfLocations.archiveName)
+            let archive = try openArchive(in: root) ?? root.makeChild(locations.archiveDirectoryName)
             state.reconcile(downloads: root, archive: archive)
 
             var reserved = Set<String>()
@@ -155,9 +157,9 @@ public actor ShelfStore {
     }
 
     private func openArchive(in root: DiskDirectory) throws -> DiskDirectory? {
-        guard let info = try root.info(ShelfLocations.archiveName) else { return nil }
+        guard let info = try root.info(locations.archiveDirectoryName) else { return nil }
         guard info.isDirectory else { throw ShelfError.unsafeDirectory }
-        return try root.child(ShelfLocations.archiveName)
+        return try root.child(locations.archiveDirectoryName)
     }
 
     private func availableName(for item: InstallerItem, in archive: DiskDirectory,

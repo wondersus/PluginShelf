@@ -30,6 +30,21 @@ import Testing
     #expect(items["Still Downloading.zip"] == nil && snapshot.pendingDownloads == 1)
 }
 
+@Test(arguments: [32, 5_000, Int(UInt16.max)])
+func zipDirectoryFindsTheRecordAcrossCommentLengths(length: Int) async throws {
+    let fixture = try ShelfFixture()
+    let url = try fixture.zip("Commented.zip", entries: ["Studio.pkg": "installer"])
+    let file = try FileHandle(forUpdating: url)
+    let end = try file.seekToEnd()
+    try file.seek(toOffset: end - 2)
+    try file.write(contentsOf: withUnsafeBytes(of: UInt16(length).littleEndian) { Data($0) })
+    try file.write(contentsOf: Data(repeating: 0x41, count: length))
+    try file.close()
+
+    let snapshot = try await fixture.store.snapshot()
+    #expect(snapshot.downloads.first?.reason == .containsInstaller("Studio.pkg", needsReview: false))
+}
+
 @Test func zip64CanFindACentralDirectoryPastFourGiB() async throws {
     let fixture = try ShelfFixture()
     let file = try fixture.zip("Large.zip", entries: ["Studio.pkg": "installer"])

@@ -20,16 +20,32 @@ public enum MatchReason: Equatable, Sendable {
 }
 
 public struct ShelfLocations: Sendable {
+    public enum ArchiveNamespace: Sendable {
+        case original, independent
+
+        var directoryName: String {
+            switch self {
+            case .original: return ShelfLocations.archiveName
+            case .independent:
+                // The upstream scanner skips dot directories when both versions share a managed folder.
+                return "." + ShelfLocations.archiveName + "（PluginShelf）"
+            }
+        }
+    }
+
     public static let archiveName = "安装包归档"
 
     public let downloads: URL
     public let stateDirectory: URL
+    let archiveNamespace: ArchiveNamespace
     var expectedFolderID: String?
-    public var archive: URL { downloads.appendingPathComponent(Self.archiveName, isDirectory: true) }
+    var archiveDirectoryName: String { archiveNamespace.directoryName }
+    public var archive: URL { downloads.appendingPathComponent(archiveDirectoryName, isDirectory: true) }
 
-    public init(downloads: URL, stateDirectory: URL) {
+    public init(downloads: URL, stateDirectory: URL, archiveNamespace: ArchiveNamespace = .original) {
         self.downloads = downloads
         self.stateDirectory = stateDirectory
+        self.archiveNamespace = archiveNamespace
     }
 
     public static var standard: Self {
@@ -117,9 +133,21 @@ public struct ShelfSnapshot: Sendable {
     public let pendingDownloads: Int
     public let availability: ArchiveAvailability
     public let journalWarning: String?
+    private let restorableEntryIDs: Set<UUID>
+
+    init(downloads: [InstallerItem], archived: [InstallerItem], history: [ArchiveBatch],
+         pendingDownloads: Int, availability: ArchiveAvailability, journalWarning: String?) {
+        self.downloads = downloads
+        self.archived = archived
+        self.history = history
+        self.pendingDownloads = pendingDownloads
+        self.availability = availability
+        self.journalWarning = journalWarning
+        restorableEntryIDs = Set(archived.lazy.compactMap { $0.origin?.entryID })
+    }
 
     public func canRestore(_ entry: ArchiveEntry) -> Bool {
-        !entry.isRestored && archived.contains { $0.origin?.entryID == entry.id }
+        !entry.isRestored && restorableEntryIDs.contains(entry.id)
     }
 }
 

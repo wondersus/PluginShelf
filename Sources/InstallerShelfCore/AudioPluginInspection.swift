@@ -83,27 +83,33 @@ struct AudioEvidence {
     // A bundle's manifest or executable is stronger evidence than a directory name in a manual or preset pack.
     @discardableResult
     mutating func member(_ parts: [String], source: String) -> String? {
-        let lower = parts.map { $0.lowercased() }
-        for (index, name) in lower.enumerated() {
-            let ext = (name as NSString).pathExtension
-            guard Self.formats[ext] != nil || ["app", "component", "appex"].contains(ext) else { continue }
-            let tail = lower.dropFirst(index + 1)
-            guard tail.elementsEqual(["contents", "info.plist"]) ||
-                    (tail.count == 3 && tail.starts(with: ["contents", "macos"])) else { continue }
-            if ext == "app" {
-                containsApplication = true
-                hint(from: parts[index])
-                continue
+        guard parts.count >= 3 else { return nil }
+        let parent = parts[parts.count - 2].lowercased()
+        let bundleIndex: Int
+        if parent == "contents", parts.last?.lowercased() == "info.plist" {
+            bundleIndex = parts.count - 3
+        } else if parts.count >= 4, parent == "macos", parts[parts.count - 3].lowercased() == "contents" {
+            bundleIndex = parts.count - 4
+        } else {
+            return nil
+        }
+
+        // Only the component beside Contents can name the bundle whose manifest or executable we found.
+        let name = parts[bundleIndex]
+        let ext = (name as NSString).pathExtension.lowercased()
+        if ext == "app" {
+            containsApplication = true
+            hint(from: name)
+        } else if let format = Self.formats[ext] {
+            record(format, source + parts.prefix(bundleIndex + 1).joined(separator: "/"))
+        } else if ext == "component" || ext == "appex" {
+            let evidence = source + parts.prefix(bundleIndex + 1).joined(separator: "/")
+            let installRoot = parts.prefix(bundleIndex).joined(separator: "/").lowercased()
+            if ext == "component", ("/" + installRoot).hasSuffix("/audio/plug-ins/components") {
+                record("AU", evidence)
+            } else {
+                return evidence
             }
-            let bundle = parts.prefix(index + 1).joined(separator: "/")
-            let evidence = source + bundle
-            if let format = Self.formats[ext] {
-                record(format, evidence)
-            } else if ext == "component" {
-                let parent = lower.prefix(index).joined(separator: "/")
-                if ("/" + parent).hasSuffix("/audio/plug-ins/components") { record("AU", evidence) }
-                else { return evidence }
-            } else { return evidence }
         }
         return nil
     }
