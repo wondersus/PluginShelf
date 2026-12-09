@@ -205,6 +205,17 @@ private final class NavigationProbe: NSObject, NSApplicationDelegate {
             try await Task.sleep(for: .milliseconds(320))
             if idleSeconds != nil { memorySamples.append(try memorySample(stage: "rapid-round-\(round)", began: began)) }
         }
+        if idleSeconds != nil, ProcessInfo.processInfo.environment["PLUGIN_SHELF_MEMORY_ALTERNATE"] == "1" {
+            for pair in 1...25 {
+                for page in [Page.library, .receipts] {
+                    try navigate(page, at: points, scenario: "alternate")
+                    try await Task.sleep(for: .milliseconds(220))
+                }
+                if pair.isMultiple(of: 5) {
+                    memorySamples.append(try memorySample(stage: "alternate-pair-\(pair)", began: began))
+                }
+            }
+        }
         let unconfirmed = actions.filter { $0.scenario != "rapid" && $0.readyMs == nil }
         guard unconfirmed.isEmpty, actions.allSatisfy(\.delivered), actions.last?.readyMs != nil else {
             throw ShelfError("Unconfirmed navigation or missing table: \(unconfirmed.map(\.page)). Last route: \(model.page.rawValue).")

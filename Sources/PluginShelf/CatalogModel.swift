@@ -160,8 +160,16 @@ final class CatalogIndex {
     var vendors: [String] { data.vendors }
 
     func familyCount(_ key: String) -> Int { data.familyIndices[key]?.count ?? 0 }
-    func firstInFamily(_ key: String) -> CatalogItem? { data.familyIndices[key]?.first.map { data.items[$0] } }
-    func membersOfFamily(_ key: String) -> [CatalogItem] { data.familyIndices[key]?.map { data.items[$0] } ?? [] }
+    func firstInFamily(_ key: String) -> CatalogItem? { data.familyIndices[key].map { data.items[$0.first] } }
+
+    func membersOfFamily(_ key: String) -> [CatalogItem] {
+        guard let family = data.familyIndices[key] else { return [] }
+        var members: [CatalogItem] = []
+        members.reserveCapacity(family.count)
+        members.append(data.items[family.first])
+        members.append(contentsOf: family.additional.lazy.map { self.data.items[$0] })
+        return members
+    }
 
     private var orderedIndices: [KeyPathComparator<CatalogItem>: [Int]] = [:]
     private var previous: (request: CatalogRequest, rows: [CatalogItem])?
@@ -170,6 +178,7 @@ final class CatalogIndex {
         let period = request.filter.period
         let usesRelativeDate = period != .all && period != .unknown
         if !usesRelativeDate, let previous, previous.request == request { return previous.rows }
+        previous = nil
         let search = CatalogQuery(request.query)
         let vendor = request.filter.vendor.map(VendorCatalog.canonicalName)
         let dateMatches = period.predicate()
@@ -205,8 +214,18 @@ final class CatalogIndex {
 
 struct CatalogData: Sendable {
     let items: [CatalogItem]
-    let familyIndices: [String: [Int]]
+    let familyIndices: [String: FamilyMembers]
     let vendors: [String]
+
+    struct FamilyMembers: Sendable {
+        let first: Int
+        private(set) var additional: [Int] = []
+        var count: Int { 1 + additional.count }
+
+        mutating func include(_ index: Int) {
+            if index != first { additional.append(index) }
+        }
+    }
 
     func indices(sortedBy sort: KeyPathComparator<CatalogItem>) -> [Int] {
         let usesDate = sort.keyPath == \CatalogItem.date
@@ -241,8 +260,11 @@ struct CatalogData: Sendable {
             return CatalogItem(plugin, receiptDate: receiptDates[plugin.id], override: override,
                                favorite: favorites.contains(plugin.id), relatedKind: relatedKind)
         }
-        let indexedItems = items
-        familyIndices = Dictionary(grouping: indexedItems.indices, by: { indexedItems[$0].familyKey })
+        var families: [String: FamilyMembers] = [:]
+        for index in items.indices {
+            families[items[index].familyKey, default: FamilyMembers(first: index)].include(index)
+        }
+        familyIndices = families
         vendors = Set(items.lazy.map(\.vendor)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 

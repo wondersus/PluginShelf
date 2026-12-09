@@ -29,14 +29,20 @@ struct ShelfPageViewport: NSViewRepresentable {
     final class Viewport: NSView {
         private var current: NSHostingView<ShelfHostedPage>?
         private var cached: [Page: NSHostingView<ShelfHostedPage>] = [:]
+        private var inactiveSince: [Page: DispatchTime] = [:]
         private var cachedInstallerPage: ShelfPage?
         private let cover = CALayer()
         private static let fadeKey = "pageArrival"
         private var idleEviction: DispatchWorkItem?
+        private var inactiveEviction: DispatchWorkItem?
+        private var inactiveDeadline: DispatchTime?
+        private static let inactiveLifetime: DispatchTimeInterval = .seconds(5)
         private var pressure: DispatchSourceMemoryPressure?
         private var scrollPositions: [ScrollRoute: [ScrollPosition]] = [:]
+        private weak var sidebarSplit: NSSplitView?
         private weak var sidebarItem: NSSplitViewItem?
         private var originalSidebarAnimation: Any?
+        private var frameObservations: [FrameObservation] = []
         private var reduceMotion = false
         private var appliedReduceMotion: Bool?
 
@@ -48,6 +54,11 @@ struct ShelfPageViewport: NSViewRepresentable {
         private struct ScrollPosition {
             let documentType: ObjectIdentifier
             let origin: CGPoint
+        }
+
+        private struct FrameObservation {
+            weak var view: NSView?
+            let wasPosting: Bool
         }
 
         init() {
@@ -69,6 +80,7 @@ struct ShelfPageViewport: NSViewRepresentable {
         deinit {
             pressure?.cancel()
             idleEviction?.cancel()
+            inactiveEviction?.cancel()
         }
 
         fileprivate func present(_ content: ShelfHostedPage, installerPage: ShelfPage?, surface: CGColor, reduceMotion: Bool) {
@@ -91,7 +103,7 @@ struct ShelfPageViewport: NSViewRepresentable {
                 cached.removeAll()
                 cachedInstallerPage = nil
                 scrollPositions.removeAll()
-                idleEviction?.cancel()
+                discardInactivePages()
             }
             if let current, current.rootView.page == content.page {
                 if let installerPage { cachedInstallerPage = installerPage }
@@ -112,6 +124,7 @@ struct ShelfPageViewport: NSViewRepresentable {
                     }
                 }
                 current.isHidden = true
+                inactiveSince[oldPage] = .now()
             }
             if let installerPage {
                 // A tab switch queued alongside the main route can invalidate
@@ -130,13 +143,15 @@ struct ShelfPageViewport: NSViewRepresentable {
             } else {
                 next = NSHostingView(rootView: content)
                 next.sizingOptions = []
-                next.frame = bounds
+                next.frame = visiblePageBounds
                 cached[content.page] = next
                 addSubview(next)
             }
-            if next.frame != bounds { next.frame = bounds }
+            layoutActivePage(next, in: visiblePageBounds)
             next.isHidden = false
             current = next
+            inactiveSince[content.page] = nil
+            scheduleInactiveEviction()
             if !reused, let positions = scrollPositions[route], !positions.isEmpty {
                 restore(positions, in: next)
             }
@@ -162,22 +177,73 @@ struct ShelfPageViewport: NSViewRepresentable {
         override func layout() {
             super.layout()
             if sidebarItem == nil { updateSidebarAnimation() }
+            syncVisiblePage()
+        }
+
+        @objc private func splitGeometryDidChange(_ notification: Notification) {
+            syncVisiblePage()
+        }
+
+        private var visiblePageBounds: NSRect {
+            guard let window, let content = window.contentView, sidebarSplit?.window === window else { return bounds }
+            // In a narrow window SwiftUI can keep the previous detail width until the
+            // native split animation has finished. Anchor to the actual content area.
+            let windowBounds = convert(content.bounds, from: content)
+            let left = max(bounds.minX, windowBounds.minX)
+            let right = min(bounds.maxX, windowBounds.maxX)
+            return NSRect(x: left, y: bounds.minY, width: max(0, right - left), height: bounds.height)
+        }
+
+        private func syncVisiblePage() {
+            let visibleBounds = visiblePageBounds
             // A parked page keeps its native table but only the active host
             // participates in window resize layout and drawing.
-            if let current, current.frame != bounds { current.frame = bounds }
-            if cover.frame != bounds {
+            if let current { layoutActivePage(current, in: visibleBounds) }
+            if cover.frame != visibleBounds {
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
-                cover.frame = bounds
+                cover.frame = visibleBounds
                 CATransaction.commit()
             }
         }
 
+        private func layoutActivePage(_ host: NSHostingView<ShelfHostedPage>, in nativeFrame: NSRect) {
+            if !reduceMotion, window?.inLiveResize == false, host.rootView.direction == .leftToRight,
+               let split = sidebarSplit, split.isVertical, split.arrangedSubviews.count == 2,
+               let item = sidebarItem, !item.isCollapsed,
+               let detail = split.arrangedSubviews.last {
+                let divider = split.dividerThickness
+                let widthDifference = host.frame.width - nativeFrame.width
+                let detailInset = detail.frame.minX - split.bounds.minX
+                let tolerance = 0.25 / (window?.backingScaleFactor ?? 1)
+                if divider > 0, divider < ShelfMetrics.margin, host.frame.height == nativeFrame.height,
+                   abs(widthDifference - divider) <= tolerance, abs(detailInset - divider) <= tolerance {
+                    // The splitter has appeared, but the leading pane is still zero-width.
+                    // Move the active page within its clipped leading padding while keeping
+                    // the trailing edge aligned. Resize normally once the pane starts moving.
+                    let origin = CGPoint(x: nativeFrame.maxX - host.frame.width, y: nativeFrame.minY)
+                    if host.frame.origin != origin { host.setFrameOrigin(origin) }
+                    return
+                }
+            }
+            if host.frame != nativeFrame { host.frame = nativeFrame }
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if window == nil, let sidebarItem {
-                sidebarItem.animations["collapsed"] = originalSidebarAnimation
-                self.sidebarItem = nil
+            if window == nil {
+                if let sidebarSplit {
+                    NotificationCenter.default.removeObserver(self, name: NSSplitView.didResizeSubviewsNotification, object: sidebarSplit)
+                }
+                for observation in frameObservations {
+                    guard let view = observation.view else { continue }
+                    NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: view)
+                    view.postsFrameChangedNotifications = observation.wasPosting
+                }
+                frameObservations.removeAll()
+                sidebarItem?.animations["collapsed"] = originalSidebarAnimation
+                sidebarItem = nil
+                sidebarSplit = nil
                 originalSidebarAnimation = nil
                 appliedReduceMotion = nil
             }
@@ -193,6 +259,20 @@ struct ShelfPageViewport: NSViewRepresentable {
                       let item = controller.splitViewItems.first, item.behavior == .sidebar else { return }
                 originalSidebarAnimation = item.animations["collapsed"]
                 sidebarItem = item
+                let split = controller.splitView
+                sidebarSplit = split
+                let center = NotificationCenter.default
+                let selector = #selector(splitGeometryDidChange(_:))
+                center.addObserver(self, selector: selector, name: NSSplitView.didResizeSubviewsNotification, object: split)
+                // An enclosing SwiftUI view can recenter an oversized split without
+                // changing the split's local frame or laying out this viewport again.
+                var container: NSView? = split
+                while let view = container {
+                    frameObservations.append(FrameObservation(view: view, wasPosting: view.postsFrameChangedNotifications))
+                    view.postsFrameChangedNotifications = true
+                    center.addObserver(self, selector: selector, name: NSView.frameDidChangeNotification, object: view)
+                    container = view === window?.contentView ? nil : view.superview
+                }
             }
             guard let sidebarItem, appliedReduceMotion != reduceMotion else { return }
             appliedReduceMotion = reduceMotion
@@ -206,9 +286,37 @@ struct ShelfPageViewport: NSViewRepresentable {
             }
         }
 
+        private func scheduleInactiveEviction() {
+            let deadline = inactiveSince.values.min().map { $0 + Self.inactiveLifetime }
+            guard deadline != inactiveDeadline else { return }
+            inactiveEviction?.cancel()
+            inactiveDeadline = deadline
+            inactiveEviction = nil
+            guard let deadline else { return }
+            let work = DispatchWorkItem { [weak self] in self?.discardExpiredPages() }
+            inactiveEviction = work
+            DispatchQueue.main.asyncAfter(deadline: deadline, execute: work)
+        }
+
+        private func discardExpiredPages() {
+            let now = DispatchTime.now()
+            let expired = inactiveSince.keys.filter { page in
+                inactiveSince[page].map { $0 + Self.inactiveLifetime <= now } ?? false
+            }
+            for page in expired {
+                cached.removeValue(forKey: page)?.removeFromSuperview()
+                inactiveSince[page] = nil
+            }
+            inactiveDeadline = nil
+            inactiveEviction = nil
+            scheduleInactiveEviction()
+        }
+
         private func discardInactivePages() {
             idleEviction?.cancel()
             idleEviction = nil
+            inactiveSince.removeAll()
+            scheduleInactiveEviction()
             let previousCount = cached.count
             if let current {
                 for host in cached.values where host !== current { host.removeFromSuperview() }
@@ -219,7 +327,7 @@ struct ShelfPageViewport: NSViewRepresentable {
             }
             if previousCount - cached.count >= 2 {
                 DispatchQueue.global(qos: .utility).async {
-                    _ = malloc_zone_pressure_relief(nil, 8 * 1024 * 1024)
+                    _ = malloc_zone_pressure_relief(nil, 0)
                 }
             }
         }

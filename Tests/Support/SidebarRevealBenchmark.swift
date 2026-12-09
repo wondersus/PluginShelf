@@ -49,6 +49,8 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
         let presentationDetailLeading: Double?
         let hostedPageWidth: Double
         let viewportWidth: Double
+        let detailWidth: Double
+        let viewportRightEdgeOffset: Double
         let hostedRightEdgeOffset: Double
     }
 
@@ -265,7 +267,7 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
 
     @objc private func frame(_ link: CADisplayLink) {
         guard let split, let sidebar = split.arrangedSubviews.first, let detail = split.arrangedSubviews.last,
-              let viewport, let hostedPage else { return }
+              let viewport, let hostedPage, let content = window?.contentView else { return }
         let collapsed = split.isSubviewCollapsed(sidebar)
         ticks.append(Tick(callback: CACurrentMediaTime(), displayTime: link.timestamp,
                           refreshInterval: link.targetTimestamp - link.timestamp, collapsed: collapsed,
@@ -274,7 +276,9 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
                           presentationDetailLeading: detail.layer?.presentation().map { Double($0.frame.minX) },
                           hostedPageWidth: hostedPage.frame.width,
                           viewportWidth: viewport.bounds.width,
-                          hostedRightEdgeOffset: hostedPage.frame.maxX - viewport.bounds.maxX))
+                          detailWidth: detail.frame.width,
+                          viewportRightEdgeOffset: viewport.convert(viewport.bounds, to: content).maxX - content.bounds.maxX,
+                          hostedRightEdgeOffset: hostedPage.convert(hostedPage.bounds, to: content).maxX - content.bounds.maxX))
     }
 
     private func toggle(in window: NSWindow, opening: Bool) async throws -> Action {

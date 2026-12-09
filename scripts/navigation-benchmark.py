@@ -14,7 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = ("RackCore", "InstallerShelfCore", "InstallerShelfWorkflow", "PluginShelf")
-SCENARIOS = ("first", "steady", "rapid")
+SCENARIOS = ("first", "steady", "rapid", "alternate")
 OBSERVATION_SECONDS = 0.25
 
 
@@ -35,6 +35,8 @@ def summarize(result):
     detail = {}
     for scenario in SCENARIOS:
         actions = [action for action in result["actions"] if action["scenario"] == scenario]
+        if not actions:
+            continue
         inside_animation = [
             (previous, current)
             for previous, current in zip(ticks, ticks[1:])
@@ -83,6 +85,8 @@ def summarize_sidebar(result):
         actions = [action for action in result["actions"] if action["opening"] == opening]
         callback_gaps = []
         first_response = []
+        first_steps = []
+        largest_steps = []
         intermediate_width_counts = []
         hosted_width_counts = []
         for action in actions:
@@ -94,6 +98,9 @@ def summarize_sidebar(result):
             before = next(tick for tick in reversed(ticks) if tick["callback"] < start)
             if changed := next((tick for tick in samples if abs(tick["detailLeading"] - before["detailLeading"]) > 1), None):
                 first_response.append((changed["callback"] - start) * 1_000)
+                first_steps.append(abs(changed["detailLeading"] - before["detailLeading"]))
+            largest_steps.append(max(abs(current["detailLeading"] - previous["detailLeading"])
+                                     for previous, current in zip([before, *samples], samples)))
             lower, upper = sorted((before["detailLeading"], samples[-1]["detailLeading"]))
             intermediate_width_counts.append(len({round(tick["detailLeading"], 1) for tick in samples
                                                   if lower + 1 < tick["detailLeading"] < upper - 1}))
@@ -103,6 +110,8 @@ def summarize_sidebar(result):
             "final_width_points": percentiles([action["finalWidth"] for action in actions]),
             "dispatch_ms": percentiles([action["dispatchMs"] for action in actions]),
             "first_width_response_ms": percentiles(first_response),
+            "first_visible_step_points": percentiles(first_steps),
+            "largest_geometry_step_points": percentiles(largest_steps),
             "intermediate_split_width_samples": percentiles(intermediate_width_counts),
             "distinct_hosted_page_widths": percentiles(hosted_width_counts),
             "callback_gap_ms": percentiles([gap * 1_000 for gap in callback_gaps]),
@@ -124,7 +133,7 @@ def build_probe(options, executable, log):
     env.pop("PLUGIN_SHELF_NATIVE_UI", None)
     source = options.source.resolve()
     if not options.skip_build:
-        subprocess.run(["swift", "test", "-c", "release", "--disable-xctest",
+        subprocess.run(["swift", "test", "-c", "release", "-Xswiftc", "-Osize", "--disable-xctest",
                         "--filter", "shelfPalettePreservesReadingContrast"],
                        cwd=source, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
     build = Path(subprocess.check_output(["swift", "build", "-c", "release", "--show-bin-path"],
@@ -155,7 +164,7 @@ def main():
     parser.add_argument("--reduce-motion", action="store_true",
                         help="Override the sidebar probe's SwiftUI environment to enable Reduce Motion.")
     parser.add_argument("--require-matched-edges", action="store_true",
-                        help="Fail if the live page and viewport right edges differ by over one point during a sidebar toggle.")
+                        help="Fail if the live page and window content right edges differ by over one point during a sidebar toggle.")
     parser.add_argument("--skip-build", action="store_true", help="Use already compiled release test objects.")
     parser.add_argument("--output", type=Path, default=Path("dist/validation/navigation.json"))
     options = parser.parse_args()

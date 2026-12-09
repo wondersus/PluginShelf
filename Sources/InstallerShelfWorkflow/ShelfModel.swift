@@ -183,8 +183,7 @@ public final class ShelfModel: ObservableObject {
         didSet { updateCheckmarks(forAudioPlugins: true) }
     }
     @Published public private(set) var activeRecognition: PluginRecognitionReport?
-    private var deeplyInspected: Set<URL> = []
-    @Published private var audioResults: [URL: AudioPluginInspection] = [:] {
+    @Published private var audioResults: [URL: CachedAudioInspection] = [:] {
         didSet {
             for page in ShelfPage.allCases where orderedFiles[page]?.order.format == .audioPlugins {
                 invalidateFileList(on: page)
@@ -305,7 +304,7 @@ public final class ShelfModel: ObservableObject {
         let items = (page == .archive ? snapshot?.archived : snapshot?.downloads) ?? []
         let usesSize = fileSort.keyPath == \InstallerFileRow.item.bytes
         var rows = Array(items.lazy.filter { [self] item in
-            if format == .audioPlugins { return audioResults[itemURL(item, on: page)]?.verdict == .confirmed }
+            if format == .audioPlugins { return audioResults[itemURL(item, on: page)]?.inspection.verdict == .confirmed }
             return (page == .archive || scope.matches(item)) && format.matches(item)
         }.map { [self] in InstallerFileRow(item: $0, isChecked: page == .inbox && isChecked($0)) })
         rows.sort { lhs, rhs in
@@ -412,8 +411,9 @@ public final class ShelfModel: ObservableObject {
     }
 
     private func scanAudioFilterIfNeeded() {
-        guard format == .audioPlugins, busy == nil, let snapshot,
-              deeplyInspected.count < snapshot.downloads.count + snapshot.archived.count else { return }
+        guard format == .audioPlugins, busy == nil, let snapshot else { return }
+        let total = snapshot.downloads.count + snapshot.archived.count
+        guard audioResults.count < total || audioResults.values.lazy.filter(\.includesDiskImage).count < total else { return }
         startPluginRecognition(presentReport: false)
     }
 
@@ -514,7 +514,7 @@ public final class ShelfModel: ObservableObject {
     }
 
     public func audioResult(_ item: InstallerItem, on page: ShelfPage) -> AudioPluginInspection {
-        if let inspected = audioResults[itemURL(item, on: page)] { return inspected }
+        if let cached = audioResults[itemURL(item, on: page)] { return cached.inspection }
         let key = NameClue(name: item.name, kind: item.kind, format: item.format)
         if let cached = nameClues[key] { return cached }
         let result = AudioPluginInspection.initial(for: item)
@@ -546,8 +546,7 @@ public final class ShelfModel: ObservableObject {
         audioWork[url] = task
         let result = await task.value
         guard generation == audioGeneration else { return }
-        audioResults[url] = result
-        if includingDiskImage { deeplyInspected.insert(url) }
+        audioResults[url] = CachedAudioInspection(inspection: result, includesDiskImage: includingDiskImage)
         audioWork[url] = nil
     }
 
@@ -568,7 +567,9 @@ public final class ShelfModel: ObservableObject {
             @MainActor func publishProgress() {
                 guard !pending.isEmpty else { return }
                 var results = audioResults
-                for entry in pending { results[entry.url] = entry.inspection }
+                for entry in pending {
+                    results[entry.url] = CachedAudioInspection(inspection: entry.inspection, includesDiskImage: true)
+                }
                 audioResults = results
                 report.append(pending)
                 pending.removeAll(keepingCapacity: true)
@@ -599,13 +600,12 @@ public final class ShelfModel: ObservableObject {
                         report.currentName = item.name
                         try Task.checkCancellation()
                         let inspection: AudioPluginInspection
-                        if deeplyInspected.contains(url), let cached = audioResults[url] {
+                        if let cached = audioResults[url], cached.includesDiskImage {
                             try Task.checkCancellation()
-                            inspection = cached
+                            inspection = cached.inspection
                         } else {
                             inspection = await audioInspector.inspect(item, at: url, includingDiskImage: true)
                             try Task.checkCancellation()
-                            deeplyInspected.insert(url)
                         }
                         pending.append(.init(url: url, item: item, page: page, inspection: inspection))
                         if pending.count == 24 || ContinuousClock.now >= nextPublication { publishProgress() }
@@ -665,9 +665,8 @@ public final class ShelfModel: ObservableObject {
 
     private func apply(_ updated: ShelfSnapshot, preservingAudio: Bool = false) {
         cancelRowInspections()
-        var reusableAudio: [URL: AudioPluginInspection] = [:]
-        var reusableDeep: Set<URL> = []
-        if preservingAudio, let before = snapshot, !audioResults.isEmpty || !deeplyInspected.isEmpty {
+        var reusableAudio: [URL: CachedAudioInspection] = [:]
+        if preservingAudio, let before = snapshot, !audioResults.isEmpty {
             let pairs = [(ShelfPage.inbox, before.downloads, updated.downloads, downloadRows),
                          (.archive, before.archived, updated.archived, archiveRows)]
             for (page, old, current, positions) in pairs {
@@ -675,13 +674,11 @@ public final class ShelfModel: ObservableObject {
                     if let index = positions[item.id], Self.sameRevision(old[index], item) {
                         let url = itemURL(item, on: page)
                         if let result = audioResults[url] { reusableAudio[url] = result }
-                        if deeplyInspected.contains(url) { reusableDeep.insert(url) }
                     }
                 }
             }
         }
         audioResults = reusableAudio
-        deeplyInspected = reusableDeep
         if !pluginSelection.isEmpty || !checks.isEmpty {
             let current = Dictionary(uniqueKeysWithValues: updated.downloads.enumerated().lazy.map { ($0.element.id, $0.offset) })
             pluginSelection = pluginSelection.filter { key, selected in
@@ -699,7 +696,6 @@ public final class ShelfModel: ObservableObject {
 
     private func invalidateAudioResults() {
         cancelRowInspections()
-        deeplyInspected.removeAll()
         audioResults.removeAll()
     }
 
@@ -736,6 +732,11 @@ public final class ShelfModel: ObservableObject {
     private struct Check {
         let identity: FileIdentity
         let value: Bool
+    }
+
+    private struct CachedAudioInspection {
+        let inspection: AudioPluginInspection
+        let includesDiskImage: Bool
     }
 
     private struct FileRevision {

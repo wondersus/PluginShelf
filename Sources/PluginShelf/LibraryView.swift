@@ -14,6 +14,7 @@ struct LibraryView: View {
     @State private var searchHelp = false
     @State private var groupTargets = Set<String>()
     @State private var groupPrompt = false
+    @State private var layout = LayoutMode()
 
     var body: some View {
         let catalog = m.catalogIndex
@@ -25,27 +26,28 @@ struct LibraryView: View {
         } else {
             ids.isEmpty ? [] : rows.filter { ids.contains($0.id) }
         }
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let inspectorWidth = min(272, max(202, width * 0.30))
-            let tableWidth = width - (showInspector ? inspectorWidth + ShelfMetrics.gap : 0)
-            VStack(alignment: .leading, spacing: ShelfMetrics.gap) {
-                commandBar(catalog, stacked: width < 700)
-                if !tokens.isEmpty { activeFilters(tokens) }
-                HStack(spacing: ShelfMetrics.gap) {
-                    catalogTable(rows, catalog: catalog, compact: tableWidth < 716)
-                        .frame(minWidth: 0, maxWidth: .infinity)
-                    if showInspector {
-                        inspector(selected, catalog: catalog)
-                            .frame(width: inspectorWidth)
-                            .transition(ShelfMotion.inspectorTransition)
-                    }
+        VStack(alignment: .leading, spacing: ShelfMetrics.gap) {
+            commandBar(catalog, stacked: layout.stackedFilters)
+            if !tokens.isEmpty { activeFilters(tokens) }
+            CatalogColumns {
+                catalogTable(rows, catalog: catalog, compact: layout.compactTable)
+                    .frame(minWidth: 0, maxWidth: .infinity)
+                if showInspector {
+                    inspector(selected, catalog: catalog)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .transition(ShelfMotion.inspectorTransition)
                 }
-                .frame(maxHeight: .infinity)
-                .animation(reduceMotion ? nil : ShelfMotion.inspector, value: showInspector)
-                footer(rows, selected: selected)
             }
+            .frame(maxHeight: .infinity)
+            .animation(reduceMotion ? nil : ShelfMotion.inspector, value: showInspector)
+            footer(rows, selected: selected)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: LayoutMode.self) { geometry in
+            let width = geometry.size.width
+            let inspectorSpace = showInspector ? CatalogColumns.inspectorWidth(in: width) + ShelfMetrics.gap : 0
+            return LayoutMode(stackedFilters: width < 700, compactTable: width - inspectorSpace < 716)
+        } action: { layout = $0 }
         .onChange(of: m.librarySearchRequest, initial: true) { _, request in
             if request != nil {
                 searchFocused = true
@@ -64,6 +66,37 @@ struct LibraryView: View {
                            description: "同名系列仍按厂商区分。") { m.assignFamily($0, to: groupTargets) }
         }
         .popover(isPresented: $searchHelp) { searchReference }
+    }
+
+    private struct LayoutMode: Equatable {
+        var stackedFilters = false
+        var compactTable = false
+    }
+
+    private struct CatalogColumns: SwiftUI.Layout {
+        static func inspectorWidth(in width: CGFloat) -> CGFloat { min(272, max(202, width * 0.30)) }
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            if let width = proposal.width, let height = proposal.height, width.isFinite, height.isFinite {
+                return CGSize(width: width, height: height)
+            }
+            let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+            let idealWidth = sizes.reduce(0) { $0 + $1.width } + (sizes.count > 1 ? ShelfMetrics.gap : 0)
+            let idealHeight = sizes.map(\.height).max() ?? 0
+            return CGSize(width: proposal.width?.isFinite == true ? proposal.width ?? idealWidth : idealWidth,
+                          height: proposal.height?.isFinite == true ? proposal.height ?? idealHeight : idealHeight)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            let inspectorWidth = Self.inspectorWidth(in: bounds.width)
+            let spacing = subviews.count > 1 ? ShelfMetrics.gap + inspectorWidth : 0
+            subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                                  proposal: ProposedViewSize(width: max(0, bounds.width - spacing), height: bounds.height))
+            if subviews.count > 1 {
+                subviews.last?.place(at: CGPoint(x: bounds.maxX, y: bounds.minY), anchor: .topTrailing,
+                                     proposal: ProposedViewSize(width: inspectorWidth, height: bounds.height))
+            }
+        }
     }
 
     private func commandBar(_ catalog: CatalogIndex, stacked: Bool) -> some View {
