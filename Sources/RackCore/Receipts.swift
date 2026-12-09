@@ -19,8 +19,11 @@ public struct Candidate: Identifiable, Sendable {
     public let receipt: String?
     let identity: Identity
     public init(_ path: String, role: Role = .plugin, receipt: String? = nil) throws {
+        self.init(path, role: role, receipt: receipt, identity: try Identity.read(path))
+    }
+    fileprivate init(_ path: String, role: Role, receipt: String?, identity: Identity) {
         self.path = path; self.role = role; self.receipt = receipt
-        identity = try Identity.read(path)
+        self.identity = identity
     }
 }
 
@@ -211,7 +214,7 @@ public struct Receipts: Sendable {
                         (try? FileManager.default.contentsOfDirectory(atPath: key).isEmpty) == true { role = .emptyDirectory }
                 else if node.isFile && layout.supportFile(key) && !Self.insideForeignBundle(key) { role = .support }
                 else { result.retained.append("保留目录或范围外项目  " + key); continue }
-                result.candidates.append(try Candidate(key, role: role, receipt: receipt.id))
+                result.candidates.append(Candidate(key, role: role, receipt: receipt.id, identity: node))
             } catch { result.retained.append("缺失或不可访问  " + key) }
         }
         let rootPaths = Set(receipt.plugins)
@@ -220,16 +223,20 @@ public struct Receipts: Sendable {
             return needsPreferenceOwnershipScan(path, layout: layout, excluding: seen)
         }
         if checkPreferenceOwners {
-            let installed = scan(layout).plugins
-            let identifiers = Set(installed.lazy.filter { rootPaths.contains($0.path) }.map(\.bundleID))
-            let otherIdentifiers = Set(installed.lazy.filter { !rootPaths.contains($0.path) }.map(\.bundleID))
-            for id in identifiers {
+            var identifiers = Set<String>(), otherIdentifiers = Set<String>()
+            let warnings = try visitPluginIdentifiers(layout) { path, identifier in
+                if rootPaths.contains(path) { identifiers.insert(identifier) }
+                else { otherIdentifiers.insert(identifier) }
+            }
+            for id in identifiers.sorted() {
                 guard let file = preferenceFile(for: id, layout: layout, excluding: seen),
                       let node = try? Identity.read(file.path), node.isFile else { continue }
                 if otherIdentifiers.contains(id) {
                     result.retained.append("其他在装插件使用此偏好标识  " + file.path)
+                } else if !warnings.isEmpty {
+                    result.retained.append("无法核对所有插件是否共用此偏好标识  " + file.path)
                 } else {
-                    result.candidates.append(try Candidate(file.path, role: .preference, receipt: receipt.id))
+                    result.candidates.append(Candidate(file.path, role: .preference, receipt: receipt.id, identity: node))
                 }
             }
         }

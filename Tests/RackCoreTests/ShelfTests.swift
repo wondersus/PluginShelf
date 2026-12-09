@@ -398,6 +398,56 @@ func systemTrashReceivesOnlyTheStagedFixture() throws {
     #expect(plan.skipped.contains { $0.contains("安装器登记") })
 }
 
+@Test func organizerIndexesSiblingNamesAndRechecksThemBeforeMoving() throws {
+    let f = try Fixture()
+    let root = f.layout.root(.vst3, user: true)
+    let exact = try f.plugin("Çopper.vst3")
+    let longPrefix = try f.plugin("Quartz Reverb.vst3")
+    let shortPrefix = try f.plugin("RubyDelay.vst3")
+    let unrelated = try f.plugin("Clean.vst3")
+    for filename in ["COPPER.txt", "Quartz-room.xml", "Ruby.assets", "NotClean.txt"] {
+        try Data("fixture".utf8).write(to: root.appendingPathComponent(filename))
+    }
+    let rows = scan(f.layout).plugins.map { CatalogItem($0, override: CatalogOverride(vendor: "Desk Audio")) }
+    let plan = try Organizer(f.layout).plan(rows, rule: .vendor, owners: { _ in [] })
+    #expect(plan.moves.map(\.original) == [unrelated.path])
+    #expect(plan.skipped.count == 3)
+    for file in [exact, longPrefix, shortPrefix] {
+        #expect(plan.skipped.contains { $0.hasPrefix(file.path) && $0.contains("配套文件") })
+    }
+
+    try Data("fixture".utf8).write(to: root.appendingPathComponent("Clean.xml"))
+    let batch = try Vault(f.layout).organize(plan, owners: { _ in [] })
+    #expect(batch.entries.map(\.state) == [.failed])
+    #expect(f.fm.fileExists(atPath: unrelated.path))
+}
+
+@Test func receiptCandidatesAndCustomHostRootsLeaveBothProjectsDataInPlace() throws {
+    let f = try Fixture()
+    let library = f.layout.libraries[0]
+    let support = library.appendingPathComponent("Application Support")
+    let stores = ["PluginShelf", "InstallerShelf", "PluginShelf Independent", "Custom Shelf"].map { support.appendingPathComponent($0) }
+    let layout = Layout(user: library, system: f.layout.libraries[1], applications: f.layout.applications, store: stores[3])
+    let safe = support.appendingPathComponent("Audio Suite").appendingPathComponent("Preset.txt")
+    let unrelated = support.appendingPathComponent("PluginShelf Samples").appendingPathComponent("Preset.txt")
+    let data = stores.map { $0.appendingPathComponent("State.json") } + [safe, unrelated]
+    for file in data {
+        try f.fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("fixture".utf8).write(to: file)
+    }
+    let paths = data.map { String($0.path.dropFirst(library.path.count + 1)) }.joined(separator: "\n")
+    let receipt = Receipt(id: "org.example.audio", version: "1", date: nil, base: library.path, plugins: [])
+    let reader = Receipts(query: { _ in Data(paths.utf8) })
+    let details = try reader.details(receipt, layout: layout)
+    #expect(Set(details.candidates.map(\.path)) == [safe.path, unrelated.path])
+    #expect(details.retained.count == stores.count)
+    for directory in [support] + stores {
+        #expect(throws: ShelfError.self) { try layout.validateHostFolder(directory.path) }
+    }
+    #expect(layout.containsManagedData(stores[2].path.uppercased()))
+    try layout.validateHostFolder(unrelated.deletingLastPathComponent().path)
+}
+
 @Test func catalogMetadataKeepsBundleBoundariesWhenReadingInfo() throws {
     let f = try Fixture()
     let target = try f.plugin("Private.vst3", at: f.root.appendingPathComponent("Outside"))

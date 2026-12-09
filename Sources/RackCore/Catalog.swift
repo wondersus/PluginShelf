@@ -29,27 +29,11 @@ public struct CatalogMetadata: Hashable, Codable, Sendable {
          parentFolders: ArraySlice<String> = []) {
         self.fileCreated = fileCreated
         let au = format == .au ? (info["AudioComponents"] as? [[String: Any]] ?? []) : []
-        let classes = (module["Classes"] as? [[String: Any]] ?? []).filter {
-            ($0["Category"] as? String)?.lowercased() == "audio module class"
-        }
-        let factory = module["Factory Info"] as? [String: Any]
-        let auVendors = au.compactMap { component -> String? in
-            guard let label = component["name"] as? String, let colon = label.firstIndex(of: ":") else { return nil }
-            return String(label[..<colon])
-        }
-        let declared = [factory?["Vendor"] as? String] + classes.map { $0["Vendor"] as? String } + auVendors
-            + [info["CFBundleVendor"] as? String, info["Manufacturer"] as? String]
-        if let name = declared.lazy.compactMap(VendorCatalog.declaredName).first {
-            vendor = name
-            vendorSource = .metadata
-        } else if let identifier = info["CFBundleIdentifier"] as? String,
-                  let name = VendorCatalog.name(forBundleIdentifier: identifier) {
-            vendor = name
-            vendorSource = .bundleIdentifier
-        } else if let inferred = VendorCatalog.nearestParent(in: parentFolders) {
-            vendor = inferred.name
-            vendorSource = inferred.source
-        }
+        let classes = Self.audioClasses(in: module)
+        let evidence = Self.vendorEvidence(info: info, module: module, classes: classes, au: au)
+            ?? VendorCatalog.nearestParent(in: parentFolders)
+        vendor = evidence?.name
+        vendorSource = evidence?.source
         let kindCodes = Set(au.compactMap { ($0["type"] as? String)?.lowercased() })
         let groups = classes.compactMap { $0["Sub Categories"] as? [String] }
         let vst: [String] = groups.joined().flatMap { category in
@@ -67,6 +51,40 @@ public struct CatalogMetadata: Hashable, Codable, Sendable {
         } else {
             family = name
         }
+    }
+
+    /// Organizer checks file-based vendor evidence for VST and CLAP without building catalog tags.
+    static func organizerVendor(info: [String: Any], module: [String: Any]) -> String? {
+        vendorEvidence(info: info, module: module, classes: nil, au: [])?.name
+    }
+
+    private static func audioClasses(in module: [String: Any]) -> [[String: Any]] {
+        (module["Classes"] as? [[String: Any]] ?? []).filter {
+            ($0["Category"] as? String)?.lowercased() == "audio module class"
+        }
+    }
+
+    private static func vendorEvidence(info: [String: Any], module: [String: Any], classes: [[String: Any]]?,
+                                       au: [[String: Any]]) -> (name: String, source: VendorSource)? {
+        let factory = module["Factory Info"] as? [String: Any]
+        if let name = VendorCatalog.declaredName(factory?["Vendor"] as? String) { return (name, .metadata) }
+
+        let classVendor = (classes ?? audioClasses(in: module)).lazy.compactMap {
+            VendorCatalog.declaredName($0["Vendor"] as? String)
+        }.first
+        let auVendors = au.lazy.compactMap { component -> String? in
+            guard let label = component["name"] as? String, let colon = label.firstIndex(of: ":") else { return nil }
+            return VendorCatalog.declaredName(String(label[..<colon]))
+        }
+        if let name = classVendor ?? auVendors.first ?? VendorCatalog.declaredName(info["CFBundleVendor"] as? String)
+            ?? VendorCatalog.declaredName(info["Manufacturer"] as? String) {
+            return (name, .metadata)
+        }
+        if let identifier = info["CFBundleIdentifier"] as? String,
+           let name = VendorCatalog.name(forBundleIdentifier: identifier) {
+            return (name, .bundleIdentifier)
+        }
+        return nil
     }
 }
 

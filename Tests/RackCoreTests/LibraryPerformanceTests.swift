@@ -65,6 +65,14 @@ import Testing
     let soleOwner = try reader.details(receipt, layout: fixture.layout)
     #expect(soleOwner.candidates.first { $0.path == preference.path }?.role == .preference)
 
+    let unreadableRoot = fixture.layout.root(.clap, user: true)
+    try fixture.fm.createDirectory(at: unreadableRoot.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("fixture".utf8).write(to: unreadableRoot)
+    let incomplete = try reader.details(receipt, layout: fixture.layout)
+    #expect(incomplete.candidates.map(\.path) == [selected.path])
+    #expect(incomplete.retained == ["无法核对所有插件是否共用此偏好标识  " + preference.path])
+    try fixture.fm.removeItem(at: unreadableRoot)
+
     let contents = selected.appendingPathComponent("Contents")
     let outside = fixture.root.appendingPathComponent("LinkedContents")
     try fixture.fm.moveItem(at: contents, to: outside)

@@ -75,13 +75,18 @@ public struct Layout: Sendable {
     let standardHostRoots: [String]
     private let formatDirectories: [FormatDirectory]
     private let supportPrefixes: [String]
+    private let managedStores: Set<String>
 
     public init(user: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library"),
                 system: URL = URL(fileURLWithPath: "/Library"),
                 applications: URL = URL(fileURLWithPath: "/Applications"), store: URL? = nil) {
         self.libraries = [user, system]
         self.applications = applications
-        self.store = store ?? libraries[0].appendingPathComponent("Application Support/PluginShelf")
+        let support = user.appendingPathComponent("Application Support")
+        let originalStore = support.appendingPathComponent("PluginShelf")
+        self.store = store ?? originalStore
+        managedStores = Set([self.store.path, originalStore.path, support.appendingPathComponent("InstallerShelf").path,
+                             support.appendingPathComponent("PluginShelf Independent").path].map { $0.lowercased() })
         let directories = libraries.map { library in
             Format.allCases.map { library.appendingPathComponent($0.directory).path }
         }
@@ -109,7 +114,15 @@ public struct Layout: Sendable {
     func supportFile(_ path: String) -> Bool {
         let parentPrefix = path + "/"
         guard !standardHostRoots.contains(where: { $0 == path || $0.hasPrefix(parentPrefix) }) else { return false }
-        return supportPrefixes.contains(where: path.hasPrefix) && !below(path, store.path) && path != store.path
+        return supportPrefixes.contains(where: path.hasPrefix) && !containsManagedData(path)
+    }
+    func containsManagedData(_ path: String) -> Bool {
+        let key = path.lowercased()
+        return managedStores.contains { key == $0 || below(key, $0) }
+    }
+    func overlapsManagedData(_ path: String) -> Bool {
+        let key = path.lowercased()
+        return managedStores.contains { key == $0 || below(key, $0) || below($0, key) }
     }
     func standalone(_ path: String) -> Bool {
         below(path, applications.path) && path.lowercased().hasSuffix(".app")
@@ -147,10 +160,51 @@ public struct Inventory: Sendable {
 
 public func scan(_ layout: Layout) -> Inventory {
     var result = Inventory()
+    result.warnings = visitPluginEntries(layout, checkCancellation: {}) { url, rootDepth, format, scope, status in
+        result.plugins.append(autoreleasepool {
+            let path = url.path
+            let node = Identity(status)
+            let info = node.isDirectory ? (plist(atPath: path + "/Contents/Info.plist") ?? [:]) : [:]
+            let module = node.isDirectory && format == .vst3 ? (vstModule(in: path) ?? [:]) : [:]
+            let name = url.deletingPathExtension().lastPathComponent
+            let created = creationDate(status.st_birthtimespec, fallback: url)
+            let parentFolders = url.pathComponents.dropFirst(rootDepth).dropLast()
+            let metadata = CatalogMetadata(name: name, format: format, info: info, module: module,
+                                           fileCreated: created, parentFolders: parentFolders)
+            return Plugin(path: path, name: name, format: format, scope: scope,
+                          version: (info["CFBundleShortVersionString"] ?? info["CFBundleVersion"]) as? String
+                              ?? (module["Version"] as? String ?? "—"),
+                          bundleID: info["CFBundleIdentifier"] as? String ?? "",
+                          modified: Date(timeIntervalSince1970: Double(node.seconds) + Double(node.nanos) / 1e9),
+                          link: node.isLink, metadata: metadata)
+        })
+    }
+    result.plugins.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending ||
+        ($0.name == $1.name && $0.path < $1.path) }
+    return result
+}
+
+/// Preference ownership requires bundle identifiers and the same traversal boundaries as the library.
+func visitPluginIdentifiers(_ layout: Layout, _ visit: (String, String) -> Void) throws -> [String] {
+    try visitPluginEntries(layout, checkCancellation: { try Task.checkCancellation() }) { url, _, _, _, status in
+        guard status.st_mode & S_IFMT == S_IFDIR else { return }
+        let path = url.path
+        if let identifier = autoreleasepool(invoking: {
+            plist(atPath: path + "/Contents/Info.plist")?["CFBundleIdentifier"] as? String
+        }), !identifier.isEmpty {
+            visit(path, identifier)
+        }
+    }
+}
+
+private func visitPluginEntries(_ layout: Layout, checkCancellation: () throws -> Void,
+                                _ visit: (URL, Int, Format, String, stat) -> Void) rethrows -> [String] {
+    var warnings: [String] = []
     let fm = FileManager.default
     for user in [true, false] {
         let scope = user ? "当前用户" : "全机"
         for format in Format.allCases {
+            try checkCancellation()
             let root = layout.root(format, user: user)
             let suffix = format.suffix
             do {
@@ -158,44 +212,31 @@ public func scan(_ layout: Layout) -> Inventory {
                 let identity = try Identity.read(root.path)
                 guard identity.isDirectory else { throw ShelfError("目录不是普通文件夹：" + root.path) }
             } catch let e as POSIXError where e.code == .ENOENT { continue }
-            catch { result.warnings.append(root.path + " · " + error.localizedDescription); continue }
+            catch { warnings.append(root.path + " · " + error.localizedDescription); continue }
             guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: nil,
                 options: [.skipsHiddenFiles], errorHandler: { url, error in
-                    result.warnings.append(url.path + " · " + error.localizedDescription); return true
-                }) else { result.warnings.append("未能读取 " + root.path); continue }
+                    warnings.append(url.path + " · " + error.localizedDescription); return true
+                }) else { warnings.append("未能读取 " + root.path); continue }
             let rootDepth = root.pathComponents.count
             for case let url as URL in walker {
-                let path = url.path
-                guard let status = try? Identity.status(at: path) else { continue }
-                let node = Identity(status)
+                try checkCancellation()
+                let status: stat
+                do { status = try Identity.status(at: url.path) }
+                catch let error as POSIXError where error.code == .ENOENT { continue }
+                catch { warnings.append(url.path + " · " + error.localizedDescription); continue }
+                let type = status.st_mode & S_IFMT
                 let ext = url.pathExtension.lowercased()
                 guard ext == suffix else {
-                    if node.isLink || ["app", "bundle", "framework"].contains(ext) { walker.skipDescendants() }
+                    if type == S_IFLNK || ["app", "bundle", "framework"].contains(ext) { walker.skipDescendants() }
                     continue
                 }
                 walker.skipDescendants()
-                guard node.isDirectory || node.isFile || node.isLink else { continue }
-                result.plugins.append(autoreleasepool {
-                    let info = node.isDirectory ? (plist(atPath: path + "/Contents/Info.plist") ?? [:]) : [:]
-                    let module = node.isDirectory && format == .vst3 ? (vstModule(in: path) ?? [:]) : [:]
-                    let name = url.deletingPathExtension().lastPathComponent
-                    let created = creationDate(status.st_birthtimespec, fallback: url)
-                    let parentFolders = url.pathComponents.dropFirst(rootDepth).dropLast()
-                    let metadata = CatalogMetadata(name: name, format: format, info: info, module: module,
-                                                   fileCreated: created, parentFolders: parentFolders)
-                    return Plugin(path: path, name: name, format: format, scope: scope,
-                                  version: (info["CFBundleShortVersionString"] ?? info["CFBundleVersion"]) as? String
-                                      ?? (module["Version"] as? String ?? "—"),
-                                  bundleID: info["CFBundleIdentifier"] as? String ?? "",
-                                  modified: Date(timeIntervalSince1970: Double(node.seconds) + Double(node.nanos) / 1e9),
-                                  link: node.isLink, metadata: metadata)
-                })
+                guard type == S_IFDIR || type == S_IFREG || type == S_IFLNK else { continue }
+                visit(url, rootDepth, format, scope, status)
             }
         }
     }
-    result.plugins.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending ||
-        ($0.name == $1.name && $0.path < $1.path) }
-    return result
+    return warnings
 }
 
 private func creationDate(_ birth: timespec, fallback url: URL) -> Date? {

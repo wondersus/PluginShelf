@@ -30,7 +30,7 @@ extension Layout {
     public func validateHostFolder(_ path: String) throws {
         guard path.hasPrefix("/"), !path.hasSuffix("/"), !path.contains("//"), !path.contains("\0"),
               !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
-              path != store.path, !below(path, store.path), !below(store.path, path),
+              !overlapsManagedData(path),
               path != "/System", !below(path, "/System"), !Receipts.insideForeignBundle(path + "/child") else {
             throw ShelfError("请选择宿主扫描插件的文件夹：" + path)
         }
@@ -38,7 +38,7 @@ extension Layout {
 
     func hostPlugin(_ path: String, roots: [String]) -> Bool {
         matchesPluginPath(path, extraRoots: roots)
-            && !Receipts.insideForeignBundle(path) && path != store.path && !below(path, store.path)
+            && !Receipts.insideForeignBundle(path) && !containsManagedData(path)
     }
 }
 

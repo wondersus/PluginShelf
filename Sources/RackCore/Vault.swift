@@ -295,14 +295,17 @@ public struct Vault: Sendable {
                     let identity = try Organizer.check(layout, from: source, to: destination, owners: owners)
                     guard identity == item.identity else { throw ShelfError("预览后源插件发生变化") }
                     try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    guard try Identity.read(source.path) == identity else { throw ShelfError("核对期间文件发生变化") }
                     try move(source, destination)
+                    guard try Identity.read(destination.path).sameObject(identity) else { throw ShelfError("移动结果需人工核对") }
                     batch.entries[index].state = .organized
                 } catch {
                     batch.entries[index].state = .failed
                     batch.entries[index].note = error.localizedDescription
                 }
-                try save(batch)
             }
+            // The initial manifest already records every intended rename for crash reconciliation.
+            try save(batch)
             return batch
         }
     }
