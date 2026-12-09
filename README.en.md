@@ -2,19 +2,17 @@
 
 A native Mac app for managing audio plug-ins and their installers. Find what’s installed, see which files an installer added, and move plug-ins you want to set aside into Recovery. The catalog, archives, and operation history stay on your Mac.
 
-**[Download the latest release](https://github.com/simonli41/PluginShelf/releases/latest)** · [简体中文](README.md)
+[简体中文](README.md)
 
 Requires **macOS 15.0 or later**. The universal build supports **Apple silicon and Intel Macs**. The app interface is in Simplified Chinese.
 
 ![PluginShelf in dark mode, with format filters, a plug-in table, and a details panel](docs/media/plugin-library.png)
 
-## Download and install
+## Fork and local installation
 
-Download the ZIP, extract it in Finder, and drag `PluginShelf.app` into Applications. Opening the app for the first time runs a read-only scan of the standard user and system plug-in folders. [PluginShelf-1.0.0-universal.zip](https://github.com/simonli41/PluginShelf/releases/download/v1.0.0/PluginShelf-1.0.0-universal.zip)
+This project is an independently maintained fork of lzc’s PluginShelf. Development starts from 1.0.0 build 30. The first independent development build is 1.0.1 (31). The upstream GitHub repository and its releases are recorded in the project guide. [Project guide](docs/project.md)
 
-A universal installer package is also available. The checksum manifest lists the SHA-256 hashes for both downloads. [PluginShelf-1.0.0-universal.pkg](https://github.com/simonli41/PluginShelf/releases/download/v1.0.0/PluginShelf-1.0.0-universal.pkg) · [SHA256SUMS.txt](https://github.com/simonli41/PluginShelf/releases/download/v1.0.0/SHA256SUMS.txt)
-
-The 1.0.0 app is ad hoc signed. The PKG is unsigned and the release is unnotarized. If macOS reports that it cannot verify the developer, check the download source and SHA-256, then consult Apple’s instructions for opening an individual app. [Apple Support](https://support.apple.com/en-us/102445)
+Build the universal ZIP locally using the commands below. In Finder, extract it and open `PluginShelf.app`. The fork keeps its preferences, recovery records, and installer archive in its own locations. Both apps scan the system’s standard plug-in directories. [Data locations and coexistence](docs/project.md#运行数据)
 
 ## What you can do
 
@@ -37,14 +35,14 @@ To troubleshoot a DAW’s plug-in scan, quit the host and then use **对宿主�
 
 ## Build and maintenance
 
-Use Xcode or Command Line Tools with Swift Testing and a macOS 15 or newer SDK. Run these commands from the repository root. The build script puts the app and universal ZIP in `dist/`.
+Run these commands from the repository root. The app and universal ZIP go to `dist/`. The build wrapper selects SDK 26 when the installed standalone Command Line Tools lack the SDK 27 SwiftUI macro plugin. To build against SDK 27, select full Xcode. [Build details](CONTRIBUTING.md)
 
 ```sh
-swift test --disable-xctest
+scripts/swift-project.sh test -c release -Xswiftc -Osize --disable-xctest --no-parallel
 ./scripts/build-app.sh
 ```
 
-[Changelog](CHANGELOG.md) · [1.0.0 release and verification](docs/1.0.0-release.md) · [Contributing](CONTRIBUTING.md) · [Report an issue](https://github.com/simonli41/PluginShelf/issues)
+[Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Upstream 1.0.0 verification](docs/1.0.0-release.md)
 
 The archived technical guide documents scan locations, receipt ownership checks, permissions, interface specifications, and local test procedures. [0.5.0 user and maintenance guide in Chinese](docs/0.5.0.md) · [Installer integration in Chinese](docs/installer-management.md) · [Archived technical guide in Chinese](https://github.com/simonli41/PluginShelf/blob/209b19597306efd97280c5adbb8f96eb46f02712/README.md) · [Past releases](https://github.com/simonli41/PluginShelf/releases)
 

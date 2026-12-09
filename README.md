@@ -2,19 +2,17 @@
 
 在 Mac 上查找音频插件、核对安装包里的文件，把暂时用不到的插件移入恢复区。插件清单、安装包归档和操作记录都保存在本机。
 
-**[下载最新版本](https://github.com/simonli41/PluginShelf/releases/latest)** · [English](README.en.md)
+[English](README.en.md)
 
 适用于 **macOS 15.0 及更新版本**，通用版支持 **Apple 芯片和 Intel Mac**。应用界面为简体中文。
 
 ![PluginShelf 深色界面中的插件库，显示格式筛选、原生列表和右侧详情](docs/media/plugin-library.png)
 
-## 下载与安装
+## 分支来源与本地安装
 
-下载 ZIP，在 Finder 解压，将 `PluginShelf.app` 拖到「应用程序」并打开。首次启动会只读扫描当前用户和全机的标准插件目录。 [PluginShelf-1.0.0-universal.zip](https://github.com/simonli41/PluginShelf/releases/download/v1.0.0/PluginShelf-1.0.0-universal.zip)
+PluginShelf 独立维护，源自 lzc 的 PluginShelf 1.0.0 构建 30。首个独立开发版本为 1.0.1（构建 31）。[项目与上游记录](docs/project.md)
 
-需要安装器时可下载通用 PKG。两个下载文件的 SHA-256 都列在校验表中。 [PluginShelf-1.0.0-universal.pkg](https://github.com/simonli41/PluginShelf/releases/download/v1.0.0/PluginShelf-1.0.0-universal.pkg) · [SHA256SUMS.txt](https://github.com/simonli41/PluginShelf/releases/download/v1.0.0/SHA256SUMS.txt)
-
-1.0.0 的 App 采用 ad hoc 签名，PKG 无发行签名，发布包尚未经过 Apple 公证。若首次打开时 macOS 无法验证开发者，请核对下载来源及 SHA-256，再查看 Apple 针对单个 App 的打开说明。 [Apple 支持](https://support.apple.com/zh-cn/102445)
+按下文命令生成通用 ZIP，在 Finder 解压并打开 `PluginShelf.app`。两个版本各自保存偏好设置、恢复记录和安装包归档，并扫描系统的标准插件目录。 [运行数据与共存](docs/project.md#运行数据)
 
 ## 功能
 
@@ -37,14 +35,14 @@
 
 ## 构建与维护
 
-使用包含 macOS 15 或更新 SDK 且支持 Swift Testing 的 Xcode 或 Command Line Tools。在仓库根目录运行以下命令。打包脚本会在 `dist/` 生成 App 与通用 ZIP。
+在仓库根目录运行以下命令，App 和通用 ZIP 输出到 `dist/`。仅安装 Command Line Tools 且缺少 SDK 27 的 SwiftUI 宏插件时，构建脚本使用已安装的 SDK 26。SDK 27 构建使用完整 Xcode。 [工具链与维护流程](CONTRIBUTING.md)
 
 ```sh
-swift test --disable-xctest
+scripts/swift-project.sh test -c release -Xswiftc -Osize --disable-xctest --no-parallel
 ./scripts/build-app.sh
 ```
 
-[更新日志](CHANGELOG.md) · [1.0.0 发布与验收](docs/1.0.0-release.md) · [贡献指南](CONTRIBUTING.md) · [报告问题](https://github.com/simonli41/PluginShelf/issues)
+[更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [上游 1.0.0 验收](docs/1.0.0-release.md)
 
 历史文档保留了扫描范围、收据归属核对、权限流程、界面规格和本机测试方法。 [0.5.0 使用说明与维护记录](docs/0.5.0.md) · [安装包管理集成记录](docs/installer-management.md) · [历史技术手册](https://github.com/simonli41/PluginShelf/blob/209b19597306efd97280c5adbb8f96eb46f02712/README.md) · [历史版本](https://github.com/simonli41/PluginShelf/releases)
 
