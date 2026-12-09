@@ -349,8 +349,22 @@ private struct TableInk {
 }
 
 private final class TextCell: NSTableCellView {
+    private struct LabelMetrics {
+        let height: CGFloat
+        let inkCenter: CGFloat
+        let baseline: CGFloat
+
+        init(_ label: NSTextField) {
+            height = label.intrinsicContentSize.height
+            inkCenter = (label.font?.capHeight ?? 0) / 2
+            baseline = label.firstBaselineOffsetFromTop
+        }
+    }
+
     private let value = NSTextField(labelWithString: "")
     private var caption: NSTextField?
+    private var titleMetrics: LabelMetrics?
+    private var captionMetrics: LabelMetrics?
     private var badge: NSView?
     private var symbol: NSImageView?
     private var ink: TableInk?
@@ -422,7 +436,28 @@ private final class TextCell: NSTableCellView {
         }
         if toolTip != content.tooltip { toolTip = content.tooltip }
         updateInk()
-        if geometryChanged { needsLayout = true }
+        if geometryChanged { invalidateLabelMetrics() }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        invalidateLabelMetrics()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        invalidateLabelMetrics()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        invalidateLabelMetrics()
+    }
+
+    private func invalidateLabelMetrics() {
+        titleMetrics = nil
+        captionMetrics = nil
+        needsLayout = true
     }
 
     private func updateInk() {
@@ -474,25 +509,28 @@ private final class TextCell: NSTableCellView {
         }
         let start = padding + gap
         let width = max(0, bounds.width - start - padding)
-        let titleHeight = value.intrinsicContentSize.height
+        let scale = window?.backingScaleFactor ?? 1
+        // Sidebar and window resizing can change width repeatedly without changing label metrics.
+        let title = titleMetrics ?? LabelMetrics(value)
+        titleMetrics = title
         if let caption, !caption.isHidden {
             let gap: CGFloat = 1
-            let captionHeight = caption.intrinsicContentSize.height
-            position(value, x: start, width: width, height: titleHeight,
-                     center: bounds.midY + (captionHeight + gap) / 2)
-            position(caption, x: start, width: width, height: captionHeight,
-                     center: bounds.midY - (titleHeight + gap) / 2)
+            let subtitle = captionMetrics ?? LabelMetrics(caption)
+            captionMetrics = subtitle
+            position(value, x: start, width: width, metrics: title,
+                     center: bounds.midY + (subtitle.height + gap) / 2, scale: scale)
+            position(caption, x: start, width: width, metrics: subtitle,
+                     center: bounds.midY - (title.height + gap) / 2, scale: scale)
         } else {
-            position(value, x: start, width: width, height: titleHeight, center: bounds.midY)
+            position(value, x: start, width: width, metrics: title, center: bounds.midY, scale: scale)
         }
     }
 
-    private func position(_ label: NSTextField, x: CGFloat, width: CGFloat, height: CGFloat, center: CGFloat) {
-        let inkCenter = (label.font?.capHeight ?? 0) / 2
-        let top = center - inkCenter + label.firstBaselineOffsetFromTop
-        let scale = window?.backingScaleFactor ?? 1
-        let y = ((top - height) * scale).rounded() / scale
-        let frame = NSRect(x: x, y: y, width: width, height: height)
+    private func position(_ label: NSTextField, x: CGFloat, width: CGFloat, metrics: LabelMetrics,
+                          center: CGFloat, scale: CGFloat) {
+        let top = center - metrics.inkCenter + metrics.baseline
+        let y = ((top - metrics.height) * scale).rounded() / scale
+        let frame = NSRect(x: x, y: y, width: width, height: metrics.height)
         if label.frame != frame { label.frame = frame }
     }
 }

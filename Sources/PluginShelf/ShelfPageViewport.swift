@@ -31,10 +31,24 @@ struct ShelfPageViewport: NSViewRepresentable {
         private var cachedInstallerPage: ShelfPage?
         private let cover = CALayer()
         private static let fadeKey = "pageArrival"
+        private var reduceMotion = false
+        private weak var nativeSplit: NSSplitView?
+        private weak var nativeSidebar: NSSplitViewItem?
+        private var sidebarCollapsed: Bool?
+        private var revealedSidebarWidth: CGFloat = 0
+        private var sidebarResize: SidebarResize?
+        private var sidebarResizeDeadline: DispatchWorkItem?
+
+        private struct SidebarResize {
+            let splitSize: CGSize
+            let hostWidth: CGFloat
+            let sidebarWidth: CGFloat
+        }
 
         init() {
             super.init(frame: .zero)
             wantsLayer = true
+            layer?.masksToBounds = true
             cover.opacity = 0
             cover.zPosition = 1
             cover.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
@@ -44,6 +58,11 @@ struct ShelfPageViewport: NSViewRepresentable {
         required init?(coder: NSCoder) { nil }
 
         fileprivate func present(_ content: ShelfHostedPage, installerPage: ShelfPage?, surface: CGColor, reduceMotion: Bool) {
+            if self.reduceMotion != reduceMotion {
+                self.reduceMotion = reduceMotion
+                if reduceMotion { finishSidebarResize() }
+                needsLayout = true
+            }
             if reduceMotion { cover.removeAnimation(forKey: Self.fadeKey) }
             if cover.backgroundColor != surface || layer?.backgroundColor != surface {
                 CATransaction.begin()
@@ -87,11 +106,11 @@ struct ShelfPageViewport: NSViewRepresentable {
             } else {
                 next = NSHostingView(rootView: content)
                 next.sizingOptions = []
-                next.frame = bounds
+                next.frame = hostedFrame
                 cached[content.page] = next
                 addSubview(next)
             }
-            if next.frame != bounds { next.frame = bounds }
+            if next.frame != hostedFrame { next.frame = hostedFrame }
             next.isHidden = false
             current = next
 
@@ -107,15 +126,97 @@ struct ShelfPageViewport: NSViewRepresentable {
 
         override func layout() {
             super.layout()
+            trackSidebarResize()
             // A parked page keeps its native table but only the active host
             // participates in window resize layout and drawing.
-            if let current, current.frame != bounds { current.frame = bounds }
+            if let current, current.frame != hostedFrame { current.frame = hostedFrame }
             if cover.frame != bounds {
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 cover.frame = bounds
                 CATransaction.commit()
             }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            nativeSplit = nil
+            nativeSidebar = nil
+            sidebarCollapsed = nil
+            revealedSidebarWidth = 0
+            finishSidebarResize()
+        }
+
+        private var hostedFrame: NSRect {
+            var frame = bounds
+            if let sidebarResize { frame.size.width = sidebarResize.hostWidth }
+            return frame
+        }
+
+        private func trackSidebarResize() {
+            if nativeSplit == nil {
+                // Find the public AppKit controller behind the system split view.
+                var ancestor = superview
+                while let view = ancestor, !(view is NSSplitView) { ancestor = view.superview }
+                if let split = ancestor as? NSSplitView, split.arrangedSubviews.count == 2 {
+                    var responder: NSResponder? = split
+                    while let node = responder, !(node is NSSplitViewController) { responder = node.nextResponder }
+                    if let controller = responder as? NSSplitViewController, controller.splitView === split {
+                        nativeSplit = split
+                        nativeSidebar = controller.splitViewItems.first
+                    }
+                }
+            }
+            guard let split = nativeSplit, let item = nativeSidebar,
+                  let sidebar = split.arrangedSubviews.first else { return }
+
+            let targetCollapsed = item.isCollapsed
+            let visuallyCollapsed = split.isSubviewCollapsed(sidebar)
+            let sidebarWidth = sidebar.frame.width
+            let previousTarget = sidebarCollapsed
+            sidebarCollapsed = targetCollapsed
+
+            // AppKit also flags the descendant views as live-resizing during
+            // the sidebar's own animation. Only the window flag means the
+            // user is resizing the window itself.
+            if reduceMotion || window?.inLiveResize == true ||
+                (sidebarResize.map { $0.splitSize != split.bounds.size } ?? false) {
+                finishSidebarResize()
+                revealedSidebarWidth = sidebarWidth
+                return
+            }
+
+            if let previousTarget, previousTarget != targetCollapsed {
+                finishSidebarResize()
+                if !visuallyCollapsed, revealedSidebarWidth > 0,
+                   targetCollapsed || sidebarWidth < revealedSidebarWidth - 0.5 {
+                    // The system animates the split geometry. Keep one wide live
+                    // detail layout underneath the moving viewport's clip.
+                    let wideWidth = bounds.width + sidebarWidth + split.dividerThickness
+                    sidebarResize = SidebarResize(splitSize: split.bounds.size,
+                                                  hostWidth: wideWidth,
+                                                  sidebarWidth: revealedSidebarWidth)
+                    let deadline = DispatchWorkItem { [weak self] in
+                        self?.finishSidebarResize()
+                        self?.needsLayout = true
+                    }
+                    sidebarResizeDeadline = deadline
+                    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(450), execute: deadline)
+                }
+            }
+
+            if let sidebarResize {
+                let arrived = targetCollapsed ? visuallyCollapsed :
+                    !visuallyCollapsed && sidebarWidth >= sidebarResize.sidebarWidth - 0.5
+                if arrived { finishSidebarResize() }
+            }
+            if sidebarResize == nil { revealedSidebarWidth = sidebarWidth }
+        }
+
+        private func finishSidebarResize() {
+            sidebarResizeDeadline?.cancel()
+            sidebarResizeDeadline = nil
+            sidebarResize = nil
         }
     }
 }
