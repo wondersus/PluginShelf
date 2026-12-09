@@ -50,7 +50,8 @@ enum Launcher {
 
 struct PluginShelfApp: App {
     @State private var model = Model(layout: PluginShelfIdentity.layout, defaults: PluginShelfIdentity.defaults)
-    @StateObject private var installers = ShelfModel(store: ShelfStore(locations: PluginShelfIdentity.installerLocations))
+    @StateObject private var installers = ShelfModel(store: ShelfStore(locations: PluginShelfIdentity.installerLocations),
+                                                    defaults: PluginShelfIdentity.defaults)
     @AppStorage(ShelfAppearance.storageKey, store: PluginShelfIdentity.defaults) private var appearance: ShelfAppearance = .system
 
     var body: some Scene {
