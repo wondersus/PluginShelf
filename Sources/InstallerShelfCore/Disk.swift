@@ -7,6 +7,8 @@ struct DiskInfo: Equatable, Sendable {
     let modifiedSeconds: Int
     let modifiedNanoseconds: Int
     let type: mode_t
+    private let changeSeconds: Int
+    private let changeNanoseconds: Int
 
     init(_ info: stat) {
         identity = FileIdentity(device: info.st_dev, inode: info.st_ino,
@@ -15,6 +17,17 @@ struct DiskInfo: Equatable, Sendable {
         modifiedSeconds = info.st_mtimespec.tv_sec
         modifiedNanoseconds = info.st_mtimespec.tv_nsec
         type = info.st_mode & S_IFMT
+        changeSeconds = info.st_ctimespec.tv_sec
+        changeNanoseconds = info.st_ctimespec.tv_nsec
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.identity == rhs.identity && lhs.size == rhs.size && lhs.type == rhs.type &&
+            lhs.modifiedSeconds == rhs.modifiedSeconds && lhs.modifiedNanoseconds == rhs.modifiedNanoseconds
+    }
+
+    func matchesAudioRevision(_ other: Self) -> Bool {
+        self == other && changeSeconds == other.changeSeconds && changeNanoseconds == other.changeNanoseconds
     }
 
     var modified: Date { Date(timeIntervalSince1970: Double(modifiedSeconds) + Double(modifiedNanoseconds) / 1e9) }

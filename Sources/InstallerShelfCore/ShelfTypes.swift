@@ -81,6 +81,11 @@ public struct InstallerItem: Identifiable, Sendable {
     public var needsReview: Bool { reason.needsReview }
     public let format: String
 
+    /// Also detects edits that restore the file's modification date.
+    public func matchesAudioRevision(_ previous: InstallerItem) -> Bool {
+        disk.matchesAudioRevision(previous.disk)
+    }
+
     init(name: String, kind: InstallerKind, reason: MatchReason, isRetained: Bool, origin: ArchiveOrigin?, disk: DiskInfo) {
         self.name = name
         self.kind = kind

@@ -27,6 +27,14 @@ struct ZipInstaller {
         return (try? ZipInstaller(file: file, size: UInt64(info.size)).visitMembers(member)) == true
     }
 
+    static func readSmallMembers(in directory: DiskDirectory, name: String, info: DiskInfo,
+                                 requested: [String: Int64], deadline: ContinuousClock.Instant) -> [String: Data] {
+        let smallMembers = requested.filter { (1...Int64(512 * 1_024)).contains($0.value) }
+        guard !smallMembers.isEmpty, smallMembers.count <= 12, !Task.isCancelled,
+              let file = try? directory.openRegularFile(name, matching: info) else { return [:] }
+        return NativeArchiveInstaller.readSmallZIPMembers(file, size: info.size, requested: smallMembers, deadline: deadline)
+    }
+
     private let file: FileHandle
     private let size: UInt64
 
@@ -54,21 +62,45 @@ struct ZipInstaller {
             let nameLength = Int(entries.u16(offset + 28))
             let nameStart = offset + Self.entrySize
             let nameEnd = nameStart + nameLength
-            let next = nameEnd + Int(entries.u16(offset + 30)) + Int(entries.u16(offset + 32))
+            let extraEnd = nameEnd + Int(entries.u16(offset + 30))
+            let next = extraEnd + Int(entries.u16(offset + 32))
             guard next <= entries.count else { return false }
 
             let flags = entries.u16(offset + 8)
             let attributes = entries.u32(offset + 38)
             let fileType = (attributes >> 16) & 0xf000
-            if entries.u32(offset + 24) > 0, entries.u16(offset + 34) == 0,
+            if entries.u16(offset + 34) == 0,
                flags & (1 << 13) == 0, attributes & 0x10 == 0,
                fileType == 0 || fileType == 0x8000 {
-                let name = String(decoding: entries[nameStart..<nameEnd], as: UTF8.self)
-                member(name, Int64(entries.u32(offset + 24)), flags & 1 != 0)
+                guard let size = Self.memberSize(entries.u32(offset + 24), in: entries, extra: nameEnd..<extraEnd) else {
+                    return false
+                }
+                if size > 0 {
+                    let name = String(decoding: entries[nameStart..<nameEnd], as: UTF8.self)
+                    member(name, size, flags & 1 != 0)
+                }
             }
             offset = next
         }
         return true
+    }
+
+    private static func memberSize(_ size: UInt32, in entries: Data, extra: Range<Int>) -> Int64? {
+        if size != .max { return Int64(size) }
+        // A saturated central member size is the first value in its ZIP64 extra field.
+        var offset = extra.lowerBound
+        while offset + 4 <= extra.upperBound {
+            let field = entries.u16(offset)
+            let length = Int(entries.u16(offset + 2))
+            let start = offset + 4
+            guard start + length <= extra.upperBound else { return nil }
+            if field == 1 {
+                guard length >= 8 else { return nil }
+                return Int64(exactly: entries.u64(start))
+            }
+            offset = start + length
+        }
+        return nil
     }
 
     private func centralDirectory() throws -> (Directory, Data)? {

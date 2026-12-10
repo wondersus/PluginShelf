@@ -91,7 +91,8 @@ private func plist(_ values: [String: Any]) throws -> String {
     let unit = try plist(["NSExtension": ["NSExtensionPointIdentifier": "com.apple.AudioUnit-UI"]])
     let camera = try plist(["CFBundleIdentifier": "test.video.component"])
     let otherExtension = try plist(["NSExtension": ["NSExtensionPointIdentifier": "com.apple.share-services"]])
-    let formats = ["Mac/Keys.vst/Contents/MacOS/Keys": "bin", "Mac/Grain.clap/Contents/Info.plist": "plist",
+    let clap = try plist(["CFBundleExecutable": "Grain", "CFBundlePackageType": "BNDL"])
+    let formats = ["Mac/Keys.vst/Contents/MacOS/Keys": "bin", "Mac/Grain.clap/Contents/Info.plist": clap,
                    "Mac/Echo.dpm/Contents/MacOS/Echo": "bin", "App.app/Contents/PlugIns/Synth.appex/Contents/Info.plist": unit]
     try f.zip("Collection.zip", entries: formats)
     try f.sevenZip("Collection.7z", entries: formats)
@@ -117,11 +118,83 @@ private func plist(_ values: [String: Any]) throws -> String {
     #expect(try await inspect(f, "Split.rar").verdict == .unknown)
 }
 
+@Test func incompleteManifestsAndDocumentationCannotConfirmPlugIns() async throws {
+    let fixture = try ShelfFixture()
+    let camera = try plist(["AudioComponents": [["type": "abcd"]]])
+    let plainBundle = try plist(["CFBundleName": "Documentation"])
+    let invalidExecutable = try plist(["CFBundleExecutable": "../Readme", "CFBundlePackageType": "BNDL"])
+    try fixture.zip("Documents.zip", entries: [
+        "Tutorial.vst3/Contents/MacOS/README": "manual",
+        "Empty.aaxplugin/Contents/MacOS/Empty": "",
+        "Demo.clap/Contents/MacOS/Guide.pdf": "manual",
+        "Sample.vst3/Contents/Info.plist": plainBundle,
+        "Relative.clap/Contents/Info.plist": invalidExecutable,
+        "Camera.component/Contents/Info.plist": camera
+    ])
+    try fixture.file("Tutorial.vst3/Contents/MacOS/README", contents: "manual")
+    try fixture.file("Empty.aaxplugin/Contents/MacOS/Empty", contents: "")
+    try fixture.file("Demo.clap/Contents/MacOS/Guide.pdf", contents: "manual")
+    try fixture.file("Sample.vst3/Contents/Info.plist", contents: plainBundle)
+    try fixture.file("Relative.clap/Contents/Info.plist", contents: invalidExecutable)
+    try fixture.file("Camera.component/Contents/Info.plist", contents: camera)
+    let items = try await fixture.store.snapshot().downloads
+    #expect(items.map(\.name) == ["Documents.zip"])
+    let documents = try await inspect(fixture, "Documents.zip")
+    #expect(documents.verdict == .notFound && documents.isComplete)
+
+    let pkg = try buildPackage(fixture, name: "Documentation.pkg", files: [
+        "Library/Audio/Plug-Ins/VST3/Demo.vst3/Contents/MacOS/Guide.pdf"
+    ])
+    let scannedPackage = try await inspect(fixture, pkg.lastPathComponent)
+    #expect(scannedPackage.verdict == .notFound && scannedPackage.isComplete)
+}
+
+@Test func readsNestedCompressedPayloadsWithoutPromotingCorruptContainers() async throws {
+    let fixture = try ShelfFixture()
+    try fixture.sevenZip("Payload.7z", entries: ["Keys.clap/Contents/MacOS/Keys": "fixture"])
+    try fixture.file("Corrupt.zip", contents: "not another ZIP")
+    let nested = fixture.downloads.appendingPathComponent("Nested.zip")
+    let medium = fixture.downloads.appendingPathComponent("Medium.zip")
+    try runTool("/usr/bin/zip", ["-q", medium.path, "Payload.7z"], in: fixture.downloads)
+    try runTool("/usr/bin/zip", ["-q", nested.path, medium.lastPathComponent, "Corrupt.zip"], in: fixture.downloads)
+
+    let complete = try await inspect(fixture, medium.lastPathComponent)
+    #expect(complete.verdict == .confirmed && complete.formats == ["CLAP"] && complete.isComplete)
+    let partial = try await inspect(fixture, nested.lastPathComponent)
+    #expect(partial.verdict == .confirmed && partial.formats == ["CLAP"] && !partial.isComplete)
+    #expect(partial.evidence.contains { $0.contains("Medium.zip › Payload.7z › Keys.clap") })
+    let corrupt = try await inspect(fixture, "Corrupt.zip")
+    #expect(corrupt.verdict == .unknown && !corrupt.isComplete)
+}
+
+@Test func untypedPackageFallbackDoesNotConfirmDirectoriesOrAliasesAsPlugIns() async throws {
+    let fixture = try ShelfFixture()
+    let payload = fixture.base.appendingPathComponent("Payload")
+    let bundle = payload.appendingPathComponent("Library/Audio/Plug-Ins/Components/Camera.component/Contents/MacOS")
+    let fm = FileManager.default
+    try fm.createDirectory(at: bundle.appendingPathComponent("Unrelated Folder"), withIntermediateDirectories: true)
+    try fm.createSymbolicLink(atPath: bundle.appendingPathComponent("Alias").path, withDestinationPath: "Unrelated Folder")
+    try Data("notes".utf8).write(to: payload.appendingPathComponent("Notes.txt"))
+    let typed = fixture.downloads.appendingPathComponent("With Inventory.pkg")
+    try runTool("/usr/bin/pkgbuild", ["--root", payload.path, "--identifier", "test.pluginshelf.untyped",
+        "--install-location", "/", typed.path])
+    let expanded = fixture.base.appendingPathComponent("Expanded")
+    try fm.createDirectory(at: expanded, withIntermediateDirectories: false)
+    try runTool("/usr/bin/xar", ["-xf", typed.path], in: expanded)
+    let untyped = fixture.downloads.appendingPathComponent("Without Inventory.pkg")
+    try runTool("/usr/bin/xar", ["--compression", "none", "-cf", untyped.path, "PackageInfo", "Payload"], in: expanded)
+    let trusted = try await inspect(fixture, typed.lastPathComponent)
+    #expect(trusted.verdict == .notFound && trusted.isComplete)
+    let tentative = try await inspect(fixture, untyped.lastPathComponent)
+    #expect(tentative.verdict == .possible && tentative.formats == ["AU"] && !tentative.isComplete)
+    #expect(tentative.evidence.contains { $0.contains("Camera.component") })
+}
+
 @Test func unreadableOpaqueAndReplacedFilesNeverConfirmAudioFromNames() async throws {
     let f = try ShelfFixture()
     try f.file("VST3 and AAX.pkg", contents: "invalid")
     let suspect = try await inspect(f, "VST3 and AAX.pkg")
-    #expect(suspect.verdict == .possible && suspect.formats == ["AAX", "VST3"])
+    #expect(suspect.verdict == .possible && suspect.formats == ["AAX", "VST3"] && !suspect.isComplete)
     try f.file("Vendor.pkg", contents: "invalid")
     #expect(try await inspect(f, "Vendor.pkg").verdict == .unknown)
     try f.zip("Opaque.zip", entries: ["Setup.dmg": "nested image"])
@@ -145,11 +218,12 @@ private func plist(_ values: [String: Any]) throws -> String {
                                     "-srcfolder", contents.path, image.path])
     #expect(try await inspect(f, "Tools.dmg").verdict == .unknown)
     let result = try await inspect(f, "Tools.dmg", diskImage: true)
-    #expect(result.verdict == .confirmed && result.formats == ["VST3"])
+    #expect(result.verdict == .confirmed && result.formats == ["VST3"], "\(result.evidence)")
     try runTool("/usr/bin/zip", ["-q", f.downloads.appendingPathComponent("Delivery.zip").path, image.lastPathComponent], in: f.downloads)
     let unopened = try await inspect(f, "Delivery.zip")
     #expect(unopened.verdict == .unknown && unopened.hasEmbeddedDiskImage)
-    #expect(try await inspect(f, "Delivery.zip", diskImage: true).formats == ["VST3"])
+    let inspected = try await inspect(f, "Delivery.zip", diskImage: true)
+    #expect(inspected.formats == ["VST3"] && inspected.hasEmbeddedDiskImage && inspected.isComplete)
     try await checkImageBatch(f)
     let tool = Process()
     tool.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
@@ -200,7 +274,7 @@ private func plist(_ values: [String: Any]) throws -> String {
 @MainActor @Test func dragInstallPlugInsAreVisibleAndKeepTheirArchiveOptIn() async throws {
     let f = try ShelfFixture()
     try f.file("Loose.vst3/Contents/MacOS/Loose")
-    try f.file("Collection/Space.clap/Contents/Info.plist")
+    try f.file("Collection/Space.clap/Contents/Info.plist", contents: try plist(["CFBundleExecutable": "Space"]))
     try f.file("Suite/Keys.vst3/Contents/MacOS/Keys")
     try f.file("Suite/Setup.pkg")
     try f.file("Manual.vst3/Contents/Readme.txt")

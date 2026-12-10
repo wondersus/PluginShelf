@@ -48,6 +48,44 @@ enum NativeArchiveInstaller {
         return false
     }
 
+    static func readSmallZIPMembers(_ file: FileHandle, size: Int64, requested: [String: Int64],
+                                    deadline: ContinuousClock.Instant) -> [String: Data] {
+        let deadline = min(deadline, .now + .milliseconds(300))
+        guard !requested.isEmpty, !Task.isCancelled, ContinuousClock.now < deadline,
+              let reader = archive_read_new() else { return [:] }
+        let locale = newlocale(LC_CTYPE_MASK, "en_US.UTF-8", nil)
+        let previousLocale = locale.flatMap { uselocale($0) }
+        let input = ArchiveInput(file: file, size: size, deadline: deadline)
+        defer {
+            withExtendedLifetime(input) { _ = archive_read_free(reader) }
+            if let previousLocale { uselocale(previousLocale) }
+            if let locale { freelocale(locale) }
+        }
+
+        guard archive_read_support_filter_none(reader) == ARCHIVE_OK,
+              archive_read_support_format_zip_seekable(reader) == ARCHIVE_OK, input.open(reader) else { return [:] }
+        var members: [String: Data] = [:]
+        var visited = Set<String>()
+        for _ in 0..<20_000 {
+            guard input.hasTime else { return [:] }
+            var entry: OpaquePointer?
+            let status = archive_read_next_header(reader, &entry)
+            if status == ARCHIVE_EOF { return members }
+            guard status == ARCHIVE_OK, let entry else { return [:] }
+            guard let pathname = archive_entry_pathname_utf8(entry) ?? archive_entry_pathname(entry),
+                  let name = String(validatingUTF8: pathname), let bytes = requested[name] else { continue }
+            guard visited.insert(name).inserted else {
+                members[name] = nil
+                continue
+            }
+            guard archive_entry_filetype(entry) == S_IFREG, archive_entry_hardlink(entry) == nil,
+                  archive_entry_is_encrypted(entry) == 0, archive_entry_size(entry) == bytes,
+                  let data = input.readMember(reader, count: Int(bytes)) else { continue }
+            members[name] = data
+        }
+        return [:]
+    }
+
     private static func register(_ format: CompressedInstallerFormat, with reader: OpaquePointer) -> Bool {
         switch format {
         case .rar:
@@ -81,6 +119,24 @@ final class ArchiveInput {
     deinit { buffer.deallocate() }
 
     var hasTime: Bool { !Task.isCancelled && ContinuousClock.now < deadline }
+
+    func readMember(_ reader: OpaquePointer, count: Int) -> Data? {
+        var data = Data(count: count)
+        let complete = data.withUnsafeMutableBytes { buffer -> Bool in
+            guard let start = buffer.baseAddress else { return false }
+            var offset = 0
+            while offset < count {
+                guard hasTime else { return false }
+                let received = archive_read_data(reader, start.advanced(by: offset), min(count - offset, Self.chunkSize))
+                guard received > 0 else { return false }
+                offset += received
+            }
+            return true
+        }
+        var sentinel: UInt8 = 0
+        guard complete, hasTime, archive_read_data(reader, &sentinel, 1) == 0 else { return nil }
+        return data
+    }
 
     func open(_ reader: OpaquePointer) -> Bool {
         guard archive_read_set_seek_callback(reader, { _, context, displacement, whence in

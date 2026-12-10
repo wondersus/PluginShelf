@@ -514,6 +514,10 @@ public final class ShelfModel: ObservableObject {
 
     public func refresh() {
         guard busy == nil else { return }
+        if excludesAudioPlugins {
+            startPluginRecognition(presentReport: false, keepingAudio: .completeRegularFiles)
+            return
+        }
         busy = "正在扫描「\(folderName)」"
         Task {
             await readSnapshot()
@@ -607,7 +611,7 @@ public final class ShelfModel: ObservableObject {
         guard let snapshot else { return }
         let index = page == .archive ? archiveRows[item.id] : downloadRows[item.id]
         let items = page == .archive ? snapshot.archived : snapshot.downloads
-        guard let index, Self.sameRevision(items[index], item) else { return }
+        guard let index, items[index].matchesAudioRevision(item) else { return }
         if let running = audioWork[url] {
             _ = await running.value
             return
@@ -643,6 +647,11 @@ public final class ShelfModel: ObservableObject {
     }
 
     public func startPluginRecognition(presentReport: Bool = true) {
+        startPluginRecognition(presentReport: presentReport,
+                               keepingAudio: presentReport ? .completeRegularFiles : .matchingSnapshot)
+    }
+
+    private func startPluginRecognition(presentReport: Bool, keepingAudio: AudioRetention) {
         if let activeRecognition {
             if presentReport { presentPluginRecognition(activeRecognition) }
             return
@@ -661,11 +670,14 @@ public final class ShelfModel: ObservableObject {
             var nextPublication = ContinuousClock.now
             @MainActor func publishProgress() {
                 guard !pending.isEmpty else { return }
-                var results = audioResults
-                for entry in pending {
-                    results[entry.url] = CachedAudioInspection(inspection: entry.inspection, includesDiskImage: true)
+                let newEntries = pending.filter { audioResults[$0.url]?.includesDiskImage != true }
+                if !newEntries.isEmpty {
+                    var results = audioResults
+                    for entry in newEntries {
+                        results[entry.url] = CachedAudioInspection(inspection: entry.inspection, includesDiskImage: true)
+                    }
+                    audioResults = results
                 }
-                audioResults = results
                 report.append(pending)
                 pending.removeAll(keepingCapacity: true)
                 nextPublication = .now + .milliseconds(100)
@@ -681,7 +693,7 @@ public final class ShelfModel: ObservableObject {
                 try Task.checkCancellation()
                 let updated = try await store.snapshot()
                 try Task.checkCancellation()
-                apply(updated, preservingAudio: !presentReport)
+                apply(updated, keepingAudio: keepingAudio)
                 if case let .unavailable(reason) = updated.availability {
                     report.archiveWarning = "无法检查归档文件夹。" + reason
                 }
@@ -692,18 +704,17 @@ public final class ShelfModel: ObservableObject {
                     for item in items.sorted(by: { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) {
                         try Task.checkCancellation()
                         let url = itemURL(item, on: page)
-                        report.currentName = item.name
-                        try Task.checkCancellation()
                         let inspection: AudioPluginInspection
                         if let cached = audioResults[url], cached.includesDiskImage {
-                            try Task.checkCancellation()
                             inspection = cached.inspection
                         } else {
+                            report.currentName = item.name
+                            try Task.checkCancellation()
                             inspection = await audioInspector.inspect(item, at: url, includingDiskImage: true)
                             try Task.checkCancellation()
                         }
                         pending.append(.init(url: url, item: item, page: page, inspection: inspection))
-                        if pending.count == 24 || ContinuousClock.now >= nextPublication { publishProgress() }
+                        if pending.count == 128 || ContinuousClock.now >= nextPublication { publishProgress() }
                     }
                 }
                 publishProgress()
@@ -747,7 +758,7 @@ public final class ShelfModel: ObservableObject {
         do {
             let updated = try await source.snapshot()
             guard source === store, !Task.isCancelled else { return false }
-            apply(updated, preservingAudio: preservingAudio)
+            apply(updated, keepingAudio: preservingAudio ? .matchingSnapshot : .none)
             return true
         } catch {
             guard source === store, !Task.isCancelled else { return false }
@@ -758,17 +769,27 @@ public final class ShelfModel: ObservableObject {
         }
     }
 
-    private func apply(_ updated: ShelfSnapshot, preservingAudio: Bool = false) {
+    private enum AudioRetention {
+        case none, matchingSnapshot, completeRegularFiles
+    }
+
+    private func apply(_ updated: ShelfSnapshot, keepingAudio: AudioRetention = .none) {
         cancelRowInspections()
         var reusableAudio: [URL: CachedAudioInspection] = [:]
-        if preservingAudio, let before = snapshot, !audioResults.isEmpty {
+        if keepingAudio != .none, let before = snapshot, !audioResults.isEmpty {
             let pairs = [(ShelfPage.inbox, before.downloads, updated.downloads, downloadRows),
                          (.archive, before.archived, updated.archived, archiveRows)]
             for (page, old, current, positions) in pairs {
                 for item in current {
-                    if let index = positions[item.id], Self.sameRevision(old[index], item) {
-                        let url = itemURL(item, on: page)
-                        if let result = audioResults[url] { reusableAudio[url] = result }
+                    let url = itemURL(item, on: page)
+                    guard let result = audioResults[url], let index = positions[item.id],
+                          item.matchesAudioRevision(old[index]) else { continue }
+                    if keepingAudio == .completeRegularFiles {
+                        guard item.bytes != nil, !item.isDiskImage, !result.inspection.hasEmbeddedDiskImage,
+                              result.inspection.isComplete else { continue }
+                        reusableAudio[url] = CachedAudioInspection(inspection: result.inspection, includesDiskImage: true)
+                    } else {
+                        reusableAudio[url] = result
                     }
                 }
             }

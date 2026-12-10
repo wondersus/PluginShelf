@@ -1,9 +1,10 @@
+import Combine
 import Foundation
 import InstallerShelfCore
 import InstallerShelfWorkflow
 import Testing
 
-@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_PERFORMANCE"] == "1"))
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_PERFORMANCE"] == "1"), .timeLimit(.minutes(1)))
 func performanceRecognitionWithPackageAndZIPPayloads() async throws {
     let files = FileManager.default
     let directory = files.temporaryDirectory.appendingPathComponent("shelf-payload-benchmark-" + UUID().uuidString)
@@ -46,19 +47,31 @@ func performanceRecognitionWithPackageAndZIPPayloads() async throws {
     }
     try await fixture.value
 
-    var readings: [UInt64] = []
-    for index in 0..<6 {
-        let store = ShelfStore(locations: ShelfLocations(downloads: downloads, stateDirectory: directory.appendingPathComponent("State")))
-        let model = ShelfModel(store: store)
+    func measure(_ model: ShelfModel) async throws -> UInt64 {
         let start = DispatchTime.now().uptimeNanoseconds
         model.startPluginRecognition()
         let report = try #require(model.recognitionReport)
-        let deadline = ContinuousClock.now + .seconds(35)
-        while report.isRunning && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        for await _ in report.$phase.values {
+            if !report.isRunning { break }
+        }
+        let elapsed = DispatchTime.now().uptimeNanoseconds - start
         try #require(report.phase == .complete)
         #expect(report.completed == 36 && report.groups[.confirmed]?.count == 24 && report.groups[.notFound]?.count == 12)
         #expect(report.groups[.confirmed]?.allSatisfy { $0.inspection.formats == ["VST3"] } == true)
-        if index > 0 { readings.append(DispatchTime.now().uptimeNanoseconds - start) }
+        return elapsed
     }
-    print("SHELF_PERF\trecognition.pkg-zip.36\t180\t" + readings.map(String.init).joined(separator: ","))
+
+    var cold: [UInt64] = [], repeated: [UInt64] = []
+    for index in 0..<6 {
+        let store = ShelfStore(locations: ShelfLocations(downloads: downloads, stateDirectory: directory.appendingPathComponent("State")))
+        let model = ShelfModel(store: store)
+        let first = try await measure(model)
+        let second = try await measure(model)
+        if index > 0 {
+            cold.append(first)
+            repeated.append(second)
+        }
+    }
+    print("SHELF_PERF\trecognition.pkg-zip.36\t180\t" + cold.map(String.init).joined(separator: ","))
+    print("SHELF_PERF\trecognition.repeated-pkg-zip.36\t180\t" + repeated.map(String.init).joined(separator: ","))
 }

@@ -7,8 +7,12 @@ public actor AudioPluginInspector {
 
     public func inspect(_ item: InstallerItem, at url: URL, includingDiskImage: Bool = false) -> AudioPluginInspection {
         let changed = AudioPluginInspection(verdict: .unknown, formats: [], evidence: ["项目已变化或移走，请刷新后检查。"])
+        func matchesRevision(_ lhs: DiskInfo, _ rhs: DiskInfo) -> Bool {
+            // Attaching an image read-only can still update its metadata change time.
+            item.isDiskImage ? lhs == rhs : lhs.matchesAudioRevision(rhs)
+        }
         guard url.lastPathComponent == item.name, let parent = try? DiskDirectory(url.deletingLastPathComponent()),
-              (try? parent.info(item.name)) == item.disk else { return changed }
+              let before = try? parent.info(item.name), matchesRevision(before, item.disk) else { return changed }
         guard item.canInspectAudio else { return .unsupported }
         if item.isDiskImage && !includingDiskImage { return .initial(for: item) }
 
@@ -20,9 +24,10 @@ public actor AudioPluginInspector {
         } else {
             scan.inspectEntry(item.name, info: item.disk, in: parent, at: url, parts: [item.name], depth: 0)
         }
-        guard (try? parent.info(item.name)) == item.disk else { return changed }
+        guard let after = try? parent.info(item.name), matchesRevision(after, before) else { return changed }
         var result = scan.evidence.result(for: item.name)
         result.hasEmbeddedDiskImage = scan.hasEmbeddedDiskImage
+        result.isComplete = scan.isComplete
         return result
     }
 }
@@ -38,6 +43,7 @@ private final class AudioContentScan {
     private var embeddedBytesLeft: Int
     private var mountsLeft = 2
     private(set) var hasEmbeddedDiskImage = false
+    var isComplete: Bool { inTime && evidence.incomplete == nil }
 
     init(includingDiskImages: Bool) {
         self.includingDiskImages = includingDiskImages
@@ -61,23 +67,24 @@ private final class AudioContentScan {
             if suffix == "pkg" || suffix == "mpkg" { evidence.unresolved("旧式安装包可能另含封装载荷。") }
             inspectDirectory(child, at: url, parts: parts, depth: depth)
         } else if info.isRegular {
-            evidence.member(parts, source: "")
-            if Self.isAudioManifest(parts) {
+            if info.size > 0 { evidence.member(parts, source: "") }
+            if let bundle = AudioEvidence.manifestBundle(in: parts) {
+                guard evidence.needsManifest(for: bundle) else { return }
                 if info.size <= plistLimit, let file = try? parent.openRegularFile(name, matching: info),
-                   let data = try? file.read(upToCount: plistLimit + 1) {
-                    evidence.manifest(data, bundle: parts[parts.count - 3], displayPath: path)
+                   let data = try? file.read(upToCount: plistLimit + 1), data.count == info.size {
+                    evidence.manifest(data, bundle: bundle, displayPath: path)
                 } else { evidence.unresolved("部分插件描述文件无法读取。") }
             } else if suffix == "pkg" || suffix == "mpkg" {
                 evidence.hint(from: name)
                 if allowContainer() {
-                    inspectPackage(at: url, source: source, file: try? parent.openRegularFile(name, matching: info))
+                    inspectPackage(at: url, source: source, size: info.size, file: try? parent.openRegularFile(name, matching: info))
                 }
             } else if let format = CompressedInstallerFormat(rawValue: suffix) {
                 if allowContainer() { inspectArchive(format, name: name, info: info, parent: parent, url: url, source: source) }
             } else if ["dmg", "iso"].contains(suffix) {
                 evidence.hint(from: name)
+                markEmbeddedImage()
                 if includingDiskImages { inspectImage(at: url, prefix: parts) }
-                else { markEmbeddedImage() }
             } else if Self.opaqueSuffixes.contains(suffix) {
                 evidence.hint(from: name)
                 evidence.unresolved("内部封装文件的安装内容无法确认。")
@@ -103,7 +110,11 @@ private final class AudioContentScan {
         return true
     }
 
-    private func inspectPackage(at url: URL, source: String, file: FileHandle?) {
+    private func inspectPackage(at url: URL, source: String, size: Int64, file: FileHandle?) {
+        if let file, Self.isTinyPlainTextPackage(file, size: size) {
+            evidence.unresolved("安装包的目标位置或脚本信息无法确认。")
+            return
+        }
         let metadata = file.flatMap { PackageArchiveMetadata.read($0, deadline: deadline, normalize: Self.packageMemberPath) }
         let toc = metadata?.paths ?? InspectionCommand.output("/usr/bin/bsdtar", ["-tf", url.path], limit: 256 * 1024, deadline: deadline)
             .flatMap { String(data: $0, encoding: .utf8) }?.split(separator: "\n").map(String.init) ?? []
@@ -119,12 +130,19 @@ private final class AudioContentScan {
         for manifest in manifests.prefix(12) {
             guard let member = entries[manifest], let xml = packageMember(member, limit: plistLimit),
                   let doc = try? XMLDocument(data: xml, options: .nodeLoadExternalEntitiesNever),
-                  let package = doc.rootElement() else { continue }
+                  let package = doc.rootElement(), package.name == "pkg-info" else {
+                evidence.unresolved("无法核实安装包组件的目标位置。")
+                continue
+            }
             if let identifier = package.attribute(forName: "identifier")?.stringValue, identifier.utf8.count <= 255 {
                 evidence.hint(from: identifier, source: "安装包标识")
             }
             let location = package.attribute(forName: "install-location")?.stringValue ?? "/"
-            let root = AudioEvidence.components(location.trimmingCharacters(in: CharacterSet(charactersIn: "/"))) ?? []
+            let relative = location.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard let root = relative.isEmpty ? [] : AudioEvidence.components(relative) else {
+                evidence.unresolved("无法核实安装包组件的目标位置。")
+                continue
+            }
             if manifests.count == 1 { installRoot = root }
             // Each component's regular-file BOM belongs to its own install location.
             let prefix = (manifest as NSString).deletingLastPathComponent
@@ -140,7 +158,8 @@ private final class AudioContentScan {
             if manifests.count > 1 { evidence.unresolved("部分组件的安装载荷无法单独读取。") }
             if let data = InspectionCommand.output("/usr/sbin/pkgutil", ["--payload-files", url.path],
                     limit: 3 * 1024 * 1024, deadline: deadline), let list = String(data: data, encoding: .utf8) {
-                inspectPayload(list, root: installRoot, source: source)
+                evidence.unresolved("无法核实备用安装清单中的文件类型。")
+                inspectPayload(list, root: installRoot, source: source, fileTypeKnown: false)
             } else {
                 evidence.hint(from: url.lastPathComponent)
                 evidence.unresolved("无法读取 PKG 安装载荷。")
@@ -149,6 +168,16 @@ private final class AudioContentScan {
         if entries.keys.contains(where: { ($0 as NSString).lastPathComponent == "Scripts" }) {
             evidence.unresolved("安装包包含脚本，脚本产生的文件无法从载荷清单确认。")
         }
+    }
+
+    // Even an empty flat package has binary framing. Preserve the legacy-reader fallback for all other inputs.
+    private static func isTinyPlainTextPackage(_ file: FileHandle, size: Int64) -> Bool {
+        guard (1...128).contains(size) else { return false }
+        let count = Int(size)
+        var bytes = [UInt8](repeating: 0, count: count)
+        guard pread(file.fileDescriptor, &bytes, count, 0) == count,
+              bytes.allSatisfy({ $0 == 9 || $0 == 10 || $0 == 13 || (32...126).contains($0) }) else { return false }
+        return !["xar!", "070701", "070702", "070707", "<", "#!"].contains { bytes.starts(with: $0.utf8) }
     }
 
     // The system bsdtar on macOS 15 can repeat a nested XAR path in both its listing and its selector.
@@ -169,20 +198,29 @@ private final class AudioContentScan {
         } catch { return nil }
     }
 
-    private func inspectPayload(_ list: String, root: [String], source: String) {
+    private func inspectPayload(_ list: String, root: [String], source: String, fileTypeKnown: Bool = true) {
         var foundEntry = false
+        var unresolvedManifests: [String: String] = [:]
         for line in list.split(separator: "\n") {
             guard inTime, entriesLeft > 0 else { evidence.unresolved("安装载荷清单超出检查上限。"); break }
             guard let parts = AudioEvidence.components(String(line)), let last = parts.last else { continue }
             entriesLeft -= 1
             foundEntry = true
-            if let ambiguous = evidence.member(root + parts, source: source) {
-                evidence.unresolved("载荷清单未说明扩展的音频用途：" + ambiguous)
+            let installedPath = root + parts
+            if let ambiguous = evidence.member(installedPath, source: source, fileTypeKnown: fileTypeKnown) {
+                if let bundle = AudioEvidence.manifestBundle(in: installedPath), let format = AudioEvidence.manifestFormat(for: bundle) {
+                    if unresolvedManifests[format] == nil { unresolvedManifests[format] = ambiguous }
+                } else {
+                    evidence.unresolved("载荷清单未说明扩展的音频用途：" + ambiguous)
+                }
             }
             if ["dmg", "iso", "pkg", "mpkg", "zip", "rar", "7z", "xip"].contains((last as NSString).pathExtension.lowercased()) {
                 evidence.hint(from: last)
                 evidence.unresolved("安装载荷中还包含封装文件。")
             }
+        }
+        if let format = unresolvedManifests.keys.sorted().first(where: evidence.lacksFormat), let path = unresolvedManifests[format] {
+            evidence.unresolved("无法核实载荷清单中的插件描述文件：" + path)
         }
         if !foundEntry { evidence.unresolved("安装包未提供可识别的载荷清单。") }
     }
@@ -191,17 +229,14 @@ private final class AudioContentScan {
 
     private func markEmbeddedImage() {
         hasEmbeddedDiskImage = true
-        evidence.unresolved("还可只读检查内部磁盘映像。")
-    }
-
-    private static func isAudioManifest(_ parts: [String]) -> Bool {
-        guard parts.count >= 3, parts.last?.lowercased() == "info.plist", parts[parts.count - 2].lowercased() == "contents" else { return false }
-        return ["appex", "component"].contains((parts[parts.count - 3] as NSString).pathExtension.lowercased())
+        if !includingDiskImages { evidence.unresolved("还可只读检查内部磁盘映像。") }
     }
 
     private func inspectArchive(_ format: CompressedInstallerFormat, name: String, info: DiskInfo,
                                 parent: DiskDirectory, url: URL, source: String) {
-        var inspectable: [(name: String, size: Int64, parts: [String])] = []
+        typealias Member = (name: String, size: Int64, parts: [String], bundle: String?)
+        var manifests: [String: [Member]] = [:]
+        var containers: [Member] = []
         let previous = evidence
         let previousImage = hasEmbeddedDiskImage
         var seenEntries = 0
@@ -210,17 +245,27 @@ private final class AudioContentScan {
             seenEntries += 1
             guard seenEntries <= 20_000 else { evidence.unresolved("压缩包目录超出检查上限。"); return }
             if encrypted { evidence.unresolved("压缩包包含加密项目。"); return }
-            evidence.member(parts, source: source)
+            if bytes > 0 { evidence.member(parts, source: source) }
             let suffix = (last as NSString).pathExtension.lowercased()
-            if ["dmg", "iso"].contains(suffix), !includingDiskImages {
+            let image = ["dmg", "iso"].contains(suffix)
+            if image {
                 evidence.hint(from: last)
                 markEmbeddedImage()
-            } else if Self.isAudioManifest(parts) || ["pkg", "mpkg", "dmg", "iso"].contains(suffix) {
-                guard inspectable.count < membersLeft else { evidence.unresolved("部分内嵌文件超出检查上限。"); return }
-                inspectable.append((raw, bytes, parts))
-            } else if Self.opaqueSuffixes.contains(suffix) || ["zip", "rar", "7z"].contains(suffix) {
+                if !includingDiskImages { return }
+            }
+            if let bundle = AudioEvidence.manifestBundle(in: parts), let manifestFormat = AudioEvidence.manifestFormat(for: bundle),
+               evidence.lacksFormat(manifestFormat) {
+                guard manifests[manifestFormat, default: []].count < membersLeft else {
+                    evidence.unresolved("部分插件描述文件超出检查上限。")
+                    return
+                }
+                manifests[manifestFormat, default: []].append((raw, bytes, parts, bundle))
+            } else if image || ["pkg", "mpkg"].contains(suffix) || CompressedInstallerFormat(rawValue: suffix) != nil {
+                guard containers.count < membersLeft else { evidence.unresolved("部分内嵌文件超出检查上限。"); return }
+                containers.append((raw, bytes, parts, nil))
+            } else if Self.opaqueSuffixes.contains(suffix) {
                 evidence.hint(from: last)
-                evidence.unresolved("压缩包中还有未展开的映像或压缩包。")
+                evidence.unresolved("压缩包中包含无法检查的封装文件。")
             }
         }
         let complete: Bool
@@ -238,22 +283,34 @@ private final class AudioContentScan {
             evidence.unresolved("压缩包目录不完整、受保护或无法读取。")
             return
         }
-        for entry in inspectable {
+        let unresolvedManifests = manifests.keys.sorted().filter(evidence.lacksFormat).compactMap { manifests[$0] }
+        let candidates = unresolvedManifests.compactMap(\.first) + containers + unresolvedManifests.flatMap { $0.dropFirst() }
+        let smallMembers: [String: Data]
+        if format == .zip {
+            let sizes = candidates.prefix(membersLeft).filter { (1...Int64(plistLimit)).contains($0.size) }
+            smallMembers = ZipInstaller.readSmallMembers(in: parent, name: name, info: info,
+                requested: Dictionary(sizes.map { ($0.name, $0.size) }, uniquingKeysWith: { first, _ in first }), deadline: deadline)
+        } else {
+            smallMembers = [:]
+        }
+        for entry in candidates {
+            if let bundle = entry.bundle, !evidence.needsManifest(for: bundle) { continue }
+            guard membersLeft > 0, inTime else { evidence.unresolved("部分内嵌文件超出检查上限。"); break }
             membersLeft -= 1
             let path = source + entry.parts.joined(separator: "/")
             let filename = entry.parts.last ?? ""
             evidence.hint(from: filename)
-            if Self.isAudioManifest(entry.parts) {
-                guard entry.size <= plistLimit, let data = memberData(entry.name, in: url, limit: plistLimit),
+            if let bundle = entry.bundle {
+                guard entry.size <= plistLimit, let data = smallMembers[entry.name] ?? memberData(entry.name, in: url, limit: plistLimit),
                       data.count == entry.size else { evidence.unresolved("部分插件描述文件无法读取。"); continue }
-                evidence.manifest(data, bundle: entry.parts[entry.parts.count - 3], displayPath: path)
+                evidence.manifest(data, bundle: bundle, displayPath: path)
             } else if allowContainer() {
-                inspectEmbedded(entry.name, size: entry.size, in: url, displayPath: path)
+                inspectEmbedded(entry.name, size: entry.size, in: url, displayPath: path, data: smallMembers[entry.name])
             }
         }
     }
 
-    private func inspectEmbedded(_ member: String, size: Int64, in archive: URL, displayPath: String) {
+    private func inspectEmbedded(_ member: String, size: Int64, in archive: URL, displayPath: String, data: Data?) {
         guard size > 0, size <= embeddedBytesLeft, inTime else { evidence.unresolved("部分内嵌文件超出检查上限。"); return }
         embeddedBytesLeft -= Int(size)
         let fm = FileManager.default
@@ -266,16 +323,24 @@ private final class AudioContentScan {
             guard fm.createFile(atPath: temporary.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
             let file = try FileHandle(forWritingTo: temporary)
             defer { try? file.close() }
-            guard memberData(member, in: archive, limit: Int(size), destination: file) != nil,
-                  try file.offset() == UInt64(size) else { evidence.unresolved("部分内嵌文件无法读取。"); return }
-            if suffix == "dmg" || suffix == "iso" { inspectImage(at: temporary, prefix: [displayPath]) }
-            else {
-                let name = temporary.lastPathComponent
-                let readHandle: FileHandle? = (try? DiskDirectory(folder)).flatMap { directory in
-                    guard let info = try? directory.info(name) else { return nil }
-                    return try? directory.openRegularFile(name, matching: info)
-                }
-                inspectPackage(at: temporary, source: displayPath + " › ", file: readHandle)
+            if let data { try file.write(contentsOf: data) }
+            else if memberData(member, in: archive, limit: Int(size), destination: file) == nil {
+                evidence.unresolved("部分内嵌文件无法读取。")
+                return
+            }
+            guard try file.offset() == UInt64(size) else { evidence.unresolved("部分内嵌文件无法读取。"); return }
+            if suffix == "dmg" || suffix == "iso" {
+                inspectImage(at: temporary, prefix: [displayPath])
+                return
+            }
+            let directory = try DiskDirectory(folder)
+            let name = temporary.lastPathComponent
+            guard let info = try directory.info(name) else { throw CocoaError(.fileNoSuchFile) }
+            let source = displayPath + " › "
+            if let format = CompressedInstallerFormat(rawValue: suffix) {
+                inspectArchive(format, name: name, info: info, parent: directory, url: temporary, source: source)
+            } else {
+                inspectPackage(at: temporary, source: source, size: info.size, file: try? directory.openRegularFile(name, matching: info))
             }
         } catch { evidence.unresolved("无法读取内嵌安装文件。") }
     }

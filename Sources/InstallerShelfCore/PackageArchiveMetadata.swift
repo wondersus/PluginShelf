@@ -33,8 +33,7 @@ struct PackageArchiveMetadata {
             guard status == ARCHIVE_OK, let entry,
                   let bytes = archive_entry_pathname_utf8(entry) ?? archive_entry_pathname(entry),
                   let path = String(validatingUTF8: bytes), !path.isEmpty,
-                  // Delegate filenames that need bsdtar's display escaping to the existing reader.
-                  path.utf8.allSatisfy({ (32...126).contains($0) && $0 != 92 }),
+                  path.utf8.allSatisfy({ $0 >= 32 && $0 != 92 && $0 != 127 }),
                   path.utf8.count + 1 <= listingBytes else { return nil }
             listingBytes -= path.utf8.count + 1
             paths.append(path)
@@ -47,7 +46,7 @@ struct PackageArchiveMetadata {
             guard names.insert(logical).inserted, archive_entry_filetype(entry) == S_IFREG,
                   archive_entry_hardlink(entry) == nil, archive_entry_is_encrypted(entry) != 1,
                   size > 0, size <= limit, size <= remainingBytes,
-                  let data = readMember(reader, count: Int(size), deadline: deadline) else { return nil }
+                  let data = input.readMember(reader, count: Int(size)) else { return nil }
             remainingBytes -= data.count
             members[path] = data
         }
@@ -81,23 +80,5 @@ struct PackageArchiveMetadata {
         }
         guard verified == Z_OK, outputLength == decoded, inputLength == compressed else { return nil }
         return (header + contents, status.st_size)
-    }
-
-    private static func readMember(_ reader: OpaquePointer, count: Int, deadline: ContinuousClock.Instant) -> Data? {
-        var data = Data(count: count)
-        let complete = data.withUnsafeMutableBytes { buffer -> Bool in
-            guard let start = buffer.baseAddress else { return false }
-            var offset = 0
-            while offset < count {
-                guard !Task.isCancelled, ContinuousClock.now < deadline else { return false }
-                let received = archive_read_data(reader, start.advanced(by: offset), min(count - offset, 32 * 1_024))
-                guard received > 0 else { return false }
-                offset += received
-            }
-            return true
-        }
-        var sentinel: UInt8 = 0
-        guard complete, archive_read_data(reader, &sentinel, 1) == 0 else { return nil }
-        return data
     }
 }

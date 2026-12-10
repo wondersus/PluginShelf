@@ -26,6 +26,7 @@ int archive_read_support_format_rar(struct archive *);
 int archive_read_support_format_rar5(struct archive *);
 int archive_read_support_format_7zip(struct archive *);
 int archive_read_support_format_xar(struct archive *);
+int archive_read_support_format_zip_seekable(struct archive *);
 int archive_read_set_seek_callback(struct archive *, ShelfArchiveSeek *);
 int archive_read_open2(struct archive *, void *, ShelfArchiveLifecycle *,
                        ShelfArchiveRead *, ShelfArchiveSkip *, ShelfArchiveLifecycle *);
