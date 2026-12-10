@@ -223,10 +223,15 @@ private func plist(_ values: [String: Any]) throws -> String {
 @MainActor private func finishedRecognition(_ model: ShelfModel,
                                             report expected: PluginRecognitionReport? = nil) async throws -> PluginRecognitionReport {
     let report = try #require(expected ?? model.recognitionReport)
+    try await waitForAudioWorkflow(model)
+    try #require(!report.isRunning)
+    return report
+}
+
+@MainActor private func waitForAudioWorkflow(_ model: ShelfModel) async throws {
     let deadline = ContinuousClock.now + .seconds(60)
     while model.busy != nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-    try #require(!report.isRunning && model.busy == nil)
-    return report
+    try #require(model.busy == nil)
 }
 
 @Test func offlineProductNamesAndKeywordsExplainUncertainInstallersWithoutPromotingAccessories() async throws {
@@ -309,6 +314,93 @@ private func plist(_ values: [String: Any]) throws -> String {
     #expect(model.scope == .kept && model.format == .disk && model.query == "no such filename")
     #expect(model.selectedItemID == unchecked.id && !model.isChecked(unchecked) && model.visibleRows.isEmpty)
     #expect(try Data(contentsOf: state) == journal)
+}
+
+@MainActor @Test func audioPluginExclusionIntersectsFileFiltersAndRetainsItsReport() async throws {
+    let fixture = try ShelfFixture()
+    let collection = "Collection.zip"
+    try fixture.zip(collection, entries: ["Tone.vst3/Contents/MacOS/Tone": "fixture"])
+    let archived = try #require(try await fixture.store.snapshot().downloads.first)
+    try #require(try await fixture.store.archive([archived]).count == 1)
+    try fixture.archiveFile("Archived.pkg")
+    try fixture.zip(collection, entries: ["Samples/Loop.wav": "loop"])
+    try fixture.file("FabFilter-Pro-Q4.pkg", contents: "opaque")
+    try fixture.file("Opaque.pkg", contents: "opaque")
+    _ = try buildPackage(fixture, name: "Effect.pkg", files: ["Tone.vst3/Contents/MacOS/Tone"])
+    let state = fixture.stateDirectory.appendingPathComponent("State.json")
+    let journal = try Data(contentsOf: state)
+
+    let model = ShelfModel(store: fixture.store)
+    try #require(await model.readSnapshot())
+    let effect = try #require(model.visibleItems.first { $0.name == "Effect.pkg" })
+    #expect(model.checkedItems.contains { $0.id == effect.id })
+    model.format = .package
+    model.toggleAudioPluginExclusion()
+    let report = try #require(model.hiddenRecognitionReport)
+    #expect(model.activeRecognition === report && model.recognitionReport == nil)
+    #expect(model.excludesAudioPlugins && model.format == .package)
+    #expect(model.visibleItems.contains { $0.id == effect.id })
+    _ = try await finishedRecognition(model, report: report)
+
+    #expect(Set(model.visibleItems.map(\.name)) == ["FabFilter-Pro-Q4.pkg", "Opaque.pkg"])
+    #expect(model.checkedItems.allSatisfy { $0.id != effect.id } && model.isChecked(effect))
+    #expect(report.groups[.possible]?.first?.item.name == "FabFilter-Pro-Q4.pkg")
+    #expect(report.groups[.unknown]?.contains { $0.item.name == "Opaque.pkg" } == true)
+    model.scope = .review
+    model.format = .zip
+    model.query = "Opaque"
+    #expect(model.visibleItems.isEmpty)
+    model.query = "Collection"
+    #expect(model.visibleItems.map(\.name) == [collection])
+    model.page = .archive
+    #expect(model.excludesAudioPlugins && model.visibleItems.map(\.name) == ["Archived.pkg"])
+    model.format = .zip
+    #expect(model.visibleItems.isEmpty)
+    #expect(try Data(contentsOf: state) == journal)
+
+    model.showPluginRecognition()
+    #expect(model.recognitionReport === report && model.hiddenRecognitionReport == nil)
+    model.dismissPluginRecognition(report, keepReport: false)
+    model.toggleAudioPluginExclusion()
+    #expect(!model.excludesAudioPlugins && model.visibleItems.map(\.name) == [collection])
+    model.toggleAudioPluginExclusion()
+    #expect(model.excludesAudioPlugins && model.visibleItems.isEmpty)
+    #expect(model.activeRecognition == nil && model.hiddenRecognitionReport == nil)
+    model.format = .audioPlugins
+    #expect(!model.excludesAudioPlugins && model.visibleItems.map(\.name) == [collection])
+}
+
+@MainActor @Test func audioPluginExclusionReusesAnActiveScanAndRefreshesReplacedFiles() async throws {
+    let fixture = try ShelfFixture()
+    let name = "Switchable.zip"
+    let file = try fixture.zip(name, entries: ["Tone.vst3/Contents/MacOS/Tone": "fixture"])
+    let model = ShelfModel(store: fixture.store)
+    try #require(await model.readSnapshot())
+    model.scope = .review
+    model.chooseCategory(.audioPlugins)
+    let initial = try #require(model.activeRecognition)
+    #expect(model.hiddenRecognitionReport == nil)
+    model.toggleAudioPluginExclusion()
+    #expect(model.excludesAudioPlugins && model.format == .all)
+    #expect(model.activeRecognition === initial && model.hiddenRecognitionReport === initial)
+    _ = try await finishedRecognition(model, report: initial)
+    #expect(initial.groups[.confirmed]?.first?.item.name == name && model.visibleItems.isEmpty)
+
+    try FileManager.default.removeItem(at: file)
+    try fixture.zip(name, entries: ["Samples/Loop.wav": "loop"])
+    model.refresh()
+    try await waitForAudioWorkflow(model)
+    let refreshed = try #require(model.hiddenRecognitionReport)
+    #expect(refreshed !== initial && refreshed.phase == .complete)
+    #expect(refreshed.groups[.notFound]?.first?.item.name == name)
+    #expect(model.excludesAudioPlugins && model.visibleItems.map(\.name) == [name])
+
+    let folder = fixture.base.appendingPathComponent("Other", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    model.chooseFolder(folder)
+    try await waitForAudioWorkflow(model)
+    #expect(model.folderName == "Other" && !model.excludesAudioPlugins)
+    #expect(model.activeRecognition == nil && model.hiddenRecognitionReport == nil)
 }
 
 @MainActor @Test func stoppedAndFailedDiscoveryCanBeRetriedAndAnUnavailableArchiveIsReported() async throws {

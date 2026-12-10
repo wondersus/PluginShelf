@@ -117,7 +117,10 @@ private struct FileListOrder: Equatable {
     let page: ShelfPage
     let scope: ShelfScope
     let format: ShelfFormat
+    let excludesAudioPlugins: Bool
     let sort: KeyPathComparator<InstallerFileRow>
+
+    var usesAudioResults: Bool { format == .audioPlugins || excludesAudioPlugins }
 }
 
 private struct VisibleFiles {
@@ -164,7 +167,12 @@ public final class ShelfModel: ObservableObject {
             if scope == .kept && order == .checked { order = .name }
         }
     }
-    @Published public var format: ShelfFormat = .all
+    @Published public var format: ShelfFormat = .all {
+        didSet {
+            if format == .audioPlugins && excludesAudioPlugins { excludesAudioPlugins = false }
+        }
+    }
+    @Published public private(set) var excludesAudioPlugins = false
     @Published public var fileSort = ShelfOrder.name.comparator
     public var order: ShelfOrder {
         get { ShelfOrder.allCases.first { $0.comparator.keyPath == fileSort.keyPath } ?? .name }
@@ -194,7 +202,7 @@ public final class ShelfModel: ObservableObject {
     @Published public private(set) var activeRecognition: PluginRecognitionReport?
     @Published private var audioResults: [URL: CachedAudioInspection] = [:] {
         didSet {
-            for page in ShelfPage.allCases where orderedFiles[page]?.order.format == .audioPlugins {
+            for page in ShelfPage.allCases where orderedFiles[page]?.order.usesAudioResults == true {
                 invalidateFileList(on: page)
             }
         }
@@ -206,7 +214,11 @@ public final class ShelfModel: ObservableObject {
     }
     private var nameClues: [NameClue: AudioPluginInspection] = [:]
     @Published private var audioWork: [URL: Task<AudioPluginInspection, Never>] = [:]
-    @Published public var recognitionReport: PluginRecognitionReport?
+    @Published public var recognitionReport: PluginRecognitionReport? {
+        didSet {
+            if let recognitionReport, recognitionReport === activeRecognition { showedActiveRecognition = true }
+        }
+    }
     @Published public private(set) var hiddenRecognitionReport: PluginRecognitionReport?
     private var orderedFiles: [ShelfPage: (order: FileListOrder, rows: [InstallerFileRow])] = [:]
     private var filteredFiles: [ShelfPage: VisibleFiles] = [:]
@@ -214,6 +226,7 @@ public final class ShelfModel: ObservableObject {
     private var downloadRows: [String: Int] = [:]
     private var archiveRows: [String: Int] = [:]
     private var recognitionTask: Task<Void, Never>?
+    private var showedActiveRecognition = false
     private let audioInspector = AudioPluginInspector()
     @Published private var store: ShelfStore
     private let defaultLocations: ShelfLocations
@@ -288,6 +301,7 @@ public final class ShelfModel: ObservableObject {
         scope = .ready
         query = ""
         format = .all
+        excludesAudioPlugins = false
         store = next
         invalidateFileList()
     }
@@ -299,7 +313,8 @@ public final class ShelfModel: ObservableObject {
     public var visibleEligibleCount: Int { visibleFiles.eligibleCount }
 
     private var visibleFiles: VisibleFiles {
-        let order = FileListOrder(page: page, scope: scope, format: format, sort: fileSort)
+        let order = FileListOrder(page: page, scope: scope, format: format,
+                                  excludesAudioPlugins: excludesAudioPlugins, sort: fileSort)
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if let cached = filteredFiles[page], cached.order == order, cached.query == search { return cached }
         let ordered = fileRows(for: order)
@@ -318,7 +333,8 @@ public final class ShelfModel: ObservableObject {
         let usesSize = fileSort.keyPath == \InstallerFileRow.item.bytes
         var rows = Array(items.lazy.filter { [self] item in
             if format == .audioPlugins { return audioResults[itemURL(item, on: page)]?.inspection.verdict == .confirmed }
-            return (page == .archive || scope.matches(item)) && format.matches(item)
+            guard (page == .archive || scope.matches(item)) && format.matches(item) else { return false }
+            return !order.excludesAudioPlugins || audioResults[itemURL(item, on: page)]?.inspection.verdict != .confirmed
         }.map { [self] in InstallerFileRow(item: $0, isChecked: page == .inbox && isChecked($0)) })
         rows.sort { lhs, rhs in
             if usesSize, (lhs.item.bytes == nil) != (rhs.item.bytes == nil) {
@@ -423,8 +439,25 @@ public final class ShelfModel: ObservableObject {
         scanAudioFilterIfNeeded()
     }
 
+    public func toggleAudioPluginExclusion() {
+        if excludesAudioPlugins {
+            excludesAudioPlugins = false
+            return
+        }
+        if format == .audioPlugins { format = .all }
+        excludesAudioPlugins = true
+        scanAudioFilterIfNeeded()
+    }
+
     private func scanAudioFilterIfNeeded() {
-        guard format == .audioPlugins, busy == nil, let snapshot else { return }
+        guard format == .audioPlugins || excludesAudioPlugins else { return }
+        if let activeRecognition {
+            if excludesAudioPlugins && !showedActiveRecognition && recognitionReport == nil && hiddenRecognitionReport == nil {
+                hiddenRecognitionReport = activeRecognition
+            }
+            return
+        }
+        guard busy == nil, let snapshot else { return }
         let total = snapshot.downloads.count + snapshot.archived.count
         guard audioResults.count < total || audioResults.values.lazy.filter(\.includesDiskImage).count < total else { return }
         startPluginRecognition(presentReport: false)
@@ -617,8 +650,10 @@ public final class ShelfModel: ObservableObject {
         guard busy == nil else { return }
         if hiddenRecognitionReport != nil { hiddenRecognitionReport = nil }
         let report = PluginRecognitionReport()
+        showedActiveRecognition = false
         activeRecognition = report
         if presentReport { recognitionReport = report }
+        else if excludesAudioPlugins { hiddenRecognitionReport = report }
         busy = "正在识别插件安装包"
         cancelRowInspections()
         recognitionTask = Task {

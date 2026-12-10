@@ -12,10 +12,21 @@ struct InstallerManagementView: View {
                 ShelfChoices(selection: $model.page, label: "安装包页面",
                              choices: ShelfPage.allCases.map { ($0.rawValue, $0) })
                 Spacer(minLength: 8)
+                if model.page != .history {
+                    Button("排除音频插件", systemImage: model.excludesAudioPlugins ? "checkmark" : "line.3.horizontal.decrease",
+                           action: model.toggleAudioPluginExclusion)
+                        .buttonStyle(ShelfButtonStyle(model.excludesAudioPlugins ? .activeMenu : .outlined))
+                        .fixedSize()
+                        .accessibilityAddTraits(model.excludesAudioPlugins ? .isSelected : [])
+                        .accessibilityValue(model.excludesAudioPlugins ? "已开启" : "已关闭")
+                        .disabled(model.busy != nil && model.activeRecognition == nil)
+                        .help("从当前列表隐藏已确认的音频插件安装包")
+                }
                 Button(recognitionActionTitle, systemImage: "waveform") {
                     model.showPluginRecognition()
                 }
                 .buttonStyle(ShelfButtonStyle(.tonal))
+                .fixedSize()
                 .disabled(model.busy != nil && model.activeRecognition == nil)
                 .help(model.activeRecognition != nil || model.hiddenRecognitionReport != nil
                       ? "重新打开识别窗口" : "检查管理目录与归档中的所有安装包，包含磁盘映像")

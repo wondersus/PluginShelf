@@ -253,10 +253,11 @@ struct InstallerFilesView: View {
                         .buttonStyle(ShelfButtonStyle(.tonal, compact: true)).disabled(model.busy != nil)
                 }
             }
-        } else if !model.query.isEmpty || model.format != .all {
+        } else if !model.query.isEmpty || model.format != .all || model.excludesAudioPlugins {
             VStack(spacing: 0) {
                 ShelfEmptyState(title: "没有匹配的安装包", symbol: "magnifyingglass").frame(maxHeight: 120)
                 Button("清除筛选") {
+                    if model.excludesAudioPlugins { model.toggleAudioPluginExclusion() }
                     model.query = ""
                     model.format = .all
                 }
@@ -289,7 +290,7 @@ struct InstallerFilesView: View {
                 model.showIssues("归档文件夹不可用", message: message)
             }
             .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
-        } else if model.format == .audioPlugins, let report = model.activeRecognition {
+        } else if model.format == .audioPlugins || model.excludesAudioPlugins, let report = model.activeRecognition {
             HStack {
                 ProgressView().controlSize(.small)
                 Text("正在识别音频插件安装包").shelfType(.supporting)

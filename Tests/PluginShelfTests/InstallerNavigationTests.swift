@@ -255,6 +255,88 @@ func installerNavigationAndActionsInSameWindow() async throws {
     #expect(plugins.page == .library && window.firstResponder is NSTextView)
 }
 
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_NATIVE_UI"] == "1"))
+func installerExclusionButtonFiltersConfirmedPackagesBesideRecognitionResults() async throws {
+    _ = NSApplication.shared
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let downloads = root.appendingPathComponent("Downloads")
+    let confirmed = downloads.appendingPathComponent("Slate Setup.pkg")
+    let possible = downloads.appendingPathComponent("FabFilter Pro-Q 4.pkg")
+    let unknown = downloads.appendingPathComponent("Field Notes.pkg")
+    let payload = confirmed.appendingPathComponent("Contents/Resources/Copper Delay.clap/Contents/MacOS")
+    try fm.createDirectory(at: payload, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: root) }
+    let executable = payload.appendingPathComponent("Delay")
+    try Data("fixture".utf8).write(to: executable)
+    try Data("opaque".utf8).write(to: possible)
+    try Data("opaque".utf8).write(to: unknown)
+    let installers = ShelfModel(store: ShelfStore(locations: ShelfLocations(downloads: downloads,
+        stateDirectory: root.appendingPathComponent("State"))))
+    let suite = "test.PluginShelf.nativeInstallerExclusion." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let layout = RackCore.Layout(user: root.appendingPathComponent("UserLibrary"),
+                                 system: root.appendingPathComponent("SystemLibrary"),
+                                 applications: root.appendingPathComponent("Applications"),
+                                 store: root.appendingPathComponent("CatalogState"))
+    let plugins = Model(layout: layout, defaults: defaults)
+    plugins.inventoryReady = true
+    plugins.receiptReady = true
+    plugins.page = .installers
+    let host = NSHostingView(rootView: MainView().environment(plugins).environmentObject(installers)
+        .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "zh_CN")))
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 890, height: 620),
+                          styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.makeKeyAndOrderFront(nil)
+    defer { window.close() }
+    try await Task.sleep(for: .milliseconds(350))
+
+    func verifyButtonOrder(nextTo recognitionTitle: String) throws {
+        let labels = try fixtureWindowLabels(window)
+        func bounds(of title: String) throws -> CGRect {
+            let label = try #require(labels.first { $0.string.contains(title) },
+                                     "按钮文字 \(title)，当前窗口文字 \(labels.map(\.string))")
+            let range = try #require(label.string.range(of: title))
+            return try #require(try label.boundingBox(for: range)).boundingBox
+        }
+        let excludeBounds = try bounds(of: "排除音频插件")
+        let recognitionBounds = try bounds(of: recognitionTitle)
+        #expect(excludeBounds.maxX < recognitionBounds.minX)
+        #expect(abs(excludeBounds.midY - recognitionBounds.midY) * host.bounds.height < 10)
+    }
+    let retained: Set = [possible.lastPathComponent, unknown.lastPathComponent]
+    let fullList = retained.union([confirmed.lastPathComponent])
+    #expect(abs(host.bounds.width - 890) <= 1)
+    try #require(Set(installers.visibleItems.map(\.name)) == fullList)
+    try verifyButtonOrder(nextTo: "键识别插件安装包")
+    try pressFixtureButton("键识别插件安装包", in: window)
+    let deadline = ContinuousClock.now + .seconds(10)
+    while (window.attachedSheet == nil || installers.busy != nil) && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(30))
+    }
+    let report = try #require(installers.recognitionReport)
+    try #require(report.phase == .complete)
+    try #require(report.groups[.confirmed]?.map(\.item.name) == [confirmed.lastPathComponent])
+    try #require(report.groups[.possible]?.map(\.item.name) == [possible.lastPathComponent])
+    try #require(report.groups[.unknown]?.map(\.item.name) == [unknown.lastPathComponent])
+    installers.dismissPluginRecognition(report)
+    try await Task.sleep(for: .milliseconds(350))
+    try #require(window.attachedSheet == nil)
+    try verifyButtonOrder(nextTo: "查看识别结果")
+
+    try pressFixtureButton("排除音频插件", in: window)
+    #expect(installers.excludesAudioPlugins)
+    #expect(Set(installers.visibleItems.map(\.name)) == retained)
+    #expect(fm.fileExists(atPath: executable.path))
+    try await Task.sleep(for: .milliseconds(200))
+    try pressFixtureButton("排除音频插件", in: window)
+    #expect(!installers.excludesAudioPlugins)
+    #expect(Set(installers.visibleItems.map(\.name)) == fullList)
+}
+
 // Dispatch the native click only to this test window.
 @MainActor
 func pressFixtureButton(_ suffix: String, in clickWindow: NSWindow, leading: CGFloat? = nil) throws {
