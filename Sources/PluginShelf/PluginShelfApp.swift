@@ -67,6 +67,7 @@ struct PluginShelfApp: App {
         .defaultSize(width: 1280, height: 760)
         .windowToolbarStyle(.unified)
         .commands {
+            ShelfSidebarCommands()
             CommandGroup(after: .sidebar) {
                 Menu("外观") { ShelfAppearancePicker(selection: $appearance) }
             }
@@ -85,6 +86,29 @@ struct PluginShelfApp: App {
                 Button("导出插件清单…") { model.export() }.keyboardShortcut("e", modifiers: [.command, .shift])
             }
         }
+    }
+}
+
+private struct ShelfSidebarCommands: Commands {
+    @FocusedValue(\.shelfSidebarToggle) private var sidebarToggle
+
+    var body: some Commands {
+        CommandGroup(replacing: .sidebar) {
+            Button("切换侧边栏") { sidebarToggle?.toggle() }
+                .keyboardShortcut("s", modifiers: [.control, .command])
+                .disabled(sidebarToggle == nil)
+        }
+    }
+}
+
+private struct ShelfSidebarToggleKey: FocusedValueKey {
+    typealias Value = ShelfSidebarToggle
+}
+
+private extension FocusedValues {
+    var shelfSidebarToggle: ShelfSidebarToggle? {
+        get { self[ShelfSidebarToggleKey.self] }
+        set { self[ShelfSidebarToggleKey.self] = newValue }
     }
 }
 
@@ -112,6 +136,7 @@ private struct ShelfWindow: View, Equatable {
     @State private var rules = false
     @State private var installerPage: ShelfPage
     @State private var installerBusy: String?
+    @State private var sidebarToggle = ShelfSidebarToggle()
     @Binding private var appearance: ShelfAppearance
 
     init(installers: ShelfModel, appearance: Binding<ShelfAppearance>) {
@@ -138,10 +163,17 @@ private struct ShelfWindow: View, Equatable {
             .navigationSplitViewColumnWidth(min: 164, ideal: 198, max: 246)
         } detail: {
             ShelfPageViewport(page: m.page, installerPage: m.page == .installers ? installerPage : nil,
-                              model: m, installers: installers, finder: finder, warnings: $warnings)
+                              model: m, installers: installers, sidebarToggle: sidebarToggle,
+                              finder: finder, warnings: $warnings)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .focusedSceneValue(\.shelfSidebarToggle, sidebarToggle)
+        .toolbar(removing: .sidebarToggle)
         .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button("切换侧边栏", systemImage: "sidebar.leading", action: sidebarToggle.toggle)
+                    .help("切换侧边栏（⌃⌘S）")
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("搜索", systemImage: "magnifyingglass") {
                     if m.page == .installers { installers.focusSearch() } else { m.focusLibrarySearch() }

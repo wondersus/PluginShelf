@@ -35,10 +35,10 @@ private struct RowSelectionAnchor: NSViewRepresentable {
 
         func apply(_ fill: CGColor?, reduceMotion: Bool) {
             let changed = self.fill != fill
-            let newlySelected = self.fill == nil && fill != nil && row != nil
+            let toggled = (self.fill == nil) != (fill == nil)
             self.fill = fill
             if reduceMotion { highlight.settle() }
-            if changed || fill != nil || row == nil { attach(animate: newlySelected && !reduceMotion) }
+            if changed || fill != nil || row == nil { attach(animate: toggled && !reduceMotion) }
         }
 
         override func viewWillMove(toSuperview newSuperview: NSView?) {
@@ -55,6 +55,11 @@ private struct RowSelectionAnchor: NSViewRepresentable {
             super.viewDidMoveToWindow()
             if window == nil { detach() }
             else { attach() }
+        }
+
+        override func viewDidHide() {
+            super.viewDidHide()
+            highlight.settle()
         }
 
         override func layout() {
@@ -81,10 +86,11 @@ private struct RowSelectionAnchor: NSViewRepresentable {
                 Self.scheduleHighlightStyle(for: table)
                 row = containingRow
             }
+            let continuesOnScreen = animate && sameRow && !containingRow.isHiddenOrHasHiddenAncestor
             if let fill {
-                highlight.show(in: containingRow, fill: fill, inset: 8, animate: animate && sameRow)
+                highlight.show(in: containingRow, fill: fill, inset: 8, animate: continuesOnScreen)
             } else {
-                highlight.remove()
+                highlight.hide(animate: continuesOnScreen)
             }
         }
 
@@ -106,12 +112,13 @@ private struct RowSelectionAnchor: NSViewRepresentable {
 @MainActor
 struct ShelfRowHighlight {
     static let animationKey = "selectionOpacity"
+    private static let timing = CAMediaTimingFunction(name: .easeOut)
     private var layer: CALayer?
 
     mutating func show(in row: NSTableRowView, fill: CGColor, inset: CGFloat, animate: Bool) {
         let frame = row.bounds.insetBy(dx: inset, dy: 1)
         guard !frame.isEmpty else { remove(); return }
-        if let layer, layer.superlayer === row.layer,
+        if let layer, layer.superlayer === row.layer, layer.opacity == 1,
            layer.frame == frame, layer.backgroundColor == fill { return }
 
         let needsAttachment = layer == nil || row.layer == nil || layer?.superlayer !== row.layer
@@ -128,22 +135,47 @@ struct ShelfRowHighlight {
         }
         if backdrop.frame != frame { backdrop.frame = frame }
         if backdrop.backgroundColor != fill { backdrop.backgroundColor = fill }
-        if needsAttachment && animate {
-            let fade = CABasicAnimation(keyPath: #keyPath(CALayer.opacity))
-            fade.fromValue = 0.58
-            fade.toValue = 1.0
-            fade.duration = ShelfMotion.rowDuration
-            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            backdrop.add(fade, forKey: Self.animationKey)
+        if needsAttachment || backdrop.opacity != 1 {
+            let start = animate ? displayedOpacity(of: backdrop, fallback: 0.58) : 1
+            setOpacity(1, from: start, on: backdrop, duration: ShelfMotion.rowDuration)
         }
     }
 
-    func settle() {
-        layer?.removeAnimation(forKey: Self.animationKey)
+    mutating func hide(animate: Bool) {
+        guard animate else { remove(); return }
+        guard let layer, layer.opacity > 0 else { return }
+        let start = displayedOpacity(of: layer, fallback: Double(layer.opacity))
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        setOpacity(0, from: start, on: layer, duration: 0.09)
+        CATransaction.commit()
+    }
+
+    private func displayedOpacity(of layer: CALayer, fallback: Double) -> Double {
+        guard let active = layer.animation(forKey: Self.animationKey) as? CABasicAnimation else { return fallback }
+        if let opacity = layer.presentation()?.opacity { return Double(opacity) }
+        return (active.fromValue as? NSNumber)?.doubleValue ?? fallback
+    }
+
+    private func setOpacity(_ opacity: Float, from start: Double, on layer: CALayer, duration: TimeInterval) {
+        layer.removeAnimation(forKey: Self.animationKey)
+        layer.opacity = opacity
+        guard start != Double(opacity) else { return }
+        let fade = CABasicAnimation(keyPath: #keyPath(CALayer.opacity))
+        fade.fromValue = start
+        fade.toValue = Double(opacity)
+        fade.duration = duration
+        fade.timingFunction = Self.timing
+        layer.add(fade, forKey: Self.animationKey)
+    }
+
+    mutating func settle() {
+        if layer?.opacity == 0 { remove() }
+        else { layer?.removeAnimation(forKey: Self.animationKey) }
     }
 
     mutating func remove() {
-        settle()
+        layer?.removeAnimation(forKey: Self.animationKey)
         layer?.removeFromSuperlayer()
         layer = nil
     }

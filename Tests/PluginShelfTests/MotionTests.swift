@@ -4,7 +4,7 @@ import Testing
 @testable import PluginShelf
 
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_NATIVE_UI"] == "1"))
-func pageArrivalRendersIntermediateFramesAndHonorsReduceMotion() async throws {
+func pageArrivalUsesOneCompositorFadeAndStopsForReducedMotion() async throws {
     _ = NSApplication.shared
     let state = MotionState()
     let host = NSHostingView(rootView: ArrivalFixture(state: state))
@@ -12,42 +12,39 @@ func pageArrivalRendersIntermediateFramesAndHonorsReduceMotion() async throws {
     defer { window.close() }
     try await Task.sleep(for: .milliseconds(120))
 
-    func marker() throws -> (y: CGFloat, red: CGFloat, green: CGFloat, blue: CGFloat) {
-        let bitmap = try NativeRowBitmap(root: host).bitmap
-        let x = bitmap.pixelsWide / 2
-        let samples = (0..<bitmap.pixelsHigh).compactMap { y -> (Int, NSColor)? in
-            guard let color = bitmap.sRGBColorAt(x: x, y: y),
-                  max(color.redComponent, color.greenComponent, color.blueComponent) > 0.45 else { return nil }
-            return (y, color)
-        }
-        let first = try #require(samples.first)
-        let last = try #require(samples.last)
-        return (CGFloat(first.0 + last.0) / 2 * host.bounds.height / CGFloat(bitmap.pixelsHigh),
-                first.1.redComponent, first.1.greenComponent, first.1.blueComponent)
+    func surface(in view: NSView) -> ShelfArrival<Int>.Surface? {
+        (view as? ShelfArrival<Int>.Surface) ?? view.subviews.lazy.compactMap(surface).first
     }
 
-    let rest = try marker()
+    let overlay = try #require(surface(in: host))
+    let layer = try #require(overlay.layer)
+    let key = ShelfMotion.pageArrivalKey
+    let origin = overlay.frame.origin
+    #expect(layer.animation(forKey: key) == nil)
+    #expect(overlay.hitTest(.zero) == nil)
+
     state.step = 1
-    var offsets: [CGFloat] = []
-    for index in 0..<10 {
-        try await Task.sleep(for: .milliseconds(16))
-        offsets.append(abs(try marker().y - rest.y))
-        if index == 2 { state.step = 2 }
+    for _ in 0..<6 {
+        if layer.animation(forKey: key) != nil { break }
+        try await Task.sleep(for: .milliseconds(10))
     }
-    print("SHELF_MOTION page-offset-pt \(offsets)")
-    #expect(offsets.contains { $0 > 1 && $0 < 7.5 }, "The page should render an intermediate position.")
-    try await Task.sleep(for: .milliseconds(230))
-    let settled = try marker()
-    #expect(abs(settled.y - rest.y) <= 0.7 && settled.blue > 0.9, "The most recent page should finish at rest.")
+    let first = try #require(layer.animation(forKey: key) as? CABasicAnimation)
+    #expect(first.keyPath == #keyPath(CALayer.opacity) && first.duration == 0.12)
+    state.step = 2
+    try await Task.sleep(for: .milliseconds(25))
+    #expect(layer.animation(forKey: key)?.beginTime == first.beginTime)
+    #expect(overlay.frame.origin == origin)
 
     state.reduceMotion = true
-    try await Task.sleep(for: .milliseconds(50))
+    try await Task.sleep(for: .milliseconds(35))
+    #expect(layer.animation(forKey: key) == nil)
     state.step = 0
-    for _ in 0..<5 {
-        try await Task.sleep(for: .milliseconds(16))
-        #expect(abs(try marker().y - rest.y) <= 0.7, "Reduce Motion should keep the page in place.")
-    }
-    #expect(try marker().red > 0.9)
+    try await Task.sleep(for: .milliseconds(35))
+    #expect(layer.animation(forKey: key) == nil && layer.opacity == 0)
+    let bitmap = try NativeRowBitmap(root: host).bitmap
+    #expect((0..<bitmap.pixelsHigh).contains { y in
+        (bitmap.sRGBColorAt(x: bitmap.pixelsWide / 2, y: y)?.redComponent ?? 0) > 0.9
+    })
 }
 
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_NATIVE_UI"] == "1"))
@@ -83,6 +80,12 @@ func sidebarHighlightSlidesAsOneShapeAndSnapsWithReducedMotion() async throws {
 
     let start = try highlightCenter()
     let startPosition = highlight.position.y
+    state.destination = .receipts
+    try await Task.sleep(for: .milliseconds(40))
+    let adjacent = try #require(highlight.animation(forKey: animationKey) as? CABasicAnimation)
+    #expect(adjacent.duration < 0.14, "Adjacent rows should settle sooner than a full sidebar traversal.")
+    state.destination = .library
+    try await Task.sleep(for: .milliseconds(180))
     state.destination = .snapshots
     var frames: [CGFloat] = []
     for _ in 0..<9 {
@@ -147,9 +150,26 @@ func selectedRowsFadeOnTheVisibleLayerAndClearOnReuse() async throws {
     }
 
     func fade(_ table: NSTableView, row: Int) -> CABasicAnimation? {
+        animatedBackdrop(table, row: row)?.animation(forKey: ShelfRowHighlight.animationKey) as? CABasicAnimation
+    }
+
+    func animatedBackdrop(_ table: NSTableView, row: Int) -> CALayer? {
         let rowView = table.rowView(atRow: row, makeIfNecessary: false)
-        return rowView?.layer?.sublayers?.lazy
-            .compactMap { $0.animation(forKey: ShelfRowHighlight.animationKey) as? CABasicAnimation }.first
+        return rowView?.layer?.sublayers?.first { $0.animation(forKey: ShelfRowHighlight.animationKey) != nil }
+    }
+
+    func waitForFade(_ table: NSTableView, row: Int, toward target: Double) async throws -> CABasicAnimation {
+        func matchingFade() -> CABasicAnimation? {
+            guard let animation = fade(table, row: row),
+                  (animation.toValue as? NSNumber)?.doubleValue == target else { return nil }
+            return animation
+        }
+        let deadline = ContinuousClock.now + .milliseconds(70)
+        while ContinuousClock.now < deadline {
+            if let animation = matchingFade() { return animation }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        return try #require(matchingFade(), "Row fade toward \(target) in \(table.tableColumns[0].title)")
     }
 
     let lists = tables(host)
@@ -157,15 +177,22 @@ func selectedRowsFadeOnTheVisibleLayerAndClearOnReuse() async throws {
     let swiftUI = try #require(lists.first { $0.tableColumns.first?.title == "SwiftUI" })
     for table in [native, swiftUI] {
         table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-        var animation = fade(table, row: 1)
-        for _ in 0..<8 where animation == nil {
-            try await Task.sleep(for: .milliseconds(9))
-            animation = fade(table, row: 1)
-        }
-        let actual = try #require(animation, "Row fade for \(table.tableColumns[0].title)")
+        let actual = try await waitForFade(table, row: 1, toward: 1)
         #expect(actual.keyPath == "opacity")
         #expect(actual.duration == ShelfMotion.rowDuration)
         #expect((actual.fromValue as? NSNumber)?.doubleValue == 0.58)
+        let originalBackdrop = try #require(animatedBackdrop(table, row: 1))
+
+        table.deselectRow(1)
+        let departure = try await waitForFade(table, row: 1, toward: 0)
+        #expect(departure.duration < actual.duration)
+        let visibleOpacity = originalBackdrop.presentation()?.opacity
+        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        let returnFade = try await waitForFade(table, row: 1, toward: 1)
+        #expect(animatedBackdrop(table, row: 1) === originalBackdrop)
+        if let visibleOpacity, let restart = (returnFade.fromValue as? NSNumber)?.doubleValue {
+            #expect(abs(restart - Double(visibleOpacity)) < 0.45, "Reversing selection should resume from the visible opacity.")
+        }
 
         table.scrollRowToVisible(32)
         try await Task.sleep(for: .milliseconds(25))

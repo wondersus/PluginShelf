@@ -331,6 +331,11 @@ private final class HighlightRow: NSTableRowView {
         updateHighlight()
     }
 
+    override func viewDidHide() {
+        super.viewDidHide()
+        highlight.settle()
+    }
+
     override func prepareForReuse() {
         super.prepareForReuse()
         highlight.remove()
@@ -348,10 +353,12 @@ private final class HighlightRow: NSTableRowView {
     }
 
     private func updateHighlight(animate: Bool = false) {
-        if isSelected, window != nil, selectionHighlightStyle != .none, let fill {
+        guard window != nil, selectionHighlightStyle != .none, let fill else { highlight.remove(); return }
+        let animate = animate && !isHiddenOrHasHiddenAncestor
+        if isSelected {
             highlight.show(in: self, fill: fill, inset: 4, animate: animate)
         } else {
-            highlight.remove()
+            highlight.hide(animate: animate)
         }
     }
 }

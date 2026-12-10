@@ -14,10 +14,11 @@ struct ShelfPageViewport: NSViewRepresentable {
     let installerPage: ShelfPage?
     let model: Model
     let installers: ShelfModel
+    let sidebarToggle: ShelfSidebarToggle
     var finder: Bool
     @Binding var warnings: Bool
 
-    func makeNSView(context: Context) -> Viewport { Viewport() }
+    func makeNSView(context: Context) -> Viewport { Viewport(sidebarToggle: sidebarToggle) }
 
     func updateNSView(_ view: Viewport, context: Context) {
         let content = ShelfHostedPage(page: page, model: model, installers: installers, finder: finder,
@@ -32,7 +33,6 @@ struct ShelfPageViewport: NSViewRepresentable {
         private var inactiveSince: [Page: DispatchTime] = [:]
         private var cachedInstallerPage: ShelfPage?
         private let cover = CALayer()
-        private static let fadeKey = "pageArrival"
         private var idleEviction: DispatchWorkItem?
         private var inactiveEviction: DispatchWorkItem?
         private var inactiveDeadline: DispatchTime?
@@ -43,6 +43,7 @@ struct ShelfPageViewport: NSViewRepresentable {
         private weak var sidebarSplit: NSSplitView?
         private weak var sidebarItem: NSSplitViewItem?
         private var originalSidebarAnimation: Any?
+        private let sidebarToggle: ShelfSidebarToggle
         private var frameObservations: [FrameObservation] = []
         private var reduceMotion = false
         private var appliedReduceMotion: Bool?
@@ -62,13 +63,13 @@ struct ShelfPageViewport: NSViewRepresentable {
             let wasPosting: Bool
         }
 
-        init() {
+        init(sidebarToggle: ShelfSidebarToggle) {
+            self.sidebarToggle = sidebarToggle
             super.init(frame: .zero)
             wantsLayer = true
             layer?.masksToBounds = true
             cover.opacity = 0
             cover.zPosition = 1
-            cover.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
             layer?.addSublayer(cover)
             let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
             pressure.setEventHandler { [weak self] in self?.discardInactivePages() }
@@ -90,7 +91,7 @@ struct ShelfPageViewport: NSViewRepresentable {
                 self.reduceMotion = reduceMotion
                 updateSidebarAnimation()
             }
-            if reduceMotion { cover.removeAnimation(forKey: Self.fadeKey) }
+            if reduceMotion { cover.removeAnimation(forKey: ShelfMotion.pageArrivalKey) }
             if cover.backgroundColor != surface || layer?.backgroundColor != surface {
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
@@ -143,6 +144,7 @@ struct ShelfPageViewport: NSViewRepresentable {
                 }
             }
             let route = ScrollRoute(page: content.page, installerPage: installerPage)
+            let visibleBounds = visiblePageBounds
             let next: NSHostingView<ShelfHostedPage>
             let reused = cached[content.page] != nil
             if let existing = cached[content.page] {
@@ -151,11 +153,11 @@ struct ShelfPageViewport: NSViewRepresentable {
             } else {
                 next = NSHostingView(rootView: content)
                 next.sizingOptions = []
-                next.frame = visiblePageBounds
+                next.frame = visibleBounds
                 cached[content.page] = next
                 addSubview(next)
             }
-            layoutActivePage(next, in: visiblePageBounds)
+            layoutActivePage(next, in: visibleBounds)
             next.isHidden = false
             current = next
             inactiveSince[content.page] = nil
@@ -172,20 +174,26 @@ struct ShelfPageViewport: NSViewRepresentable {
                 DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(700), execute: eviction)
             }
 
-            if hadPage && !reduceMotion {
-                let fade = CABasicAnimation(keyPath: #keyPath(CALayer.opacity))
-                fade.fromValue = max(0.15, cover.presentation()?.opacity ?? 0)
-                fade.toValue = 0
-                fade.duration = 0.15
-                fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                cover.add(fade, forKey: Self.fadeKey)
+            if hadPage, !reduceMotion, window?.inLiveResize == false,
+               cover.animation(forKey: ShelfMotion.pageArrivalKey) == nil {
+                updateCoverFrame(visibleBounds)
+                ShelfMotion.fadePageArrival(on: cover)
             }
+        }
+
+        override func viewWillStartLiveResize() {
+            super.viewWillStartLiveResize()
+            cover.removeAnimation(forKey: ShelfMotion.pageArrivalKey)
         }
 
         override func layout() {
             super.layout()
             if sidebarItem == nil { updateSidebarAnimation() }
             syncVisiblePage()
+        }
+
+        @objc func togglePluginShelfSidebar(_ sender: Any?) {
+            sidebarToggle.toggle()
         }
 
         @objc private func splitGeometryDidChange(_ notification: Notification) {
@@ -207,12 +215,15 @@ struct ShelfPageViewport: NSViewRepresentable {
             // A parked page keeps its native table but only the active host
             // participates in window resize layout and drawing.
             if let current { layoutActivePage(current, in: visibleBounds) }
-            if cover.frame != visibleBounds {
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                cover.frame = visibleBounds
-                CATransaction.commit()
-            }
+            if cover.animation(forKey: ShelfMotion.pageArrivalKey) != nil { updateCoverFrame(visibleBounds) }
+        }
+
+        private func updateCoverFrame(_ frame: NSRect) {
+            guard cover.frame != frame else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            cover.frame = frame
+            CATransaction.commit()
         }
 
         private func layoutActivePage(_ host: NSHostingView<ShelfHostedPage>, in nativeFrame: NSRect) {
@@ -252,6 +263,7 @@ struct ShelfPageViewport: NSViewRepresentable {
                 }
                 frameObservations.removeAll()
                 sidebarItem?.animations["collapsed"] = originalSidebarAnimation
+                sidebarToggle.detach(from: sidebarItem)
                 sidebarItem = nil
                 sidebarSplit = nil
                 originalSidebarAnimation = nil
@@ -269,6 +281,7 @@ struct ShelfPageViewport: NSViewRepresentable {
                       let item = controller.splitViewItems.first, item.behavior == .sidebar else { return }
                 originalSidebarAnimation = item.animations["collapsed"]
                 sidebarItem = item
+                sidebarToggle.attach(to: controller, item: item)
                 let split = controller.splitView
                 sidebarSplit = split
                 let center = NotificationCenter.default
@@ -276,7 +289,7 @@ struct ShelfPageViewport: NSViewRepresentable {
                 center.addObserver(self, selector: selector, name: NSSplitView.didResizeSubviewsNotification, object: split)
                 // An enclosing SwiftUI view can recenter an oversized split without
                 // changing the split's local frame or laying out this viewport again.
-                var container: NSView? = split
+                var container: NSView? = self
                 while let view = container {
                     frameObservations.append(FrameObservation(view: view, wasPosting: view.postsFrameChangedNotifications))
                     view.postsFrameChangedNotifications = true
@@ -286,15 +299,17 @@ struct ShelfPageViewport: NSViewRepresentable {
             }
             guard let sidebarItem, appliedReduceMotion != reduceMotion else { return }
             appliedReduceMotion = reduceMotion
+            sidebarToggle.reduceMotion = reduceMotion
             if reduceMotion {
                 sidebarItem.animations["collapsed"] = originalSidebarAnimation
             } else {
                 let animation = CABasicAnimation()
-                animation.duration = 0.18
+                animation.duration = ShelfSidebarToggle.duration
                 animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 sidebarItem.animations["collapsed"] = animation
             }
         }
+
 
         private func scheduleInactiveEviction() {
             let deadline = inactiveSince.values.min().map { $0 + Self.inactiveLifetime }

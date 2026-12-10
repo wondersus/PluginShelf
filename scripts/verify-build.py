@@ -8,6 +8,7 @@ import plistlib
 import re
 import subprocess
 import tempfile
+import xml.etree.ElementTree as ET
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -78,6 +79,10 @@ def main():
         command("ditto", "-x", "-k", archive, work / "zip")
         command("pkgutil", "--expand-full", installer, work / "pkg")
         from_zip = work / "zip" / app.name
+        components = [ET.parse(file).getroot() for file in (work / "pkg").rglob("PackageInfo")]
+        require(len(components) == 1 and components[0].get("identifier") == info["CFBundleIdentifier"] + ".installer"
+                and components[0].get("install-location") == "/Applications/PluginShelf",
+                "Installer component must use the fork's identifier and Applications subfolder")
         matches = list((work / "pkg").rglob(app.name))
         require(len(matches) == 1, f"Installer should expand to one {app.name}")
         arches = ("arm64", "x86_64")

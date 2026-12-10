@@ -5,7 +5,6 @@ import SwiftUI
 struct InstallerFilesView: View {
     @EnvironmentObject private var model: ShelfModel
     @Environment(\.shelfColors) private var colors
-    @Environment(\.shelfReduceMotion) private var reduceMotion
     @AppStorage("showInstallerInspector") private var showInspector = true
     @FocusState private var searchFocused: Bool
     let page: ShelfPage
@@ -17,20 +16,18 @@ struct InstallerFilesView: View {
         } : nil
         GeometryReader { geometry in
             let inspectorWidth = min(272, max(202, geometry.size.width * 0.30))
-            let tableWidth = geometry.size.width - (showInspector ? inspectorWidth + ShelfMetrics.gap : 0)
+            let inspectorSpace = showInspector ? inspectorWidth + ShelfMetrics.gap : 0
             VStack(alignment: .leading, spacing: ShelfMetrics.gap) {
                 commandBar
-                HStack(spacing: ShelfMetrics.gap) {
-                    fileTable(rows, compact: tableWidth < 470)
-                        .frame(minWidth: 0, maxWidth: .infinity)
-                    if showInspector {
-                        InstallerFileInspector(item: selected, page: page, compact: inspectorWidth < 240)
-                            .frame(width: inspectorWidth)
-                            .transition(ShelfMotion.inspectorTransition)
+                fileTable(rows, compact: geometry.size.width - inspectorSpace < 470)
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.trailing, inspectorSpace)
+                    .overlay(alignment: .trailing) {
+                        ShelfInspectorPresentation(isVisible: showInspector) {
+                            InstallerFileInspector(item: selected, page: page, compact: inspectorWidth < 240)
+                                .frame(width: inspectorWidth)
+                        }
                     }
-                }
-                .frame(maxHeight: .infinity)
-                .animation(reduceMotion ? nil : ShelfMotion.inspector, value: showInspector)
                 status
                 InstallerFeedback()
                 footer(resultCount: rows.count)

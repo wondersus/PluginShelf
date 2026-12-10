@@ -5,7 +5,6 @@ import SwiftUI
 struct LibraryView: View {
     @Environment(Model.self) private var m
     @Environment(\.shelfColors) private var colors
-    @Environment(\.shelfReduceMotion) private var reduceMotion
     @AppStorage("shelfInspector") private var showInspector = true
     @FocusState private var searchFocused: Bool
     @State private var editItem: CatalogItem?
@@ -25,17 +24,15 @@ struct LibraryView: View {
         VStack(alignment: .leading, spacing: ShelfMetrics.gap) {
             commandBar(catalog, stacked: layout.stackedFilters)
             if !tokens.isEmpty { activeFilters(tokens) }
-            CatalogColumns {
+            CatalogColumns(showsInspector: showInspector) {
                 catalogTable(results, catalog: catalog, compact: layout.compactTable)
                     .frame(minWidth: 0, maxWidth: .infinity)
-                if showInspector {
+                ShelfInspectorPresentation(isVisible: showInspector) {
                     inspector(selected, catalog: catalog)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .transition(ShelfMotion.inspectorTransition)
                 }
             }
             .frame(maxHeight: .infinity)
-            .animation(reduceMotion ? nil : ShelfMotion.inspector, value: showInspector)
             footer(rows, selected: selected)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -70,6 +67,8 @@ struct LibraryView: View {
     }
 
     private struct CatalogColumns: SwiftUI.Layout {
+        let showsInspector: Bool
+
         static func inspectorWidth(in width: CGFloat) -> CGFloat { min(272, max(202, width * 0.30)) }
 
         func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -77,7 +76,7 @@ struct LibraryView: View {
                 return CGSize(width: width, height: height)
             }
             let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-            let idealWidth = sizes.reduce(0) { $0 + $1.width } + (sizes.count > 1 ? ShelfMetrics.gap : 0)
+            let idealWidth = sizes.reduce(0) { $0 + $1.width } + (showsInspector ? ShelfMetrics.gap : 0)
             let idealHeight = sizes.map(\.height).max() ?? 0
             return CGSize(width: proposal.width?.isFinite == true ? proposal.width ?? idealWidth : idealWidth,
                           height: proposal.height?.isFinite == true ? proposal.height ?? idealHeight : idealHeight)
@@ -85,13 +84,11 @@ struct LibraryView: View {
 
         func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
             let inspectorWidth = Self.inspectorWidth(in: bounds.width)
-            let spacing = subviews.count > 1 ? ShelfMetrics.gap + inspectorWidth : 0
+            let spacing = showsInspector ? ShelfMetrics.gap + inspectorWidth : 0
             subviews.first?.place(at: bounds.origin, anchor: .topLeading,
                                   proposal: ProposedViewSize(width: max(0, bounds.width - spacing), height: bounds.height))
-            if subviews.count > 1 {
-                subviews.last?.place(at: CGPoint(x: bounds.maxX, y: bounds.minY), anchor: .topTrailing,
-                                     proposal: ProposedViewSize(width: inspectorWidth, height: bounds.height))
-            }
+            subviews.last?.place(at: CGPoint(x: bounds.maxX, y: bounds.minY), anchor: .topTrailing,
+                                 proposal: ProposedViewSize(width: inspectorWidth, height: bounds.height))
         }
     }
 

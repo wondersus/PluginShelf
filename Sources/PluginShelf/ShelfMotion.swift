@@ -1,12 +1,26 @@
+import AppKit
 import SwiftUI
 
 enum ShelfMotion {
-    static let spatial = Animation.spring(duration: 0.28, bounce: 0.16)
-    static let effects = Animation.easeOut(duration: 0.14)
-    static let selection = Animation.smooth(duration: 0.25, extraBounce: 0)
-    static let inspector = Animation.smooth(duration: 0.24, extraBounce: 0)
-    static let inspectorTransition: AnyTransition = .offset(x: 10, y: 0).combined(with: .opacity)
+    static let spatial = Animation.smooth(duration: 0.18, extraBounce: 0)
+    static let effects = Animation.easeOut(duration: 0.12)
+    static let selection = Animation.easeOut(duration: 0.16)
+    static let inspector = Animation.easeOut(duration: 0.16)
+    static let inspectorTransition: AnyTransition = .offset(x: 6, y: 0).combined(with: .opacity)
     static let rowDuration: TimeInterval = 0.14
+    static let pageArrivalKey = "pageArrival"
+
+    @MainActor
+    static func fadePageArrival(on layer: CALayer) {
+        guard layer.animation(forKey: pageArrivalKey) == nil else { return }
+        let fade = CABasicAnimation(keyPath: #keyPath(CALayer.opacity))
+        fade.fromValue = 0.11
+        fade.toValue = 0
+        fade.duration = 0.12
+        fade.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil)
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.add(fade, forKey: pageArrivalKey)
+    }
 }
 
 private enum ShelfMotionOverride: EnvironmentKey {
@@ -30,56 +44,85 @@ struct ShelfSelectionBounds: PreferenceKey {
     }
 }
 
-extension View {
-    func shelfArrival(on trigger: some Equatable, distance: CGFloat = 8, duration: TimeInterval = 0.24) -> some View {
-        modifier(ShelfArrival(trigger: trigger, distance: distance, duration: duration))
+/// Animate the inspector independently of the adjacent native table's layout.
+struct ShelfInspectorPresentation<Content: View>: View {
+    @Environment(\.shelfReduceMotion) private var reduceMotion
+    let isVisible: Bool
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if isVisible {
+                content().transition(reduceMotion ? .identity : ShelfMotion.inspectorTransition)
+            }
+        }
+        .animation(reduceMotion ? nil : ShelfMotion.inspector, value: isVisible)
+        .transaction { transaction in
+            if reduceMotion {
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+        }
+        .allowsHitTesting(isVisible)
+        .accessibilityHidden(!isVisible)
     }
 }
 
-/// Transform the active page in place. Keeping the old page out of the animation
-/// lets focus, accessibility, and list loading follow the new route immediately.
-private struct ShelfArrival<Trigger: Equatable>: ViewModifier {
+struct ShelfArrival<Trigger: Equatable>: NSViewRepresentable {
+    @Environment(\.shelfColors) private var colors
     @Environment(\.shelfReduceMotion) private var reduceMotion
     let trigger: Trigger
-    let distance: CGFloat
-    let duration: TimeInterval
 
-    private struct Frame {
-        var opacity = 1.0
-        var offset: CGFloat = 0
+    func makeNSView(context: Context) -> Surface { Surface(trigger: trigger) }
 
-        var atRest: Bool { opacity >= 0.999 && offset <= 0.01 }
+    func updateNSView(_ view: Surface, context: Context) {
+        view.update(trigger: trigger, fill: NSColor(colors.surface).cgColor, reduceMotion: reduceMotion)
     }
 
-    func body(content: Content) -> some View {
-        let reduced = reduceMotion
-        let travel = distance
-        let fadeDuration = duration * 0.8
-        return content.keyframeAnimator(initialValue: Frame(), trigger: trigger) { content, frame in
-            content
-                .opacity(reduced ? 1 : min(1, max(0.74, frame.opacity)))
-                .offset(y: reduced ? 0 : max(0, min(travel, frame.offset)))
-        } keyframes: { frame in
-            KeyframeTrack(\.opacity) {
-                if reduced {
-                    MoveKeyframe(1)
-                } else if frame.atRest {
-                    MoveKeyframe(0.74)
-                    CubicKeyframe(1, duration: fadeDuration)
-                } else {
-                    CubicKeyframe(1, duration: fadeDuration)
-                }
+    final class Surface: NSView {
+        private var trigger: Trigger
+
+        init(trigger: Trigger) {
+            self.trigger = trigger
+            super.init(frame: .zero)
+            wantsLayer = true
+            layer?.opacity = 0
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewWillStartLiveResize() {
+            super.viewWillStartLiveResize()
+            layer?.removeAnimation(forKey: ShelfMotion.pageArrivalKey)
+        }
+
+        func update(trigger: Trigger, fill: CGColor, reduceMotion: Bool) {
+            let changed = self.trigger != trigger
+            self.trigger = trigger
+            guard let layer else { return }
+            if layer.backgroundColor != fill {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                layer.backgroundColor = fill
+                CATransaction.commit()
             }
-            KeyframeTrack(\.offset) {
-                if reduced {
-                    MoveKeyframe(0)
-                } else if frame.atRest {
-                    MoveKeyframe(travel)
-                    CubicKeyframe(0, duration: duration)
-                } else {
-                    CubicKeyframe(0, duration: duration)
-                }
+            if reduceMotion {
+                layer.removeAnimation(forKey: ShelfMotion.pageArrivalKey)
+            } else if changed, window?.inLiveResize == false {
+                ShelfMotion.fadePageArrival(on: layer)
             }
+        }
+    }
+}
+
+extension View {
+    func shelfArrival(on trigger: some Equatable) -> some View {
+        overlay {
+            ShelfArrival(trigger: trigger)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 }

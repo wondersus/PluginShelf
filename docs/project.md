@@ -1,6 +1,6 @@
 # PluginShelf 项目指南
 
-本项目从 lzc 的 PluginShelf 独立开发。开发起点为 1.0.0 构建 30，提交 `024f5ce89be8f1f543aaca5a19d50bdbfff84177`。当前开发分支是 `codex/pluginshelf-development`。保留上游提交作者、`v1.0.0` 和历史标签。首次独立开发构建编号为 1.0.1（31）。 [上游仓库](https://github.com/simonli41/PluginShelf) · [构建 30 验收](build-30-sidebar-and-memory.md) · [构建 31 验收](build-31-independent.md)
+本项目从 lzc 的 PluginShelf 独立开发。开发起点为 1.0.0 构建 30，提交 `024f5ce89be8f1f543aaca5a19d50bdbfff84177`。当前开发分支是 `codex/pluginshelf-development`。保留上游提交作者、`v1.0.0` 和历史标签。首次独立开发构建编号为 1.0.1（31）。 [上游仓库](https://github.com/simonli41/PluginShelf) · [构建 30 验收](build-30-sidebar-and-memory.md) · [构建 31 验收](build-31-independent.md) · [构建 32 验收](build-32-motion.md)
 
 ## 迁移与回滚
 
@@ -14,7 +14,7 @@
 
 | 用途 | 独立版位置 |
 | --- | --- |
-| App 和安装器 | `PluginShelf.app`，包标识 `org.pluginshelf.independent.desktop`，PKG 组件 `org.pluginshelf.independent.desktop.installer` |
+| App 和安装器 | `/Applications/PluginShelf/PluginShelf.app`，包标识 `org.pluginshelf.independent.desktop`，PKG 组件 `org.pluginshelf.independent.desktop.installer` |
 | 偏好设置 | `org.pluginshelf.independent.desktop`，包括主题、保护规则、分类覆盖、收藏、筛选预设 |
 | 插件恢复与清单 | `~/Library/Application Support/PluginShelf Independent/` |
 | 安装包日志和管理目录记录 | 同一应用数据目录下的 `Installers/` |
@@ -48,7 +48,6 @@ SwiftPM 使用本地目标和系统库。版本由 `Resources/Info.plist` 管理
 | 优先级 | 工作 | 可验证的完成条件 |
 | --- | --- | --- |
 | 高 | SDK 27 与 macOS 15 的发行验收 | 各系统跑图形及功能回归，并验证同一份通用包和各架构自检。 |
-| 高 | 修复窄窗快速反转侧栏时放大 | 在成品与探针中以 75 毫秒间隔反转，窗口保持 890 点，详情边缘、选区和焦点正确。 |
 | 高 | 延续中断、权限和恢复的测试覆盖 | 用合成文件和专用卷跑多批次重名、外部移动、写入权限变化及重启恢复。 |
 | 中 | 插件库大规模查询和索引重建 | 固定夹具记录 3,600 行与更大库的查询、首屏、内存；查询字段、顺序和选择身份与构建 30 结果一致。 |
 | 中 | 持续导航和安装包识别 | 测 890 点窄窗、正常窗、减弱动态效果、混合归档目录。记录窗口边缘对齐、显示回调 P95 和长时间物理内存。 |

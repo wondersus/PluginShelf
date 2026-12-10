@@ -118,9 +118,11 @@ private struct SidebarHighlight: NSViewRepresentable {
 
 final class SidebarHighlightView: NSView {
     static let animationKey = "sidebarSelectionPosition"
+    private static let slideTiming = CAMediaTimingFunction(controlPoints: 0.22, 0.72, 0.34, 1)
     let selectionLayer = CALayer()
     private var destination: Page?
     private var canvasSize = CGSize.zero
+    private var destinationBounds: CGRect?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -137,10 +139,28 @@ final class SidebarHighlightView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { selectionLayer.removeAnimation(forKey: Self.animationKey) }
+        else { alignToBackingPixels() }
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        selectionLayer.removeAnimation(forKey: Self.animationKey)
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        alignToBackingPixels()
+    }
+
+    private func alignToBackingPixels() {
+        guard let destination, let fill = selectionLayer.backgroundColor else { return }
+        place(at: destinationBounds, on: destination, in: canvasSize, fill: fill, reduceMotion: true)
     }
 
     func place(at bounds: CGRect?, on page: Page, in size: CGSize, fill: CGColor, reduceMotion: Bool) {
-        if reduceMotion || canvasSize != size { selectionLayer.removeAnimation(forKey: Self.animationKey) }
+        let geometryChanged = canvasSize != size
+        if reduceMotion || geometryChanged { selectionLayer.removeAnimation(forKey: Self.animationKey) }
+        destinationBounds = bounds
         guard let bounds, !bounds.isEmpty, let layer else {
             selectionLayer.isHidden = true
             destination = nil
@@ -148,13 +168,16 @@ final class SidebarHighlightView: NSView {
             return
         }
         // SwiftUI anchors use a top-left origin. The backing layer can use either orientation.
-        let target = CGPoint(x: bounds.midX, y: layer.isGeometryFlipped ? bounds.midY : size.height - bounds.midY)
+        let frame = layer.isGeometryFlipped ? bounds : CGRect(x: bounds.minX, y: size.height - bounds.maxY,
+                                                               width: bounds.width, height: bounds.height)
+        let aligned = window == nil ? frame : backingAlignedRect(frame, options: .alignAllEdgesNearest)
+        let target = CGPoint(x: aligned.midX, y: aligned.midY)
         let move = selectionLayer.position != target
-        let resize = selectionLayer.bounds.size != bounds.size
+        let resize = selectionLayer.bounds.size != aligned.size
         let recolor = selectionLayer.backgroundColor != fill
-        let animate = move && destination != nil && destination != page && canvasSize == size
-            && window != nil && !reduceMotion
-        let start = animate ? selectionLayer.presentation()?.position ?? selectionLayer.position : target
+        let animate = move && !resize && destination != nil && destination != page && !geometryChanged
+            && window != nil && !isHiddenOrHasHiddenAncestor && !reduceMotion
+        let start = animate ? displayedPosition : target
         destination = page
         canvasSize = size
         guard move || resize || recolor || selectionLayer.isHidden else { return }
@@ -164,7 +187,7 @@ final class SidebarHighlightView: NSView {
         defer { CATransaction.commit() }
         selectionLayer.isHidden = false
         if resize {
-            selectionLayer.bounds = CGRect(origin: .zero, size: bounds.size)
+            selectionLayer.bounds = CGRect(origin: .zero, size: aligned.size)
         }
         if recolor { selectionLayer.backgroundColor = fill }
         guard move else { return }
@@ -174,9 +197,16 @@ final class SidebarHighlightView: NSView {
             let slide = CABasicAnimation(keyPath: #keyPath(CALayer.position))
             slide.fromValue = NSValue(point: start)
             slide.toValue = NSValue(point: target)
-            slide.duration = 0.19
-            slide.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 0.66, 0.31, 1)
+            slide.duration = min(0.18, 0.09 + Double(abs(target.y - start.y)) / 2_000)
+            slide.timingFunction = Self.slideTiming
             selectionLayer.add(slide, forKey: Self.animationKey)
         }
+    }
+
+    private var displayedPosition: CGPoint {
+        if let position = selectionLayer.presentation()?.position { return position }
+        // The model already holds the destination when selection changes before its first frame commits.
+        let inFlight = selectionLayer.animation(forKey: Self.animationKey) as? CABasicAnimation
+        return (inFlight?.fromValue as? NSValue)?.pointValue ?? selectionLayer.position
     }
 }

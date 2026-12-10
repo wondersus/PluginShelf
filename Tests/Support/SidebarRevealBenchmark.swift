@@ -52,6 +52,7 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
         let detailWidth: Double
         let viewportRightEdgeOffset: Double
         let hostedRightEdgeOffset: Double
+        let windowWidth: Double
     }
 
     private struct Reversal: Codable {
@@ -225,11 +226,14 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
         guard let settled = ticks.last, let contentWidth = window.contentView?.bounds.width else {
             throw ShelfError("The compact window did not report its final sidebar and content geometry.")
         }
+        let compactWidths = ticks.lazy.filter { $0.callback >= close.input }.map(\.windowWidth)
+        let maxWidthDeviation = compactWidths.map { abs($0 - 890) }.max() ?? .infinity
         guard !settled.collapsed, abs(settled.sidebarWidth - openWidth) <= 1, abs(contentWidth - 890) <= 1,
+              maxWidthDeviation <= 1,
               abs(hostedPage.frame.width - viewport.bounds.width) <= 1,
               model.page == .library, model.selected == selected, hostedPage.superview === viewport else {
             throw ShelfError("""
-                Compact sidebar state after reversal: collapsed=\(settled.collapsed), sidebar=\(settled.sidebarWidth) (wide=\(openWidth)), window=\(contentWidth) (expected=890), page=\(model.page.rawValue), selectionPreserved=\(model.selected == selected), pane=\(hostedPage.frame.width), viewport=\(viewport.bounds.width), paneAttached=\(hostedPage.superview === viewport). Window widths after resize/close/open: \(resizedWidth)/\(closedWidth)/\(openedWidth), minimum=\(window.contentMinSize.width).
+                Compact sidebar state after reversal: collapsed=\(settled.collapsed), sidebar=\(settled.sidebarWidth) (wide=\(openWidth)), window=\(contentWidth) (expected=890), page=\(model.page.rawValue), selectionPreserved=\(model.selected == selected), pane=\(hostedPage.frame.width), viewport=\(viewport.bounds.width), paneAttached=\(hostedPage.superview === viewport). Window widths after resize/close/open: \(resizedWidth)/\(closedWidth)/\(openedWidth), maximum deviation=\(maxWidthDeviation), minimum=\(window.contentMinSize.width).
                 """)
         }
         model.focusLibrarySearch()
@@ -287,7 +291,8 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
                           viewportWidth: viewport.bounds.width,
                           detailWidth: detail.frame.width,
                           viewportRightEdgeOffset: viewport.convert(viewport.bounds, to: content).maxX - content.bounds.maxX,
-                          hostedRightEdgeOffset: hostedPage.convert(hostedPage.bounds, to: content).maxX - content.bounds.maxX))
+                          hostedRightEdgeOffset: hostedPage.convert(hostedPage.bounds, to: content).maxX - content.bounds.maxX,
+                          windowWidth: content.bounds.width))
     }
 
     private func toggle(in window: NSWindow, opening: Bool) async throws -> Action {
@@ -307,6 +312,11 @@ private final class SidebarRevealProbe: NSObject, NSApplicationDelegate, NSToolb
     }
 
     private func dispatchToggle(in window: NSWindow) throws -> String {
+        let coordinatorAction = NSSelectorFromString("togglePluginShelfSidebar:")
+        if let viewport, viewport.responds(to: coordinatorAction),
+           NSApp.sendAction(coordinatorAction, to: viewport, from: nil) {
+            return "PluginShelf toolbar and menu action"
+        }
         let items = window.toolbar?.items ?? []
         let toolbarItem = items.first { $0.itemIdentifier == .toggleSidebar }
             ?? items.first { $0.action == #selector(NSSplitViewController.toggleSidebar(_:)) }

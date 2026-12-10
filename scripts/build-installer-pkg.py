@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package the already-built universal app for installation in /Applications."""
+"""Package the independently maintained app in its own Applications subfolder."""
 import os
 from pathlib import Path
 import plistlib
@@ -39,7 +39,8 @@ def main():
         components.write_bytes(plistlib.dumps(bundles))
         component = work / "PluginShelfComponent.pkg"
         run("pkgbuild", "--root", payload, "--component-plist", components, "--identifier",
-            info["CFBundleIdentifier"] + ".installer", "--version", version, "--install-location", "/Applications", component)
+            info["CFBundleIdentifier"] + ".installer", "--version", version,
+            "--install-location", "/Applications/PluginShelf", component)
         requirements = work / "requirements.plist"
         requirements.write_bytes(plistlib.dumps({"os": [info["LSMinimumSystemVersion"]], "arch": ["arm64", "x86_64"]}))
         result = work / f"{name}-{version}-universal.pkg"

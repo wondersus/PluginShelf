@@ -52,7 +52,7 @@ struct InstallerManagementView: View {
                             .id(model.page)
                     }
                 }
-                .shelfArrival(on: model.page, distance: 5, duration: 0.20)
+                .shelfArrival(on: model.page)
             }
         }
         .task { model.start() }

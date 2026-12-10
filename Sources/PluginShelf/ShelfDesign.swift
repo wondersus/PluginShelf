@@ -136,15 +136,17 @@ struct ShelfButtonStyle: ButtonStyle {
                 .padding(.horizontal, iconOnly ? 0 : compact ? 11 : 15)
                 .frame(minWidth: height, minHeight: height)
                 .background {
-                    shape.fill(isEnabled ? background : emphasis == .quiet ? .clear : colors.containerHigh)
-                    shape.fill(foreground.opacity(pressed ? 0.16 : (hovered && isEnabled ? 0.09 : 0)))
-                    if isEnabled && hasBorder {
-                        shape.strokeBorder(colors.controlOutline, lineWidth: colors.controlBorderWidth)
+                    ZStack {
+                        shape.fill(isEnabled ? background : emphasis == .quiet ? .clear : colors.containerHigh)
+                        shape.fill(foreground.opacity(pressed ? 0.16 : (hovered && isEnabled ? 0.09 : 0)))
+                            .animation(reduceMotion ? nil : ShelfMotion.effects, value: hovered)
+                        if isEnabled && hasBorder {
+                            shape.strokeBorder(colors.controlOutline, lineWidth: colors.controlBorderWidth)
+                        }
                     }
+                    .animation(reduceMotion ? nil : ShelfMotion.spatial, value: pressed)
                 }
-                .contentShape(shape)
-                .animation(reduceMotion ? nil : ShelfMotion.spatial, value: pressed)
-                .animation(reduceMotion ? nil : ShelfMotion.effects, value: hovered)
+                .contentShape(Capsule())
                 .onHover { hovered = $0 }
         }
 
@@ -178,15 +180,15 @@ struct ShelfChoices<Value: Hashable>: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(choices.indices, id: \.self) { index in
-                let choice = choices[index]
+            ForEach(choices, id: \.1) { choice in
                 let selected = choice.1 == selection
                 Button {
                     selection = choice.1
                 } label: {
                     Text(choice.0).fixedSize()
                 }
-                .buttonStyle(ShelfChoiceStyle(selected: selected, leading: index == 0, trailing: index == choices.count - 1))
+                .buttonStyle(ShelfChoiceStyle(selected: selected, leading: choice.1 == choices.first?.1,
+                                              trailing: choice.1 == choices.last?.1))
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .anchorPreference(key: ShelfSelectionBounds.self, value: .bounds) { selected ? $0 : nil }
             }
@@ -236,21 +238,25 @@ struct ShelfChoices<Value: Hashable>: View {
                                                    bottomTrailingRadius: trailing ? 13 : 7,
                                                    topTrailingRadius: trailing ? 13 : 7)
                 let ink = selected ? colors.onRowSelection : colors.muted
+                let highlight = enabled ? (pressed ? 0.15 : hovered ? 0.07 : 0) : 0.0
                 label
                     .shelfType(.label, weight: .medium)
-                    .foregroundStyle(ink)
+                    .animation(reduceMotion ? nil : ShelfMotion.effects) { content in
+                        content.foregroundStyle(ink)
+                    }
                     .padding(.horizontal, 12)
                     .frame(minWidth: ShelfMetrics.compactHeight, minHeight: ShelfMetrics.compactHeight)
                     .background {
-                        shape.fill(selected ? colors.rowSelection : colors.container)
-                        shape.fill(ink.opacity(enabled ? (pressed ? 0.15 : hovered ? 0.07 : 0) : 0))
-                        shape.strokeBorder(selected ? colors.primary.opacity(0.72) : colors.controlOutline,
-                                           lineWidth: colors.controlBorderWidth)
+                        ZStack {
+                            shape.fill(selected ? colors.rowSelection : colors.container)
+                            shape.fill(ink.opacity(highlight))
+                            shape.strokeBorder(selected ? colors.primary.opacity(0.72) : colors.controlOutline,
+                                               lineWidth: colors.controlBorderWidth)
+                        }
+                        .animation(reduceMotion ? nil : ShelfMotion.effects, value: selected)
+                        .animation(reduceMotion ? nil : ShelfMotion.effects, value: highlight)
                     }
                     .contentShape(shape)
-                    .animation(reduceMotion ? nil : ShelfMotion.effects, value: selected)
-                    .animation(reduceMotion ? nil : ShelfMotion.effects, value: hovered)
-                    .animation(reduceMotion ? nil : ShelfMotion.effects, value: pressed)
                     .onHover { hovered = $0 }
             }
         }
