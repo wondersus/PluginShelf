@@ -220,8 +220,9 @@ private func plist(_ values: [String: Any]) throws -> String {
     #expect(model.checkedItems.map(\.name) == ["Suite"])
 }
 
-@MainActor private func finishedRecognition(_ model: ShelfModel) async throws -> PluginRecognitionReport {
-    let report = try #require(model.recognitionReport)
+@MainActor private func finishedRecognition(_ model: ShelfModel,
+                                            report expected: PluginRecognitionReport? = nil) async throws -> PluginRecognitionReport {
+    let report = try #require(expected ?? model.recognitionReport)
     let deadline = ContinuousClock.now + .seconds(60)
     while model.busy != nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
     try #require(!report.isRunning && model.busy == nil)
@@ -356,4 +357,43 @@ private func plist(_ values: [String: Any]) throws -> String {
     let retried = try await finishedRecognition(model)
     #expect(retried.id != report.id && retried.phase == .complete && retried.completed == 2)
     #expect(retried.groups[.unknown]?.first?.item.name == "B.pkg")
+}
+
+@MainActor @Test func dismissingRecognitionKeepsTheSameRunUntilItsResultsAreSeen() async throws {
+    let fixture = try ShelfFixture()
+    try fixture.file("Effects.clap/Contents/MacOS/Effects")
+    let model = ShelfModel(store: fixture.store)
+    model.showPluginRecognition()
+    let report = try #require(model.recognitionReport)
+
+    model.dismissPluginRecognition(report)
+    #expect(model.recognitionReport == nil && model.hiddenRecognitionReport === report)
+    #expect(model.activeRecognition === report && report.phase == .preparing)
+    model.showPluginRecognition()
+    #expect(model.recognitionReport === report && model.hiddenRecognitionReport == nil)
+
+    let dismissal = report.$currentName.sink { name in
+        if name == "Effects.clap" { model.dismissPluginRecognition(report) }
+    }
+    _ = try await finishedRecognition(model, report: report)
+    dismissal.cancel()
+    #expect(report.phase == .complete && report.groups[.confirmed]?.first?.item.name == "Effects.clap")
+    #expect(model.recognitionReport == nil && model.hiddenRecognitionReport === report)
+    #expect(model.activeRecognition == nil)
+
+    model.showPluginRecognition()
+    #expect(model.recognitionReport === report && model.hiddenRecognitionReport == nil)
+    model.dismissPluginRecognition(report)
+    #expect(model.recognitionReport == nil && model.hiddenRecognitionReport === report)
+    model.showPluginRecognition()
+    #expect(model.recognitionReport === report && model.hiddenRecognitionReport == nil)
+
+    model.dismissPluginRecognition(report, keepReport: false)
+    #expect(model.recognitionReport == nil && model.hiddenRecognitionReport == nil)
+    model.showPluginRecognition()
+    let next = try #require(model.recognitionReport)
+    #expect(next !== report)
+    model.dismissPluginRecognition(report)
+    #expect(model.recognitionReport === next && model.hiddenRecognitionReport == nil)
+    _ = try await finishedRecognition(model)
 }

@@ -260,6 +260,77 @@ func fileTitleWithVariantKeepsBothLinesInsideTheRow() async throws {
 }
 
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_NATIVE_UI"] == "1"))
+func libraryDividersStayAwayFromBothEdgesOfSelectedRows() async throws {
+    _ = NSApplication.shared
+    for dark in [false, true] {
+        let colors = ShelfColors(dark: dark, contrast: false, showBorders: false)
+        let host = NSHostingView(rootView: LibraryDividerFixture(colors: colors)
+            .environment(\.shelfMotionOverride, true))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 280),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+
+        func findTable(in view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView { return table }
+            return view.subviews.lazy.compactMap(findTable).first
+        }
+
+        try await Task.sleep(for: .milliseconds(220))
+        let table = try #require(findTable(in: host))
+        let baseline = try NativeRowBitmap(root: host)
+        let background = try #require(NSColor(colors.panel).usingColorSpace(.sRGB))
+        let samples = baseline.dividerColors(after: 0, in: table)
+        let divider = try #require(samples.max {
+            NativeRowBitmap.colorDistance($0, background) < NativeRowBitmap.colorDistance($1, background)
+        })
+        try #require(NativeRowBitmap.colorDistance(divider, background) > 0.035, "普通行之间应有可见分割线")
+
+        func check(_ selection: IndexSet, boundaries: Range<Int>, visible: Set<Int>) async throws {
+            table.selectRowIndexes(selection, byExtendingSelection: false)
+            try await Task.sleep(for: .milliseconds(120))
+            let picture = try NativeRowBitmap(root: host)
+            let dividers = Set(boundaries.filter { row in
+                picture.dividerColors(after: row, in: table).contains {
+                    NativeRowBitmap.colorDistance($0, divider) < 0.025
+                }
+            })
+            #expect(dividers == visible, "深色 \(dark)，选中 \(Array(selection))，分割线实测 \(dividers.sorted())")
+            for row in boundaries.lowerBound...boundaries.upperBound {
+                #expect(picture.hasRowFill(NSColor(colors.rowSelection), at: row, in: table) == selection.contains(row))
+            }
+        }
+
+        try await check(IndexSet(integer: 2), boundaries: 0..<5, visible: [0, 3, 4])
+        try await check(IndexSet(integersIn: 2..<4), boundaries: 0..<5, visible: [0, 4])
+        table.scrollRowToVisible(19)
+        try await check(IndexSet(integer: 18), boundaries: 15..<19, visible: [15, 16])
+    }
+}
+
+private struct LibraryDividerFixture: View {
+    struct Row: Identifiable, Equatable {
+        let id: String
+    }
+
+    let colors: ShelfColors
+    @State private var selection: Set<String> = []
+
+    var body: some View {
+        let sort = KeyPathComparator(\Row.id)
+        let column = ShelfTableColumn(id: "name", title: "插件", minWidth: 120, width: 440, sort: sort) { row in
+            ShelfTableCellContent(title: row.id, style: .name)
+        }
+        ShelfNativeTable(rows: (0..<20).map { Row(id: "Plugin \($0)") }, selection: $selection, sort: .constant(sort),
+                         columns: [column], colors: colors, protectedPaths: [], menuItems: { _, _ in [] }, open: { _ in })
+            .background(colors.panel)
+    }
+}
+
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_NATIVE_UI"] == "1"))
 func filteredLibraryRefreshesTheVariantWhenAnotherFormatJoinsItsFamily() async throws {
     _ = NSApplication.shared
     let fixture = FileManager.default.temporaryDirectory.appendingPathComponent("PluginShelf-family-" + UUID().uuidString)
@@ -358,6 +429,32 @@ struct NativeRowBitmap {
             }
         }
         return matches >= 9
+    }
+
+    func dividerColors(after row: Int, in table: NSTableView) -> [NSColor] {
+        guard row + 1 < table.numberOfRows else { return [] }
+        let upper = table.rect(ofRow: row)
+        let lower = table.rect(ofRow: row + 1)
+        let y = table.isFlipped ? (upper.maxY + lower.minY) / 2 : (upper.minY + lower.maxY) / 2
+        let visible = table.visibleRect
+        let rows = Int((2 * scaleY).rounded(.up))
+        return (-rows...rows).compactMap { offset in
+            let samples = [0.35, 0.55, 0.75].compactMap { fraction -> NSColor? in
+                let point = CGPoint(x: visible.minX + visible.width * fraction, y: y)
+                guard visible.contains(point) else { return nil }
+                var converted = table.convert(point, to: root)
+                converted.y += CGFloat(offset) / scaleY
+                return pixel(at: converted)
+            }
+            guard let first = samples.first, samples.count == 3,
+                  samples.dropFirst().allSatisfy({ Self.colorDistance($0, first) < 0.025 }) else { return nil }
+            return first
+        }
+    }
+
+    static func colorDistance(_ a: NSColor, _ b: NSColor) -> CGFloat {
+        max(abs(a.redComponent - b.redComponent), abs(a.greenComponent - b.greenComponent),
+            abs(a.blueComponent - b.blueComponent))
     }
 
     func inkOffset(of label: NSTextField, row: Int, in table: NSTableView) -> CGFloat? {

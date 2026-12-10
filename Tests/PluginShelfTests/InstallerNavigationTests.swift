@@ -149,7 +149,11 @@ func installerNavigationAndActionsInSameWindow() async throws {
     try await Task.sleep(for: .milliseconds(200))
     #expect(try !NativeRowBitmap(root: recognitionRoot).hasRowFill(fill, at: 0, in: recognitionRows))
     try press(suffix: "疑似 1", in: sheet)
-    try press(suffix: "完成", in: sheet)
+    let closeInset = ShelfMetrics.margin + ShelfMetrics.compactHeight / 2
+    let closeCenter = NSPoint(x: recognitionRoot.bounds.maxX - closeInset,
+                              y: recognitionRoot.isFlipped ? recognitionRoot.bounds.minY + closeInset
+                                  : recognitionRoot.bounds.maxY - closeInset)
+    try pressFixtureButton(at: recognitionRoot.convert(closeCenter, to: nil), in: sheet)
     try await Task.sleep(for: .milliseconds(350))
     #expect(window.attachedSheet == nil && installers.recognitionReport == nil)
     let newItem = try #require(installers.snapshot?.downloads.first { $0.name == named.lastPathComponent })
@@ -266,6 +270,11 @@ func pressFixtureButton(_ suffix: String, in clickWindow: NSWindow, leading: CGF
     let box = try #require(try label.boundingBox(for: label.string.startIndex..<label.string.endIndex)).boundingBox
     let point = host.convert(CGPoint(x: host.bounds.width * box.midX,
         y: host.bounds.height * (host.isFlipped ? 1 - box.midY : box.midY)), to: nil)
+    try pressFixtureButton(at: point, in: clickWindow)
+}
+
+@MainActor
+private func pressFixtureButton(at point: NSPoint, in clickWindow: NSWindow) throws {
     for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
         let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: clickWindow.windowNumber, context: nil,

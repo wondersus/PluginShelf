@@ -507,11 +507,23 @@ struct ShelfSheet<Content: View>: View {
     @Environment(\.shelfColors) private var colors
     let title: String
     var subtitle: String?
+    var onClose: (() -> Void)? = nil
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            ShelfHeading(title: title, subtitle: subtitle, modal: true)
+            if let onClose {
+                HStack(alignment: .top, spacing: ShelfMetrics.gap) {
+                    ShelfHeading(title: title, subtitle: subtitle, modal: true)
+                    Button("关闭", systemImage: "xmark", action: onClose)
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(ShelfButtonStyle(.quiet, compact: true, iconOnly: true))
+                        .keyboardShortcut(.cancelAction)
+                        .help("关闭窗口")
+                }
+            } else {
+                ShelfHeading(title: title, subtitle: subtitle, modal: true)
+            }
             content()
         }
         .padding(ShelfMetrics.margin)

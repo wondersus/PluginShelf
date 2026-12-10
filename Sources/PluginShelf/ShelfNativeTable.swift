@@ -319,7 +319,16 @@ private final class HighlightRow: NSTableRowView {
         didSet { if isSelected != oldValue { updateHighlight(animate: !reduceMotion) } }
     }
 
+    override var isNextRowSelected: Bool {
+        didSet { if isNextRowSelected != oldValue { needsDisplay = true } }
+    }
+
     override func drawSelection(in dirtyRect: NSRect) {}
+
+    override func drawSeparator(in dirtyRect: NSRect) {
+        guard !isSelected && !isNextRowSelected else { return }
+        super.drawSeparator(in: dirtyRect)
+    }
 
     override func layout() {
         super.layout()

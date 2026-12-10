@@ -5,7 +5,6 @@ import SwiftUI
 struct PluginRecognitionSheet: View {
     let report: PluginRecognitionReport
     @EnvironmentObject private var model: ShelfModel
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.shelfColors) private var colors
     @State private var chosenGroup: AudioPluginVerdict?
     @State private var phase: PluginRecognitionReport.Phase
@@ -32,7 +31,8 @@ struct PluginRecognitionSheet: View {
 
     var body: some View {
         ShelfSheet(title: "插件安装包识别",
-                   subtitle: "检查「\(model.folderName)」和「\(model.locations.archive.lastPathComponent)」。磁盘映像会以只读方式打开。") {
+                   subtitle: "检查「\(model.folderName)」和「\(model.locations.archive.lastPathComponent)」。磁盘映像会以只读方式打开。",
+                   onClose: close) {
             RecognitionProgress(report: report)
             ShelfChoices(selection: Binding(get: { group }, set: { chosenGroup = $0 }),
                          label: "识别结果分类", choices: choices)
@@ -92,8 +92,8 @@ struct PluginRecognitionSheet: View {
                     Button("停止识别") { model.stopPluginRecognition() }
                         .buttonStyle(ShelfButtonStyle(.outlined)).disabled(phase == .stopping)
                 } else {
-                    Button("完成") { dismiss() }.buttonStyle(ShelfButtonStyle(.quiet))
-                        .keyboardShortcut(.cancelAction)
+                    Button("完成") { model.dismissPluginRecognition(report, keepReport: false) }
+                        .buttonStyle(ShelfButtonStyle(.quiet))
                     Button(selected == 0 ? "归档所选" : "归档所选 \(selected) 项", systemImage: "archivebox") {
                         model.archivePlugins(in: report)
                     }
@@ -107,6 +107,8 @@ struct PluginRecognitionSheet: View {
         .onReceive(report.$phase) { phase = $0 }
         .onReceive(report.$groups) { groups = $0 }
     }
+
+    private func close() { model.dismissPluginRecognition(report) }
 
     private var emptyTitle: String {
         if case .failed = phase { return "无法读取「\(model.folderName)」" }

@@ -257,7 +257,7 @@ struct InstallerFilesView: View {
                 VStack(spacing: 0) {
                     ShelfEmptyState(title: "没有已确认的音频插件安装包", symbol: "waveform",
                                     description: "疑似项目可在识别结果中查看和勾选。").frame(maxHeight: 135)
-                    Button("查看识别结果") { model.startPluginRecognition() }
+                    Button("查看识别结果") { model.showPluginRecognition() }
                         .buttonStyle(ShelfButtonStyle(.tonal, compact: true)).disabled(model.busy != nil)
                 }
             }

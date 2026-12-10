@@ -207,6 +207,7 @@ public final class ShelfModel: ObservableObject {
     private var nameClues: [NameClue: AudioPluginInspection] = [:]
     @Published private var audioWork: [URL: Task<AudioPluginInspection, Never>] = [:]
     @Published public var recognitionReport: PluginRecognitionReport?
+    @Published public private(set) var hiddenRecognitionReport: PluginRecognitionReport?
     private var orderedFiles: [ShelfPage: (order: FileListOrder, rows: [InstallerFileRow])] = [:]
     private var filteredFiles: [ShelfPage: VisibleFiles] = [:]
     private var scopeCounts: [ShelfScope: Int] = [:]
@@ -282,6 +283,7 @@ public final class ShelfModel: ObservableObject {
         presentedIssues = nil
         trashRequest = nil
         recognitionReport = nil
+        hiddenRecognitionReport = nil
         page = .inbox
         scope = .ready
         query = ""
@@ -588,12 +590,32 @@ public final class ShelfModel: ObservableObject {
         audioWork[url] = nil
     }
 
+    public func showPluginRecognition() {
+        if let hiddenRecognitionReport {
+            presentPluginRecognition(hiddenRecognitionReport)
+        } else {
+            startPluginRecognition()
+        }
+    }
+
+    public func dismissPluginRecognition(_ report: PluginRecognitionReport, keepReport: Bool = true) {
+        guard recognitionReport === report else { return }
+        hiddenRecognitionReport = keepReport ? report : nil
+        recognitionReport = nil
+    }
+
+    private func presentPluginRecognition(_ report: PluginRecognitionReport) {
+        if hiddenRecognitionReport != nil { hiddenRecognitionReport = nil }
+        recognitionReport = report
+    }
+
     public func startPluginRecognition(presentReport: Bool = true) {
         if let activeRecognition {
-            if presentReport { recognitionReport = activeRecognition }
+            if presentReport { presentPluginRecognition(activeRecognition) }
             return
         }
         guard busy == nil else { return }
+        if hiddenRecognitionReport != nil { hiddenRecognitionReport = nil }
         let report = PluginRecognitionReport()
         activeRecognition = report
         if presentReport { recognitionReport = report }

@@ -12,12 +12,13 @@ struct InstallerManagementView: View {
                 ShelfChoices(selection: $model.page, label: "安装包页面",
                              choices: ShelfPage.allCases.map { ($0.rawValue, $0) })
                 Spacer(minLength: 8)
-                Button(model.activeRecognition == nil ? "一键识别插件安装包" : "查看识别进度", systemImage: "waveform") {
-                    model.startPluginRecognition()
+                Button(recognitionActionTitle, systemImage: "waveform") {
+                    model.showPluginRecognition()
                 }
                 .buttonStyle(ShelfButtonStyle(.tonal))
                 .disabled(model.busy != nil && model.activeRecognition == nil)
-                .help("检查管理目录与归档中的所有安装包，包含磁盘映像")
+                .help(model.activeRecognition != nil || model.hiddenRecognitionReport != nil
+                      ? "重新打开识别窗口" : "检查管理目录与归档中的所有安装包，包含磁盘映像")
             }
             HStack(spacing: 8) {
                 Label("管理目录", systemImage: "folder")
@@ -67,9 +68,6 @@ struct InstallerManagementView: View {
         .sheet(item: $model.recognitionReport) { report in
             PluginRecognitionSheet(report: report)
                 .environmentObject(model)
-                .onDisappear {
-                    if model.activeRecognition === report { model.stopPluginRecognition() }
-                }
         }
         .sheet(item: $model.presentedIssues) { notice in
             InstallerIssueSheet(notice: notice)
@@ -78,6 +76,12 @@ struct InstallerManagementView: View {
             InstallerTrashConfirmationSheet(request: request)
                 .environmentObject(model)
         }
+    }
+
+    private var recognitionActionTitle: String {
+        if model.activeRecognition != nil { return "查看识别进度" }
+        if model.hiddenRecognitionReport != nil { return "查看识别结果" }
+        return "一键识别插件安装包"
     }
 
     private func chooseFolder() {
