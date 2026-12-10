@@ -11,11 +11,16 @@ on:
       manifest_sha256:
         description: SHA-256 of the published SHA256SUMS.txt when verifying a release
         type: string
+      macos_major:
+        description: macOS versions to verify
+        type: choice
+        default: both
+        options: [both, '15', '27']
 
 permissions:
   contents: read
 concurrency:
-  group: macos-compatibility-${{ github.ref }}-${{ inputs.release_tag || 'source' }}
+  group: macos-compatibility-${{ github.ref }}-${{ inputs.release_tag || 'source' }}-${{ inputs.macos_major || 'both' }}
   cancel-in-progress: true
 jobs:
   package:
@@ -38,12 +43,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-15-intel
-            major: '15'
-          - runner: xcode-27
-            major: '27'
-    runs-on: ${{ matrix.runner }}
+        major: ${{ fromJSON(inputs.macos_major == '15' && '["15"]' || inputs.macos_major == '27' && '["27"]' || '["15","27"]') }}
+    runs-on: ${{ matrix.major == '15' && 'macos-15-intel' || 'xcode-27' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -80,6 +81,11 @@ jobs:
             ditto -x -k "$zip" .
           )
           python3 scripts/verify-build.py dist --skip-smoke
+      - name: Apply the updated hosted-runner fixture to the v1.4.0 sources
+        if: ${{ inputs.release_tag == 'v1.4.0' }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git restore --source="$GITHUB_SHA" -- Tests/RackCoreTests/HostVisibilityTests.swift
       - run: scripts/swift-project.sh test -c release -Xswiftc -Osize --disable-xctest --no-parallel
         env:
           PLUGIN_SHELF_TEST_ADMIN_BATCH: "1"

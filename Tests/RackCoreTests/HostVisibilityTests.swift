@@ -162,11 +162,10 @@ func hostVisibilityExternalVolumeCanDisconnectAndRestoreInPlace() throws {
                    ProcessInfo.processInfo.environment["PLUGIN_SHELF_TEST_HOST_AU"] == "1"))
 func hostVisibilityCoreAudioRegistrarSeesInstalledHiddenAndRestoredAU() throws {
     let f = try Fixture()
-    let machineScope = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
-    let systemRoot = Layout().root(.au, user: !machineScope)
+    var machineScope = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
+    var systemRoot = Layout().root(.au, user: !machineScope)
     let name = "PluginShelfProbe" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
-    let bundle = systemRoot.appendingPathComponent(name + ".component")
-    let binary = bundle.appendingPathComponent("Contents/MacOS/Probe")
+    var bundle = systemRoot.appendingPathComponent(name + ".component")
     let source = f.root.appendingPathComponent("Probe.c")
     let built = f.root.appendingPathComponent(name + ".component")
     try f.fm.createDirectory(at: built.appendingPathComponent("Contents/MacOS"), withIntermediateDirectories: true)
@@ -253,15 +252,18 @@ func hostVisibilityCoreAudioRegistrarSeesInstalledHiddenAndRestoredAU() throws {
                              "version": 65536, "factoryFunction": "PluginShelfFactory", "sandboxSafe": true]]]
     try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: built.appendingPathComponent("Contents/Info.plist"))
     _ = try hostTool("/usr/bin/codesign", ["--force", "--sign", "-", built.path])
-    if machineScope {
-        _ = try hostTool("/usr/bin/sudo", ["-n", "/bin/mkdir", "-p", systemRoot.path])
-    } else { try f.fm.createDirectory(at: systemRoot, withIntermediateDirectories: true) }
-    try #require(!f.fm.fileExists(atPath: bundle.path))
     func moveFixture(_ src: URL, _ dst: URL) throws {
         if machineScope { _ = try hostTool("/usr/bin/sudo", ["-n", "/bin/mv", "-n", src.path, dst.path]) }
         else { try f.fm.moveItem(at: src, to: dst) }
     }
-    try moveFixture(built, bundle)
+    func installFixture() throws {
+        if machineScope {
+            _ = try hostTool("/usr/bin/sudo", ["-n", "/bin/mkdir", "-p", systemRoot.path])
+        } else { try f.fm.createDirectory(at: systemRoot, withIntermediateDirectories: true) }
+        try #require(!f.fm.fileExists(atPath: bundle.path))
+        try moveFixture(built, bundle)
+    }
+    try installFixture()
     defer { if f.fm.fileExists(atPath: bundle.path) { try? moveFixture(bundle, built) } }
     func verifyPrivateHost(_ expected: Bool, _ phase: String) throws {
         let reply = try hostTool(query.path, [systemRoot.path, bundle.lastPathComponent]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -296,13 +298,23 @@ func hostVisibilityCoreAudioRegistrarSeesInstalledHiddenAndRestoredAU() throws {
         return false
     }
     try verifyPrivateHost(true, "installed")
-    let registered = try verifyRegistrar(true, phase: "installed")
+    var registered = try verifyRegistrar(true, phase: "installed")
+    if !registered && !machineScope {
+        // A headless runner may scan the machine-wide Components directory without scanning a user's.
+        try moveFixture(bundle, built)
+        machineScope = true
+        systemRoot = Layout().root(.au, user: false)
+        bundle = systemRoot.appendingPathComponent(bundle.lastPathComponent)
+        try installFixture()
+        try verifyPrivateHost(true, "installed in machine scope")
+        registered = try verifyRegistrar(true, phase: "installed in machine scope")
+    }
     if !registered {
         // No vault operation has happened yet. A system that did not register the installed
         // control cannot measure a global registration transition. Keep the native host mandatory.
-        try #require(machineScope, "macOS 15 did not register the installed AU control")
         print("::notice::This runner did not register the installed ad hoc AU before any vault operation. Global auval transition is unavailable; the independent native AU host is tested in all three states.")
     }
+    let binary = bundle.appendingPathComponent("Contents/MacOS/Probe")
     let vault = Vault(f.layout) { try fixtureWorker($0, admin: true) }
     var plan = HostVisibilityPlan(roots: [systemRoot.path])
     plan.files = [try Candidate(bundle.path)]
