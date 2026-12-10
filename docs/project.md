@@ -1,6 +1,6 @@
 # PluginShelf 项目指南
 
-本项目从 lzc 的 PluginShelf 独立开发。开发起点为 1.0.0 构建 30，提交 `024f5ce89be8f1f543aaca5a19d50bdbfff84177`。当前开发分支是 `codex/pluginshelf-development`。保留上游提交作者、`v1.0.0` 和历史标签。首次独立开发构建编号为 1.0.1（31）。 [上游仓库](https://github.com/simonli41/PluginShelf) · [构建 30 验收](build-30-sidebar-and-memory.md) · [构建 31 验收](build-31-independent.md) · [构建 32 验收](build-32-motion.md)
+本项目从 lzc 的 PluginShelf 独立开发。开发起点为 1.0.0 构建 30，提交 `024f5ce89be8f1f543aaca5a19d50bdbfff84177`。当前开发分支是 `codex/pluginshelf-development`。保留上游提交作者、`v1.0.0` 和历史标签。首次独立开发构建编号为 1.0.1（31）。 [上游仓库](https://github.com/simonli41/PluginShelf) · [构建 30 验收](build-30-sidebar-and-memory.md) · [构建 31 验收](build-31-independent.md) · [构建 32 验收](build-32-motion.md) · [构建 33 验收](build-33-toolbar.md)
 
 ## 迁移与回滚
 

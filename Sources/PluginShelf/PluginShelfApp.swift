@@ -160,6 +160,7 @@ private struct ShelfWindow: View, Equatable {
                 if #available(macOS 26, *) { sidebar }
                 else { sidebar.background(colors.container) }
             }
+            .toolbar(removing: .sidebarToggle)
             .navigationSplitViewColumnWidth(min: 164, ideal: 198, max: 246)
         } detail: {
             ShelfPageViewport(page: m.page, installerPage: m.page == .installers ? installerPage : nil,
@@ -168,7 +169,6 @@ private struct ShelfWindow: View, Equatable {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .focusedSceneValue(\.shelfSidebarToggle, sidebarToggle)
-        .toolbar(removing: .sidebarToggle)
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button("切换侧边栏", systemImage: "sidebar.leading", action: sidebarToggle.toggle)
