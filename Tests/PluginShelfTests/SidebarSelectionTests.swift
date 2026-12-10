@@ -43,7 +43,7 @@ func sidebarBackgroundTracksAllDestinationsAndProgrammaticNavigation() async thr
         return bitmap
     }
 
-    func verify(_ page: Page, dark: Bool, snapshotName: String? = nil) async throws {
+    func verify(_ page: Page, dark: Bool, snapshotName: String? = nil, expectsFocus: Bool = false) async throws {
         try #require(model.page == page)
         var bitmap = try capture()
         let image = try #require(bitmap.cgImage)
@@ -77,6 +77,20 @@ func sidebarBackgroundTracksAllDestinationsAndProgrammaticNavigation() async thr
         }
         let highlights = selectedPages()
         #expect(highlights == [page], "页面 \(page.rawValue)，高亮 \(highlights.map(\.rawValue))")
+
+        if expectsFocus {
+            let position = try #require(rows.first { $0.page == page }?.y)
+            let scale = Double(bitmap.pixelsWide) / host.bounds.width
+            let ink = try #require(NSColor(ShelfColors(dark: dark, contrast: false, showBorders: false)
+                .onSidebarSelection).usingColorSpace(.sRGB))
+            let hasFocusMark = (Int(10 * scale)..<Int(17 * scale)).contains { px in
+                guard let color = bitmap.sRGBColorAt(x: px, y: position) else { return false }
+                return abs(color.redComponent - ink.redComponent) < 0.06
+                    && abs(color.greenComponent - ink.greenComponent) < 0.06
+                    && abs(color.blueComponent - ink.blueComponent) < 0.06
+            }
+            #expect(hasFocusMark, "键盘焦点随选中项移动时应可见")
+        }
 
         var focusBlue = 0
         let xScale = Double(bitmap.pixelsWide) / host.bounds.width
@@ -114,7 +128,7 @@ func sidebarBackgroundTracksAllDestinationsAndProgrammaticNavigation() async thr
                                            charactersIgnoringModifiers: "\u{f701}", isARepeat: false, keyCode: 125))
     window.sendEvent(down)
     try await Task.sleep(for: .milliseconds(240))
-    try await verify(.installers, dark: true)
+    try await verify(.installers, dark: true, expectsFocus: true)
     model.page = .receipts
     window.appearance = NSAppearance(named: .aqua)
     try await Task.sleep(for: .milliseconds(250))

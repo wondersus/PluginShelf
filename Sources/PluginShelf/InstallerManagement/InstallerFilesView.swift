@@ -534,8 +534,8 @@ private struct InstallerFileInspector: View {
             }
             .shelfType(.control).foregroundStyle(colors.ink)
             if !audio.formats.isEmpty {
-                Text(audio.formats.joined(separator: " · "))
-                    .shelfType(.label).foregroundStyle(colors.onPrimaryContainer)
+                ShelfBadge(title: audio.formats.joined(separator: " · "),
+                           fill: colors.secondaryContainer, ink: colors.onSecondaryContainer)
             }
             if !checking {
                 ForEach(Array(audio.evidence.enumerated()), id: \.offset) { _, line in

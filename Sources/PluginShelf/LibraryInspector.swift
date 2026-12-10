@@ -121,8 +121,10 @@ struct LibraryInspector: View {
     private func attribute(_ label: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(label).foregroundStyle(colors.muted)
+                .fixedSize(horizontal: true, vertical: false)
             Spacer(minLength: 0)
             Text(value).foregroundStyle(colors.ink).multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }.shelfType(.label)
     }

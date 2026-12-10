@@ -97,14 +97,24 @@ private struct PaletteProbe: View {
     for dark in [false, true] {
         for contrast in [false, true] {
             let colors = ShelfColors(dark: dark, contrast: contrast, showBorders: contrast)
-            for (name, ink, background) in [
-                ("窗体正文", colors.ink, colors.surface), ("次要正文", colors.muted, colors.panel),
-                ("侧栏文字", colors.muted, colors.container), ("主要按钮", colors.onPrimary, colors.primary),
-                ("侧栏选中", colors.onSidebarSelection, colors.sidebarSelection),
-                ("表格选中", colors.onRowSelection, colors.rowSelection), ("错误提示", colors.onErrorContainer, colors.errorContainer)
+            for (name, foreground, background, minimum) in [
+                ("窗体正文", colors.ink, colors.surface, 4.5),
+                ("次要正文", colors.muted, colors.panel, 4.5),
+                ("侧栏文字", colors.muted, colors.container, 4.5),
+                ("主要按钮", colors.onPrimary, colors.primary, 4.5),
+                ("侧栏选中", colors.onSidebarSelection, colors.sidebarSelection, 4.5),
+                ("表格选中", colors.onRowSelection, colors.rowSelection, 4.5),
+                ("错误提示", colors.onErrorContainer, colors.errorContainer, 4.5),
+                ("搜索提示", colors.muted, colors.containerHigh, 4.5),
+                ("弹层正文", colors.ink, colors.containerHigh, 4.5),
+                ("弹层次要正文", colors.muted, colors.containerHigh, 4.5),
+                ("搜索边界", colors.outline, colors.containerHigh, 3.0),
+                ("搜索焦点", colors.primary, colors.containerHigh, 3.0),
+                ("描边按钮边界", colors.outline, colors.panel, 3.0),
+                ("工作区控件边界", colors.outline, colors.surface, 3.0)
             ] {
-                let a = try luminance(ink), b = try luminance(background)
-                #expect((max(a, b) + 0.05) / (min(a, b) + 0.05) >= 4.5, "\(name) · dark=\(dark) · contrast=\(contrast)")
+                let a = try luminance(foreground), b = try luminance(background)
+                #expect((max(a, b) + 0.05) / (min(a, b) + 0.05) >= minimum, "\(name) · dark=\(dark) · contrast=\(contrast)")
             }
         }
     }

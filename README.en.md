@@ -10,7 +10,7 @@ Requires **macOS 15.0 or later**. The universal build supports **Apple silicon a
 
 ## Fork and local installation
 
-This independently maintained fork of lzc’s PluginShelf starts from 1.0.0 build 30. The current development build is 1.1.3 (38). [Project guide and upstream history](docs/project.md)
+This independently maintained fork of lzc’s PluginShelf starts from 1.0.0 build 30. The current development build is 1.2.0 (39). [Project guide and upstream history](docs/project.md)
 
 Build the universal ZIP locally using the commands below. In Finder, extract it and open `PluginShelf.app`. The fork keeps its preferences, recovery records, and installer archive in its own locations. Both apps scan the system’s standard plug-in directories. [Data locations and coexistence](docs/project.md#运行数据)
 

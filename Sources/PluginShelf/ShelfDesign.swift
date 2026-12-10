@@ -99,6 +99,14 @@ enum ShelfMetrics {
     static let focusedBorderWidth: CGFloat = 2
 }
 
+private enum ShelfStateLayer {
+    static func opacity(enabled: Bool, pressed: Bool, hovered: Bool) -> Double {
+        guard enabled else { return 0 }
+        if pressed { return 0.10 }
+        return hovered ? 0.08 : 0
+    }
+}
+
 struct ShelfButtonStyle: ButtonStyle {
     enum Emphasis { case filled, tonal, outlined, quiet, destructive }
     let emphasis: Emphasis
@@ -129,7 +137,8 @@ struct ShelfButtonStyle: ButtonStyle {
             let height = compact ? ShelfMetrics.compactHeight : ShelfMetrics.actionHeight
             let pressed = configuration.isPressed && isEnabled
             let shape = RoundedRectangle(cornerRadius: pressed && !reduceMotion ? 12 : height / 2, style: .circular)
-            let hasBorder = colors.showBorders || emphasis == .outlined || emphasis == .tonal
+            let hasBorder = colors.showBorders || emphasis == .outlined
+            let highlight = ShelfStateLayer.opacity(enabled: isEnabled, pressed: pressed, hovered: hovered)
             configuration.label
                 .shelfType(compact ? .label : .control)
                 .foregroundStyle(isEnabled ? foreground : colors.muted.opacity(0.64))
@@ -139,10 +148,10 @@ struct ShelfButtonStyle: ButtonStyle {
                 .background {
                     ZStack {
                         shape.fill(isEnabled ? background : emphasis == .quiet ? .clear : colors.containerHigh)
-                        shape.fill(foreground.opacity(pressed ? 0.16 : (hovered && isEnabled ? 0.09 : 0)))
+                        shape.fill(foreground.opacity(highlight))
                             .animation(reduceMotion ? nil : ShelfMotion.effects, value: hovered)
                         if isEnabled && hasBorder {
-                            shape.strokeBorder(colors.controlOutline, lineWidth: colors.controlBorderWidth)
+                            shape.strokeBorder(colors.outline, lineWidth: colors.controlBorderWidth)
                         }
                     }
                     .animation(reduceMotion ? nil : ShelfMotion.spatial, value: pressed)
@@ -239,7 +248,7 @@ struct ShelfChoices<Value: Hashable>: View {
                                                    bottomTrailingRadius: trailing ? 13 : 7,
                                                    topTrailingRadius: trailing ? 13 : 7)
                 let ink = selected ? colors.onRowSelection : colors.muted
-                let highlight = enabled ? (pressed ? 0.15 : hovered ? 0.07 : 0) : 0.0
+                let highlight = ShelfStateLayer.opacity(enabled: enabled, pressed: pressed, hovered: hovered)
                 label
                     .shelfType(.label, weight: .medium)
                     .animation(reduceMotion ? nil : ShelfMotion.effects) { content in
@@ -366,7 +375,7 @@ struct ShelfSearchField: View {
         .frame(height: ShelfMetrics.inputHeight)
         .background {
             shape.fill(colors.containerHigh)
-            shape.strokeBorder(editing ? colors.primary : colors.controlOutline,
+            shape.strokeBorder(editing ? colors.primary : colors.outline,
                                lineWidth: editing ? ShelfMetrics.focusedBorderWidth : colors.controlBorderWidth)
         }
         .onChange(of: focusRequest?.wrappedValue, initial: true) { _, request in
@@ -506,7 +515,7 @@ struct ShelfSheet<Content: View>: View {
             content()
         }
         .padding(ShelfMetrics.margin)
-        .background(colors.surface)
+        .background(colors.containerHigh)
         .shelfType(.body)
         .tint(colors.primary)
     }

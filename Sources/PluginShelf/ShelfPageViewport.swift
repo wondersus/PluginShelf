@@ -494,9 +494,9 @@ private struct InstallerPageHeading: View {
 
     private var subtitle: String {
         switch installers.page {
-        case .inbox: return "将勾选的安装包移到「\(installers.folderName)」里的「\(installers.locations.archive.lastPathComponent)」。"
-        case .archive: return "\(installers.folderName) / \(installers.locations.archive.lastPathComponent)"
-        case .history: return "按批次查看归档记录，或恢复到「\(installers.folderName)」。"
+        case .inbox: return "勾选项目后，可归档或移到废纸篓。"
+        case .archive: return "已归档的安装包可恢复到「\(installers.folderName)」。"
+        case .history: return "查看整理记录，或恢复仍在归档中的项目。"
         }
     }
 }

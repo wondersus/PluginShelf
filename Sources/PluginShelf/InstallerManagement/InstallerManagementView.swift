@@ -4,6 +4,7 @@ import SwiftUI
 
 struct InstallerManagementView: View {
     @EnvironmentObject private var model: ShelfModel
+    @Environment(\.shelfColors) private var colors
 
     var body: some View {
         VStack(alignment: .leading, spacing: ShelfMetrics.gap) {
@@ -14,23 +15,30 @@ struct InstallerManagementView: View {
                 Button(model.activeRecognition == nil ? "一键识别插件安装包" : "查看识别进度", systemImage: "waveform") {
                     model.startPluginRecognition()
                 }
-                .buttonStyle(ShelfButtonStyle(.filled))
+                .buttonStyle(ShelfButtonStyle(.tonal))
                 .disabled(model.busy != nil && model.activeRecognition == nil)
                 .help("检查管理目录与归档中的所有安装包，包含磁盘映像")
             }
             HStack(spacing: 8) {
-                Label("管理目录", systemImage: "folder").shelfType(.label)
+                Label("管理目录", systemImage: "folder")
+                    .shelfType(.label)
+                    .foregroundStyle(colors.ink)
+                    .fixedSize(horizontal: true, vertical: false)
                 Text((model.locations.downloads.path as NSString).abbreviatingWithTildeInPath)
-                    .shelfType(.supporting).lineLimit(1).truncationMode(.middle)
+                    .shelfType(.supporting)
+                    .foregroundStyle(colors.muted)
+                    .lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .help(model.locations.downloads.path).textSelection(.enabled)
-                Spacer(minLength: 4)
                 if !model.isDefaultFolder {
                     Button("恢复默认") { model.restoreDefaultFolder() }
                         .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
+                        .fixedSize(horizontal: true, vertical: false)
                         .help("恢复使用系统下载文件夹")
                 }
                 Button("选择文件夹…") { chooseFolder() }
                     .buttonStyle(ShelfButtonStyle(.outlined, compact: true))
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .disabled(model.busy != nil)
             if let message = model.loadError {

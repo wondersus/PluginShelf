@@ -38,7 +38,7 @@ struct ShelfSidebarNavigation: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
                 .shelfType(.label)
-                .foregroundStyle(colors.muted.opacity(0.78))
+                .foregroundStyle(colors.muted)
                 .padding(.horizontal, 7)
                 .accessibilityAddTraits(.isHeader)
             ForEach(destinations, id: \.self) { page in
@@ -64,8 +64,8 @@ struct ShelfSidebarNavigation: View {
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 35, alignment: .leading)
             .overlay(alignment: .leading) {
-                if focused == page && !isCurrent {
-                    Capsule().fill(colors.primary)
+                if focused == page {
+                    Capsule().fill(isCurrent ? colors.onSidebarSelection : colors.primary)
                         .frame(width: 2, height: 13)
                         .padding(.leading, 4)
                         .allowsHitTesting(false)
@@ -127,7 +127,7 @@ final class SidebarHighlightView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        selectionLayer.cornerRadius = 8
+        selectionLayer.cornerRadius = ShelfMetrics.insetRadius
         selectionLayer.isHidden = true
         layer?.addSublayer(selectionLayer)
     }
