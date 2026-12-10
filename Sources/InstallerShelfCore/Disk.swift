@@ -87,7 +87,7 @@ final class DiskDirectory {
         return handle
     }
 
-    func names(limit: Int = .max, checkingCancellation: Bool = true) throws -> [String] {
+    func names(limit: Int = .max, checkingCancellation: Bool = true, includeHidden: Bool = false) throws -> [String] {
         let fd = openat(descriptor, ".", directoryFlags)
         guard fd >= 0 else { throw diskError() }
         guard let stream = fdopendir(fd) else {
@@ -111,7 +111,8 @@ final class DiskDirectory {
             let name = withUnsafeBytes(of: &entry.pointee.d_name) {
                 String(bytes: $0.prefix(length), encoding: .utf8)
             }
-            if let name, !name.hasPrefix(".") { names.append(name) }
+            guard let name, name != ".", name != ".." else { continue }
+            if includeHidden || !name.hasPrefix(".") { names.append(name) }
         }
         return names
     }

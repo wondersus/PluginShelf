@@ -132,16 +132,18 @@ public struct ShelfSnapshot: Sendable {
     public let history: [ArchiveBatch]
     public let pendingDownloads: Int
     public let availability: ArchiveAvailability
+    public let archiveDirectory: URL?
     public let journalWarning: String?
     private let restorableEntryIDs: Set<UUID>
 
     init(downloads: [InstallerItem], archived: [InstallerItem], history: [ArchiveBatch],
-         pendingDownloads: Int, availability: ArchiveAvailability, journalWarning: String?) {
+         pendingDownloads: Int, availability: ArchiveAvailability, archiveDirectory: URL?, journalWarning: String?) {
         self.downloads = downloads
         self.archived = archived
         self.history = history
         self.pendingDownloads = pendingDownloads
         self.availability = availability
+        self.archiveDirectory = archiveDirectory
         self.journalWarning = journalWarning
         restorableEntryIDs = Set(archived.lazy.compactMap { $0.origin?.entryID })
     }
@@ -170,6 +172,8 @@ public struct OperationReport: Sendable {
 
 enum ShelfError: LocalizedError {
     case unsafeDirectory
+    case ambiguousArchive
+    case mixedArchive
     case replacedFolder
     case invalidName
     case differentVolume
@@ -180,6 +184,8 @@ enum ShelfError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsafeDirectory: return "「安装包归档」需要是普通文件夹。请在 Finder 中检查该位置。"
+        case .ambiguousArchive: return "多个归档文件夹与整理记录相符。请检查这些文件夹后再试。"
+        case .mixedArchive: return "原归档包含未记录的文件。请先恢复其中有记录的项目，再归档新项目。"
         case .replacedFolder: return "此路径现在指向另一个文件夹。请重新选择要管理的目录。"
         case .invalidName: return "项目名称无法使用，请刷新后重试。"
         case .differentVolume: return "归档位置与管理目录位于不同的宗卷。"

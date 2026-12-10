@@ -1,6 +1,6 @@
-# 构建 31 · 独立开发与首轮优化
+# 构建 31 · 独立维护与首轮优化
 
-2026-12-10 在 Apple M2 Pro、macOS 27.2.1（26B131）上执行验收。对照为上游构建 30 的 `024f5ce`，候选为独立版本 1.0.1（构建 31），App 源码提交 `03caa2f`。Swift 6.4.2 Release 使用 `-Osize`。完整 App 链接 SDK 26.5，最低部署目标为 macOS 15.0。本机只有独立 Command Line Tools，缺少 SDK 27 所需的 SwiftUI 宏插件。 [工具链选择](../CONTRIBUTING.md)
+2026-12-10 在 Apple M2 Pro、macOS 27.2.1（26B131）上执行验收。对照为上游构建 30 的 `024f5ce`，候选为独立版 1.0.1（构建 31）。Swift 6.4.2 Release 使用 `-Osize`。完整 App 链接 SDK 26.5，最低部署目标为 macOS 15.0。本机只有独立 Command Line Tools，缺少 SDK 27 所需的 SwiftUI 宏插件。 [工具链选择](../CONTRIBUTING.md)
 
 ## 优化范围
 
@@ -44,8 +44,8 @@
 - 带原生窗口的完整 Release 测试发现 112 项，97 项执行通过，15 项由环境开关跳过。包含选择颜色、行文字、深浅主题、减少动态效果、安装包、合成宿主隐藏及恢复。DMG 测试挂载与卸载临时夹具。
 - 原始构建 30 在本机的位图取色断言有 6 项失败。采样颜色按位图的实际色彩配置转换后，原阈值下对应场景全部通过。复查了深、浅色和 890 点窗口的合成预览。
 - 30 秒原生持续操作完成 353 次交互和 5 次合成插件恢复，P95 为 65.15 ms，物理占用从预热到结束维持约 93.17 MiB。
-- 上游与候选的 890 点窗口均通过常规侧栏收起和展开。75 毫秒反转时两版的独立原生探针仍能复现窗口扩到 1088 点，页面和选区保留。成品 App 也复现。平衡分栏与 AppKit 的两种尺寸策略经过重复测试，候选保留原生默认分栏方式。失败时的尺寸和状态见 构建 31 的侧栏尺寸日志、`dist/verification/packaged-sidebar-final.log`。 [分栏尺寸策略](https://developer.apple.com/documentation/swiftui/navigationsplitviewstyle/balanced)
-- 构建 30 的原版扫描在同一下载夹具中跳过独立版的隐藏归档目录。两版各自的记录和文件可独立读取、归档和恢复。
+- 上游与候选的 890 点窗口均通过常规侧栏收起和展开。75 毫秒反转时两版的独立原生探针仍能复现窗口扩到 1088 点，页面和选区保留。成品 App 也复现。平衡分栏与 AppKit 的两种尺寸策略经过重复测试，候选保留原生默认分栏方式。成品失败时的尺寸和状态见 `dist/verification/packaged-sidebar-final.log`。 [分栏尺寸策略](https://developer.apple.com/documentation/swiftui/navigationsplitviewstyle/balanced)
+- 上游构建 30 扫描同一下载夹具时跳过独立版的隐藏归档目录。两版各自的记录和文件可独立读取、归档和恢复。
 
 ## 本地包体
 

@@ -426,7 +426,8 @@ func systemTrashReceivesOnlyTheStagedFixture() throws {
     let f = try Fixture()
     let library = f.layout.libraries[0]
     let support = library.appendingPathComponent("Application Support")
-    let stores = ["PluginShelf", "InstallerShelf", "PluginShelf Independent", "Custom Shelf"].map { support.appendingPathComponent($0) }
+    let stores = ["PluginShelf", "InstallerShelf", "PluginShelf Independent", "Custom Shelf"]
+        .map { support.appendingPathComponent($0) }
     let layout = Layout(user: library, system: f.layout.libraries[1], applications: f.layout.applications, store: stores[3])
     let safe = support.appendingPathComponent("Audio Suite").appendingPathComponent("Preset.txt")
     let unrelated = support.appendingPathComponent("PluginShelf Samples").appendingPathComponent("Preset.txt")

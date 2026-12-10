@@ -1,6 +1,6 @@
 # 构建 32 · 原生动效
 
-以构建 31（`71acd23`）作同机对照。当前应用名为 **PluginShelf**，版本为 1.0.2（32）。偏好域、恢复区和隐藏的安装包归档沿用构建 31。可与原版 `/Applications/PluginShelf.app` 共存，独立版本安装到 `/Applications/PluginShelf/PluginShelf.app`。 [运行数据](project.md#运行数据)
+以构建 31（`pluginshelf-build-31`）作同机对照。当前应用名为 **PluginShelf**，版本为 1.0.2（32）。偏好域、恢复区和隐藏的安装包归档沿用构建 31。可与原版 `/Applications/PluginShelf.app` 共存，独立版本安装到 `/Applications/PluginShelf/PluginShelf.app`。 [运行数据](project.md#运行数据)
 
 ## 交互动效
 

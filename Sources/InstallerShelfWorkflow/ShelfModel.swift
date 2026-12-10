@@ -210,6 +210,7 @@ public final class ShelfModel: ObservableObject {
     private let defaults: UserDefaults?
     private static let folderKey = "installerManagedFolder.v1"
     public var locations: ShelfLocations { store.locations }
+    public var archiveDirectory: URL { snapshot?.archiveDirectory ?? locations.archive }
     public var isDefaultFolder: Bool { locations.stateDirectory == defaultLocations.stateDirectory }
     public var folderName: String { isDefaultFolder ? "下载" : locations.downloads.lastPathComponent }
     public var retainAction: String { isDefaultFolder ? "留在下载" : "留在原处" }
@@ -510,7 +511,7 @@ public final class ShelfModel: ObservableObject {
     }
 
     public func itemURL(_ item: InstallerItem, on page: ShelfPage) -> URL {
-        (page == .archive ? locations.archive : locations.downloads).appendingPathComponent(item.name)
+        (page == .archive ? archiveDirectory : locations.downloads).appendingPathComponent(item.name)
     }
 
     public func audioResult(_ item: InstallerItem, on page: ShelfPage) -> AudioPluginInspection {

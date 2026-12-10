@@ -6,12 +6,11 @@ import SwiftUI
 
 enum PluginShelfIdentity {
     static let displayName = "PluginShelf"
-    static let storageName = "PluginShelf Independent"
     static let bundleIdentifier = "org.pluginshelf.independent.desktop"
 
     static let layout = Layout(store: FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support", isDirectory: true)
-        .appendingPathComponent(storageName, isDirectory: true))
+        .appendingPathComponent(Layout.independentStoreName, isDirectory: true))
 
     static var installerLocations: ShelfLocations {
         ShelfLocations(downloads: ShelfLocations.standard.downloads,

@@ -87,7 +87,7 @@ struct InstallerFolderButtons: View {
         Group {
             Button(model.isDefaultFolder ? "打开下载" : "打开管理目录", systemImage: "folder") { NSWorkspace.shared.open(model.locations.downloads) }
                 .help("在 Finder 中打开 " + model.locations.downloads.path)
-            Button("打开归档", systemImage: "archivebox") { NSWorkspace.shared.open(model.locations.archive) }
+            Button("打开归档", systemImage: "archivebox") { NSWorkspace.shared.open(model.archiveDirectory) }
                 .help(model.archiveExists ? "在 Finder 中打开安装包归档" : "首次归档时创建文件夹")
                 .disabled(!model.archiveExists)
         }

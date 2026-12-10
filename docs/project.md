@@ -1,12 +1,12 @@
 # PluginShelf 项目指南
 
-本项目从 lzc 的 PluginShelf 独立开发。开发起点为 1.0.0 构建 30，提交 `024f5ce89be8f1f543aaca5a19d50bdbfff84177`。当前开发分支是 `codex/pluginshelf-development`。保留上游提交作者、`v1.0.0` 和历史标签。首次独立开发构建编号为 1.0.1（31）。 [上游仓库](https://github.com/simonli41/PluginShelf) · [构建 30 验收](build-30-sidebar-and-memory.md) · [构建 31 验收](build-31-independent.md) · [构建 32 验收](build-32-motion.md) · [构建 33 验收](build-33-toolbar.md)
+此仓库独立维护从 lzc 迁移来的 PluginShelf。开发起点为 1.0.0 构建 30，提交 `024f5ce89be8f1f543aaca5a19d50bdbfff84177`。当前开发分支是 `codex/pluginshelf-development`。保留上游提交作者、`v1.0.0` 和历史标签。独立版从 1.0.1（构建 31）开始。 [上游仓库](https://github.com/simonli41/PluginShelf) · [构建 30 验收](build-30-sidebar-and-memory.md) · [构建 31 验收](build-31-independent.md) · [构建 32 验收](build-32-motion.md) · [构建 33 验收](build-33-toolbar.md) · [构建 34 验收](build-34-identity.md)
 
 ## 迁移与回滚
 
-- 本机开发位置是 `~/Desktop/Coding/PluginShelf-Independent`。旧 `PluginShelf` 工作目录另存，包含此前 v0.4.7 的本机改动。
+- 本机开发位置是 `~/Desktop/Coding/PluginShelf-Independent`。上游 `PluginShelf` 工作目录保留在原位置，其中有此前 v0.4.7 的本机改动。
 - 迁移 ZIP 的 562 个清单文件均通过 SHA-256 校验。主仓库由完整 bundle 恢复，已跑 `git fsck --full`。`refs/migration/builds/28` 至 `/30` 保存开发基线。旧草稿可从 `refs/migration/stash/001` 查阅。
-- `upstream` 记录迁移包中的原 GitHub 地址，推送地址为 `file:///dev/null`。本项目提交使用仓库级 Git 身份。未来独立远端用 `origin`，以维护者明确提供的目标为准。
+- `upstream` 记录迁移包中的原 GitHub 地址，推送地址为 `file:///dev/null`。本项目使用仓库级 PluginShelf Git 身份，本地验收标签为 `pluginshelf-build-<编号>`。未来独立远端用 `origin`，以维护者明确提供的目标为准。
 - 迁移 ZIP 的 `Archives` 保留历史安装包、性能样本和验收记录。`References` 保留独立 InstallerShelf 和早期识别集成实现，当前 SwiftPM 构建直接使用 `Sources/` 中的代码。
 - 需要回滚候选源码时，从 `refs/migration/builds/30` 开独立检出。对已暂存、归档的真实文件，使用拥有相应日志的应用版本恢复。
 
@@ -18,9 +18,11 @@
 | 偏好设置 | `org.pluginshelf.independent.desktop`，包括主题、保护规则、分类覆盖、收藏、筛选预设 |
 | 插件恢复与清单 | `~/Library/Application Support/PluginShelf Independent/` |
 | 安装包日志和管理目录记录 | 同一应用数据目录下的 `Installers/` |
-| 实际归档文件 | 下载或自选目录下的 `.安装包归档（PluginShelf）/`，原版扫描会跳过这个隐藏目录 |
+| 实际归档文件 | 下载或自选目录下的 `.安装包归档（PluginShelf）/`，上游版扫描会跳过这个隐藏目录 |
 
-独立版首次启动建立自己的数据。旧版已停用的插件和旧归档可在原版使用原记录恢复。恢复后得到的文件可以由任一版本再次发现。两个 App 看到的是同一组实际插件、收据和下载文件，进行移动或归档时留意是否同时打开了另一版。
+两个版本的设置、操作记录和归档各自保存。用当时执行停用或归档的版本恢复文件，恢复后两个版本都可以重新发现它们。两个 App 扫描相同的实际插件、收据和下载文件。
+
+更新到构建 34 时，本机已有的独立版设置迁入新的偏好域。数据和归档目录在同一宗卷上改名即可保留文件身份。再次选择曾经管理的文件夹时，应用可通过整理记录识别唯一匹配的旧归档并恢复其中的项目。
 
 ## 结构与维护入口
 

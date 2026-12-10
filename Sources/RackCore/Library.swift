@@ -69,6 +69,8 @@ public struct Plugin: Identifiable, Codable, Hashable, Sendable {
 }
 
 public struct Layout: Sendable {
+    public static let independentStoreName = "PluginShelf Independent"
+
     public let libraries: [URL]
     public let applications: URL
     public let store: URL
@@ -86,7 +88,7 @@ public struct Layout: Sendable {
         let originalStore = support.appendingPathComponent("PluginShelf")
         self.store = store ?? originalStore
         managedStores = Set([self.store.path, originalStore.path, support.appendingPathComponent("InstallerShelf").path,
-                             support.appendingPathComponent("PluginShelf Independent").path].map { $0.lowercased() })
+                             support.appendingPathComponent(Self.independentStoreName).path].map { $0.lowercased() })
         let directories = libraries.map { library in
             Format.allCases.map { library.appendingPathComponent($0.directory).path }
         }

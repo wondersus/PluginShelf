@@ -19,42 +19,44 @@ public actor ShelfStore {
     public func snapshot() throws -> ShelfSnapshot {
         try Task.checkCancellation()
         let root = try openRoot()
-        let archive: DiskDirectory?
+        var state = Journal.State()
+        var warning: String?
+        do { state = try journal.load(device: root.device) }
+        catch { warning = error.localizedDescription }
+
+        let archive: OpenArchive?
         var availability: ArchiveAvailability
         do {
-            archive = try openArchive(in: root)
+            archive = try openArchive(in: root, state: state)
             availability = archive == nil ? .absent : .available
         } catch {
             archive = nil
             availability = .unavailable(error.localizedDescription)
         }
 
-        var state = Journal.State()
-        var warning: String?
-        do {
-            state = try journal.load(device: root.device)
-            state.reconcile(downloads: root, archive: archive)
-        } catch {
-            warning = error.localizedDescription
-        }
+        state.reconcile(downloads: root, archive: archive?.directory)
         let downloads = try InstallerScanner.downloads(root, kept: state.retained)
         let archived: [InstallerItem]
         do {
-            archived = try archive.map { try InstallerScanner.archived($0, history: state.batches) } ?? []
+            let items = try archive.map { try InstallerScanner.archived($0.directory, history: state.batches) } ?? []
+            archived = archive?.name == locations.archiveDirectoryName ? items : items.filter { $0.origin != nil }
         } catch {
             archived = []
             availability = .unavailable(error.localizedDescription)
         }
         try Task.checkCancellation()
+        let archiveDirectory = archive.map { locations.downloads.appendingPathComponent($0.name, isDirectory: true) }
         return ShelfSnapshot(downloads: downloads.items, archived: archived, history: state.batches,
-                             pendingDownloads: downloads.pending, availability: availability, journalWarning: warning)
+                             pendingDownloads: downloads.pending, availability: availability,
+                             archiveDirectory: archiveDirectory, journalWarning: warning)
     }
 
     public func setRetained(_ retained: Bool, item: InstallerItem) throws {
         let root = try openRoot()
         try journal.edit(device: root.device) { state in
             guard let info = try root.info(item.name), info.identity == item.identity else { throw ShelfError.changed }
-            state.reconcile(downloads: root, archive: try? openArchive(in: root))
+            let archive = try? openArchive(in: root, state: state)
+            state.reconcile(downloads: root, archive: archive?.directory)
             if retained { state.retained.insert(item.identity) }
             else { state.retained.remove(item.identity) }
             try journal.save(state)
@@ -80,7 +82,7 @@ public actor ShelfStore {
                 return true
             }
             guard !candidates.isEmpty else { return report }
-            let archive = try openArchive(in: root) ?? root.makeChild(locations.archiveDirectoryName)
+            let archive = try prepareArchive(in: root, state: state)
             state.reconcile(downloads: root, archive: archive)
 
             var reserved = Set<String>()
@@ -119,7 +121,7 @@ public actor ShelfStore {
         let root = try openRoot()
         return try journal.edit(device: root.device) { state in
             var report = OperationReport()
-            let archive = try openArchive(in: root)
+            let archive = try openArchive(in: root, state: state)?.directory
             state.reconcile(downloads: root, archive: archive)
             guard let batchIndex = state.batches.firstIndex(where: { $0.id == batchID }) else { return report }
             let candidates = state.batches[batchIndex].entries.indices.filter { index in
@@ -156,10 +158,54 @@ public actor ShelfStore {
         return root
     }
 
-    private func openArchive(in root: DiskDirectory) throws -> DiskDirectory? {
-        guard let info = try root.info(locations.archiveDirectoryName) else { return nil }
-        guard info.isDirectory else { throw ShelfError.unsafeDirectory }
-        return try root.child(locations.archiveDirectoryName)
+    private struct OpenArchive {
+        let name: String
+        let directory: DiskDirectory
+    }
+
+    private func openArchive(in root: DiskDirectory, state: Journal.State) throws -> OpenArchive? {
+        let canonicalName = locations.archiveDirectoryName
+        if let info = try root.info(canonicalName) {
+            guard info.isDirectory else { throw ShelfError.unsafeDirectory }
+            return OpenArchive(name: canonicalName, directory: try root.child(canonicalName))
+        }
+        guard case .independent = locations.archiveNamespace else { return nil }
+        let identities = state.activeArchiveIdentities
+        guard !identities.isEmpty else { return nil }
+
+        let prefix = "." + ShelfLocations.archiveName + "（"
+        var match: OpenArchive?
+        for name in try root.names(includeHidden: true) where name.hasPrefix(prefix) && name.hasSuffix("）") {
+            guard let directory = try? root.child(name), try identities.keys.contains(where: {
+                try matchesArchiveRecord($0, in: directory, identities: identities)
+            }) else { continue }
+            guard match == nil else { throw ShelfError.ambiguousArchive }
+            match = OpenArchive(name: name, directory: directory)
+        }
+        return match
+    }
+
+    private func prepareArchive(in root: DiskDirectory, state: Journal.State) throws -> DiskDirectory {
+        let canonicalName = locations.archiveDirectoryName
+        guard let archive = try openArchive(in: root, state: state) else { return try root.makeChild(canonicalName) }
+        if archive.name != canonicalName {
+            let identities = state.activeArchiveIdentities
+            let names = try archive.directory.names(includeHidden: true)
+            // Only an explicit archive operation may rename a recovered folder. Keep unrelated files in place.
+            guard try names.allSatisfy({ name in
+                if name == ".DS_Store" { return (try archive.directory.info(name))?.isRegular == true }
+                return try matchesArchiveRecord(name, in: archive.directory, identities: identities)
+            }) else { throw ShelfError.mixedArchive }
+            try root.move(archive.name, to: root, as: canonicalName, identity: archive.directory.identity)
+        }
+        return archive.directory
+    }
+
+    private func matchesArchiveRecord(_ name: String, in directory: DiskDirectory,
+                                      identities: [String: Set<FileIdentity>]) throws -> Bool {
+        guard let known = identities[name], let info = try directory.info(name),
+              info.isDirectory || info.isRegular else { return false }
+        return known.contains(info.identity)
     }
 
     private func availableName(for item: InstallerItem, in archive: DiskDirectory,
@@ -193,6 +239,16 @@ private struct Journal: Sendable {
     struct State: Codable {
         var retained: Set<FileIdentity> = []
         var batches: [ArchiveBatch] = []
+
+        var activeArchiveIdentities: [String: Set<FileIdentity>] {
+            var identities: [String: Set<FileIdentity>] = [:]
+            for batch in batches {
+                for entry in batch.entries where entry.status != .restored {
+                    identities[entry.archivedName, default: []].insert(entry.identity)
+                }
+            }
+            return identities
+        }
 
         // A quit between the intent and its final write leaves enough information to find each item.
         mutating func reconcile(downloads: DiskDirectory, archive: DiskDirectory?) {

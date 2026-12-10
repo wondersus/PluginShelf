@@ -1,5 +1,5 @@
 import Foundation
-import InstallerShelfCore
+@testable import InstallerShelfCore
 import Testing
 
 @Test func discoversInstallersAndIntactFoldersConservatively() async throws {
@@ -181,7 +181,7 @@ import Testing
                                        stateDirectory: fixture.base.appendingPathComponent("Fork State"),
                                        archiveNamespace: .independent)
     let fork = ShelfStore(locations: forkLocations)
-    #expect(forkLocations.archive.lastPathComponent.hasPrefix("."))
+    #expect(forkLocations.archive.lastPathComponent == ".安装包归档（PluginShelf）")
     let managed = try ManagedInstallerFolder(fixture.downloads)
     let managedLocations = try #require(managed.locations(relativeTo: forkLocations))
     #expect(managedLocations.archive.lastPathComponent == forkLocations.archive.lastPathComponent)
@@ -207,6 +207,85 @@ import Testing
     #expect(try await fixture.store.restore(batchID: forkBatchID).count == 0)
     #expect(try await fork.restore(batchID: forkBatchID).count == 1)
     #expect(try fixture.contents("Original.pkg", archived: true) == "installer")
+}
+
+@Test func recoveredIndependentArchiveUsesJournalIdentityAndLeavesUnrelatedFilesUntouched() async throws {
+    let fixture = try ShelfFixture()
+    let locations = ShelfLocations(downloads: fixture.downloads, stateDirectory: fixture.stateDirectory,
+                                   archiveNamespace: .independent)
+    let store = ShelfStore(locations: locations)
+    let fileManager = FileManager.default
+    try fixture.file("Studio.pkg")
+    let filed = try await store.archive(store.snapshot().downloads)
+    let batchID = try #require(filed.batchID)
+    let previous = fixture.downloads.appendingPathComponent(".安装包归档（旧目录）", isDirectory: true)
+    try fileManager.moveItem(at: locations.archive, to: previous)
+
+    let unrelated = try fixture.file(".安装包归档（其他目录）/Studio.pkg", contents: "unrelated")
+    let unrecorded = try fixture.file(".安装包归档（旧目录）/Manual.pkg", contents: "unrecorded")
+    let link = fixture.downloads.appendingPathComponent(".安装包归档（链接）")
+    try fileManager.createSymbolicLink(at: link, withDestinationURL: previous)
+    try fixture.file("Next.pkg")
+    let recovered = try await store.snapshot()
+    let entry = try #require(recovered.history.first?.entries.first)
+    #expect(recovered.canRestore(entry))
+    #expect(recovered.archiveDirectory == previous)
+    #expect(recovered.archived.map(\.name) == ["Studio.pkg"])
+    #expect(!fileManager.fileExists(atPath: locations.archive.path))
+
+    let archiveError = await #expect(throws: ShelfError.self) { try await store.archive(recovered.downloads) }
+    guard case .mixedArchive = archiveError else {
+        Issue.record("Archiving must leave unrecorded files in place")
+        return
+    }
+    #expect(try await store.restore(batchID: batchID).count == 1)
+    #expect(try fixture.contents("Studio.pkg") == "installer")
+    #expect(try String(contentsOf: unrelated, encoding: .utf8) == "unrelated")
+    #expect(try String(contentsOf: unrecorded, encoding: .utf8) == "unrecorded")
+    #expect(!fileManager.fileExists(atPath: locations.archive.path))
+}
+
+@Test func recoveredIndependentArchiveRejectsAmbiguityAndPromotesOnExplicitArchive() async throws {
+    let fixture = try ShelfFixture()
+    let locations = ShelfLocations(downloads: fixture.downloads, stateDirectory: fixture.stateDirectory,
+                                   archiveNamespace: .independent)
+    let store = ShelfStore(locations: locations)
+    let fileManager = FileManager.default
+    try fixture.file("First.pkg")
+    let filed = try await store.archive(store.snapshot().downloads)
+    let batchID = try #require(filed.batchID)
+    let previous = fixture.downloads.appendingPathComponent(".安装包归档（旧目录）", isDirectory: true)
+    try fileManager.moveItem(at: locations.archive, to: previous)
+
+    let duplicate = fixture.downloads.appendingPathComponent(".安装包归档（重复目录）", isDirectory: true)
+    try fileManager.createDirectory(at: duplicate, withIntermediateDirectories: false)
+    try fileManager.linkItem(at: previous.appendingPathComponent("First.pkg"),
+                             to: duplicate.appendingPathComponent("First.pkg"))
+    let ambiguous = try await store.snapshot()
+    guard case .unavailable = ambiguous.availability else {
+        Issue.record("Ambiguous archive must remain unavailable")
+        return
+    }
+    #expect(ambiguous.archiveDirectory == nil)
+    let restoreError = await #expect(throws: ShelfError.self) { try await store.restore(batchID: batchID) }
+    guard case .ambiguousArchive = restoreError else {
+        Issue.record("Restoring must reject duplicate archive identities")
+        return
+    }
+    #expect(!fileManager.fileExists(atPath: locations.archive.path))
+
+    try fileManager.removeItem(at: duplicate)
+    try fixture.file("Second.pkg")
+    let recovered = try await store.snapshot()
+    let firstIdentity = try #require(recovered.archived.first?.identity)
+    #expect(!fileManager.fileExists(atPath: locations.archive.path))
+    #expect(try await store.archive(recovered.downloads).count == 1)
+    let promoted = try await store.snapshot()
+    #expect(promoted.archiveDirectory == locations.archive)
+    #expect(Set(promoted.archived.map(\.name)) == ["First.pkg", "Second.pkg"])
+    #expect(promoted.archived.first(where: { $0.name == "First.pkg" })?.identity == firstIdentity)
+    #expect(try await store.restore(batchID: batchID).count == 1)
+    #expect(!fileManager.fileExists(atPath: previous.path))
 }
 
 @Test func restoreEligibilityTracksFileIdentityInEachSnapshot() async throws {

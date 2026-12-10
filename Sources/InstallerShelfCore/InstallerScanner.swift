@@ -58,11 +58,11 @@ enum InstallerScanner {
     }
 
     static func archived(_ root: DiskDirectory, history: [ArchiveBatch]) throws -> [InstallerItem] {
-        var origins: [String: (FileIdentity, ArchiveOrigin)] = [:]
+        var origins: [String: [FileIdentity: ArchiveOrigin]] = [:]
         for batch in history.reversed() {
             for entry in batch.entries where entry.status == .archived {
-                origins[entry.archivedName] = (entry.identity, ArchiveOrigin(batchID: batch.id, entryID: entry.id,
-                                                originalName: entry.originalName, date: batch.date))
+                origins[entry.archivedName, default: [:]][entry.identity] = ArchiveOrigin(
+                    batchID: batch.id, entryID: entry.id, originalName: entry.originalName, date: batch.date)
             }
         }
         return try root.names().compactMap { name in
@@ -72,7 +72,7 @@ enum InstallerScanner {
             let suffix = suffix(of: name)
             let kind = installerKind(for: name, suffix: suffix, info: info, in: root)
                 ?? (info.isDirectory ? .folder : archiveExtensions.contains(suffix) ? .compressed : .other)
-            let origin = origins[name].flatMap { $0.0 == info.identity ? $0.1 : nil }
+            let origin = origins[name]?[info.identity]
             return InstallerItem(name: name, kind: kind, reason: .existingArchiveItem, isRetained: false,
                                  origin: origin, disk: info)
         }
