@@ -46,12 +46,10 @@ struct InstallerFilesView: View {
                 if model.format.category == .compressed { compressionMenu }
                 if page == .inbox && model.format != .audioPlugins {
                     ShelfMenu(title: scopeTitle(model.scope), symbol: model.scope.symbol, active: model.scope != .ready) {
-                        Picker("显示范围", selection: $model.scope) {
-                            ForEach(ShelfScope.allCases) { scope in
-                                Label(scopeTitle(scope), systemImage: scope.symbol).tag(scope)
-                            }
+                        ShelfScope.allCases.map { scope in
+                            .action(scopeTitle(scope), symbol: scope.symbol, selected: scope == model.scope,
+                                    run: { model.scope = scope })
                         }
-                        .pickerStyle(.inline)
                     }
                     .fixedSize()
                     .accessibilityLabel("显示范围").accessibilityValue(model.scope.rawValue)
@@ -77,9 +75,8 @@ struct InstallerFilesView: View {
                     }
                 }
                 ShelfMenu(title: model.order.rawValue, symbol: model.fileSort.order == .forward ? "arrow.up" : "arrow.down") {
-                    Picker("排序", selection: $model.order) {
-                        ForEach(ShelfOrder.allCases.filter { $0 != .checked || showsChecks }, id: \.self) { Text($0.rawValue) }
-                    }
+                    ShelfMenuItem.choices(ShelfOrder.allCases.filter { $0 != .checked || showsChecks }
+                        .map { ($0.rawValue, $0) }, selection: $model.order)
                 }
                 .fixedSize()
                 .accessibilityLabel("排序").accessibilityValue(model.order.rawValue)
@@ -91,13 +88,8 @@ struct InstallerFilesView: View {
         let all = model.format == .compressed
         return ShelfMenu(title: all ? "全部压缩格式" : model.format.rawValue,
                          symbol: "doc.zipper", active: !all) {
-            Picker("压缩包格式", selection: $model.format) {
-                Text("全部压缩格式").tag(ShelfFormat.compressed)
-                ForEach(ShelfFormat.compressionFormats, id: \.self) { format in
-                    Text(format.rawValue).tag(format)
-                }
-            }
-            .pickerStyle(.inline)
+            ShelfMenuItem.choices([("全部压缩格式", .compressed)] + ShelfFormat.compressionFormats
+                .map { ($0.rawValue, $0) }, selection: $model.format)
         }
         .fixedSize()
         .accessibilityLabel("压缩包格式").accessibilityValue(all ? "全部压缩格式" : model.format.rawValue)

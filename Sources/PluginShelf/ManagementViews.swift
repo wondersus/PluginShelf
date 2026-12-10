@@ -113,8 +113,8 @@ struct ReceiptView: View {
                 .shelfList()
                 HStack {
                     ShelfMenu(title: "收据操作", symbol: "ellipsis.circle") {
-                        Button("文件明细") { report = true }
-                        Button("核查并移除收据…") { m.prepareForget() }
+                        [.action("文件明细", run: { report = true }),
+                         .action("核查并移除收据…", run: { m.prepareForget() })]
                     }.fixedSize()
                     Spacer()
                     Button("预览 \(m.packageSelection.count) 项…", systemImage: "list.bullet.rectangle") { m.previewPackage() }
@@ -149,12 +149,15 @@ struct HistoryView: View {
             VStack(alignment: .leading, spacing: ShelfMetrics.gap) {
                 ShelfMenu(title: (batch.hostSession == nil ? "" : "宿主隐藏 · ") + batch.date.formatted(date: .abbreviated, time: .shortened) + " · \(batch.entries.count + (batch.hostSession?.extensions.count ?? 0)) 项",
                           symbol: "calendar") {
-                    Picker("操作批次", selection: Binding(get: { batch.id }, set: { m.vaultSelectedBatch = $0; m.vaultSelectedEntries = [] })) {
-                        ForEach(m.history) { entryBatch in
-                            Text((entryBatch.hostSession == nil ? "" : "宿主隐藏 · ") + entryBatch.date.formatted(date: .abbreviated, time: .standard) + " · \(entryBatch.entries.count + (entryBatch.hostSession?.extensions.count ?? 0)) 项")
-                                .tag(entryBatch.id)
-                        }
-                    }.pickerStyle(.inline)
+                    ShelfMenuItem.choices(m.history.map { entryBatch in
+                        let prefix = entryBatch.hostSession == nil ? "" : "宿主隐藏 · "
+                        let date = entryBatch.date.formatted(date: .abbreviated, time: .standard)
+                        let count = entryBatch.entries.count + (entryBatch.hostSession?.extensions.count ?? 0)
+                        return ("\(prefix)\(date) · \(count) 项", entryBatch.id)
+                    }, selection: Binding(get: { batch.id }, set: {
+                        m.vaultSelectedBatch = $0
+                        m.vaultSelectedEntries = []
+                    }))
                 }
                 .fixedSize()
                 .accessibilityLabel("操作批次")

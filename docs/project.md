@@ -28,7 +28,7 @@
 
 | 层 | 入口及职责 |
 | --- | --- |
-| App 与原生窗口 | `PluginShelfApp.swift` 是 SwiftUI 入口，`--check` 走只读扫描。侧栏控制 `ShelfPageViewport` 中的 AppKit 宿主、页面缓存和滚动恢复。主题、排版、表格选中和动效由 `ShelfAppearance`、`ShelfDesign`、`ShelfTypography`、`ShelfNativeTable` 和 `ShelfMotion` 管理。 |
+| App 与原生窗口 | `PluginShelfApp.swift` 是 SwiftUI 入口，`--check` 走只读扫描。侧栏控制 `ShelfPageViewport` 中的 AppKit 宿主、页面缓存和滚动恢复。主题、排版、表格选中和动效由 `ShelfAppearance`、`ShelfDesign`、`ShelfTypography`、`ShelfNativeTable` 和 `ShelfMotion` 管理。应用内下拉菜单的定位、输入和动效在 `ShelfDropdown.swift`。 |
 | 插件库和业务界面 | `Model` 发起扫描、加载收据、维护清单与恢复区。`CatalogModel` 提供筛选、排序、产品族与选区。操作面板包含安装、整理预览、停用、还原和宿主隐藏。 |
 | RackCore | `Library` 发现插件，`Catalog` 与厂商表解释元数据。 `Receipts` 查询系统收据，`ReceiptRemoval` 处理卸载流程。 `Organizer`、`Vault` 和批量授权模块核对路径、移动文件及记录恢复意图。`HostVisibility` 和 `HostAudioExtensions` 核对宿主可见性。 |
 | InstallerShelfCore | `Disk` 管理目录描述符，`InstallerScanner` 发现安装包，`ShelfStore` 持久化归档和恢复。`ArchiveInstaller`、`ZipInstaller`、`NativeArchiveInstaller` 和 `PackageArchiveMetadata` 读取有界的 ZIP、ZIP64、libarchive、PKG/XAR 等元数据。`AudioPluginInspector` 按载荷、应用类型与名称线索判定。`CArchive` 连接 Apple SDK 的 libarchive 和 zlib。 |

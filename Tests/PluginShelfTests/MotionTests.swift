@@ -194,6 +194,16 @@ func selectedRowsFadeOnTheVisibleLayerAndClearOnReuse() async throws {
             #expect(abs(restart - Double(visibleOpacity)) < 0.45, "Reversing selection should resume from the visible opacity.")
         }
 
+        table.deselectRow(1)
+        _ = try await waitForFade(table, row: 1, toward: 0)
+        let releaseDeadline = ContinuousClock.now + .milliseconds(260)
+        while originalBackdrop.superlayer != nil && ContinuousClock.now < releaseDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(originalBackdrop.superlayer == nil, "A completed departure must release its backdrop before row reuse.")
+
+        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        _ = try await waitForFade(table, row: 1, toward: 1)
         table.scrollRowToVisible(32)
         try await Task.sleep(for: .milliseconds(25))
         #expect(fade(table, row: 32) == nil, "A recycled row must not inherit the old fade.")

@@ -108,7 +108,7 @@ private enum ShelfStateLayer {
 }
 
 struct ShelfButtonStyle: ButtonStyle {
-    enum Emphasis { case filled, tonal, outlined, quiet, destructive }
+    enum Emphasis { case filled, tonal, outlined, quiet, destructive, menu, activeMenu }
     let emphasis: Emphasis
     var compact: Bool
     var iconOnly: Bool
@@ -137,7 +137,8 @@ struct ShelfButtonStyle: ButtonStyle {
             let height = compact ? ShelfMetrics.compactHeight : ShelfMetrics.actionHeight
             let pressed = configuration.isPressed && isEnabled
             let shape = RoundedRectangle(cornerRadius: pressed && !reduceMotion ? 12 : height / 2, style: .circular)
-            let hasBorder = colors.showBorders || emphasis == .outlined
+            let isMenu = emphasis == .menu || emphasis == .activeMenu
+            let hasBorder = isMenu || colors.showBorders || emphasis == .outlined
             let highlight = ShelfStateLayer.opacity(enabled: isEnabled, pressed: pressed, hovered: hovered)
             configuration.label
                 .shelfType(compact ? .label : .control)
@@ -151,7 +152,8 @@ struct ShelfButtonStyle: ButtonStyle {
                         shape.fill(foreground.opacity(highlight))
                             .animation(reduceMotion ? nil : ShelfMotion.effects, value: hovered)
                         if isEnabled && hasBorder {
-                            shape.strokeBorder(colors.outline, lineWidth: colors.controlBorderWidth)
+                            shape.strokeBorder(isMenu ? colors.controlOutline : colors.outline,
+                                               lineWidth: colors.controlBorderWidth)
                         }
                     }
                     .animation(reduceMotion ? nil : ShelfMotion.spatial, value: pressed)
@@ -166,6 +168,8 @@ struct ShelfButtonStyle: ButtonStyle {
             case .tonal: return colors.onSecondaryContainer
             case .destructive: return colors.onError
             case .outlined, .quiet: return colors.primary
+            case .menu: return colors.ink
+            case .activeMenu: return colors.onRoseContainer
             }
         }
 
@@ -176,6 +180,8 @@ struct ShelfButtonStyle: ButtonStyle {
             case .outlined: return colors.panel
             case .quiet: return .clear
             case .destructive: return colors.error
+            case .menu: return colors.container
+            case .activeMenu: return colors.roseContainer
             }
         }
     }
@@ -285,9 +291,7 @@ struct ShelfAdaptiveChoices<Value: Hashable>: View {
             ShelfChoices(selection: $selection, label: label, choices: choices).fixedSize()
             HStack(spacing: 6) {
                 ShelfMenu(title: choices.first { $0.1 == selection }?.0 ?? label, symbol: "line.3.horizontal.decrease") {
-                    Picker(label, selection: $selection) {
-                        ForEach(choices, id: \.1) { choice in Text(choice.0).tag(choice.1) }
-                    }.pickerStyle(.inline)
+                    ShelfMenuItem.choices(choices, selection: $selection)
                 }
                 .fixedSize()
                 .accessibilityLabel(label)
@@ -299,31 +303,6 @@ struct ShelfAdaptiveChoices<Value: Hashable>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-struct ShelfMenu<Choices: View>: View {
-    @Environment(\.shelfColors) private var colors
-    let title: String
-    let symbol: String
-    var active = false
-    @ViewBuilder var choices: () -> Choices
-
-    var body: some View {
-        let shape = Capsule(style: .circular)
-        Menu(content: choices) {
-            Label(title, systemImage: symbol).shelfType(.label).lineLimit(1)
-                .foregroundStyle(active ? colors.onRoseContainer : colors.ink)
-        }
-        .menuStyle(.borderlessButton)
-        .controlSize(.regular)
-        .shelfType(.label)
-        .padding(.horizontal, 10)
-        .frame(height: ShelfMetrics.compactHeight)
-        .background {
-            shape.fill(active ? colors.roseContainer : colors.container)
-            shape.strokeBorder(colors.controlOutline, lineWidth: colors.controlBorderWidth)
-        }
     }
 }
 

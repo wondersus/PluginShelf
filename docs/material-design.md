@@ -32,6 +32,8 @@
 
 动效区分空间变化和颜色变化。应用在可逆的筛选选择和详情开关上使用轻微弹性，在文件操作确认上使用稳定的状态反馈。交互密度按桌面窗口与指针输入设置。 [Material 动效物理](https://m3.material.io/styles/motion/overview/how-it-works) · [macOS 设计指引](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos/)
 
+构建 41 的应用内下拉菜单从触发按钮一侧以 160 毫秒展开，90 毫秒收起。动画只修改弹层的透明度和变换。快速反转沿用当前画面状态，长菜单复用可见选项行。方向键移动选项和进退子菜单，Return 选择，Esc 收起。系统的「减少动态效果」使菜单即时开合。 [Material 菜单规范](https://m3.material.io/components/menus/guidelines)
+
 字号与字距参考 Material 的 headline、body 和 label 角色，按 macOS 点数和插件列表的密度调整。标题、强调标签和正文分别采用真实字重。 [Google Material 排版](https://m3.material.io/styles/typography/applying-type)
 
 ### Smartisan T 黑

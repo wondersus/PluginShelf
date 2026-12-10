@@ -265,12 +265,12 @@ private struct ShelfWindow: View, Equatable {
                     .disabled(!actions.canRefresh(installerBusy: installerBusy))
             }
             ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    ShelfAppearancePicker(selection: $appearance)
-                } label: {
-                    Label("外观", systemImage: appearance.symbol)
+                ShelfMenu(title: "外观", symbol: appearance.symbol, iconOnly: true) {
+                    ShelfAppearance.allCases.map { option in
+                        .action(option.title, symbol: option.symbol, selected: option == appearance,
+                                run: { appearance = option })
+                    }
                 }
-                .labelStyle(.iconOnly)
                 .help("外观 · " + appearance.title)
                 .accessibilityLabel("外观")
                 .accessibilityValue(appearance.title)

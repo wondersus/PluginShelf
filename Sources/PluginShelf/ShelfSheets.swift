@@ -116,12 +116,14 @@ struct ClassificationSheet: View {
             VStack(alignment: .leading, spacing: 13) {
                 ShelfFormField(title: "厂商", prompt: item.plugin.metadata?.detectedVendor ?? "未识别", text: $vendor)
                 HStack {
+                    let automatic = "自动（\(item.plugin.metadata?.detectedKind.rawValue ?? "未识别")）"
                     Text("类型").shelfType(.label).foregroundStyle(colors.ink)
                     Spacer()
-                    Picker("类型", selection: $type) {
-                        Text("自动（\(item.plugin.metadata?.detectedKind.rawValue ?? "未识别")）").tag(nil as PluginKind?)
-                        ForEach(PluginKind.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
-                    }.labelsHidden().accessibilityLabel("类型")
+                    ShelfMenu(title: type?.rawValue ?? automatic, symbol: "square.grid.2x2") {
+                        ShelfMenuItem.choices([(automatic, nil as PluginKind?)] + PluginKind.allCases
+                            .map { ($0.rawValue, Optional($0)) }, selection: $type)
+                    }
+                    .accessibilityLabel("类型").accessibilityValue(type?.rawValue ?? automatic)
                 }
                 ShelfFormField(title: "产品系列", prompt: item.plugin.metadata?.family ?? item.plugin.name, text: $family)
             }

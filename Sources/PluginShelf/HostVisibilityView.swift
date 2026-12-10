@@ -103,10 +103,10 @@ struct HostVisibilityControls: View {
             Button("恢复宿主可见", systemImage: "eye") { m.changeHostVisibility(restoring: true) }
                 .buttonStyle(ShelfButtonStyle(.filled, compact: true))
                 .help("恢复此次隐藏的 \(batch.hostRecoveryCount) 项")
-            Menu {
-                Button("隐藏新增插件…") { m.previewHostVisibility() }
-            } label: { Image(systemName: "ellipsis.circle") }
-                .fixedSize().accessibilityLabel("更多宿主隐藏操作")
+            ShelfMenu(title: "更多宿主隐藏操作", symbol: "ellipsis.circle", iconOnly: true) {
+                [.action("隐藏新增插件…", run: { m.previewHostVisibility() })]
+            }
+            .fixedSize().accessibilityLabel("更多宿主隐藏操作")
         } else {
             Button("对宿主隐藏全部插件…", systemImage: "eye.slash") { m.previewHostVisibility() }
                 .buttonStyle(ShelfButtonStyle(.outlined, compact: true))

@@ -113,7 +113,7 @@ private struct RowSelectionAnchor: NSViewRepresentable {
 struct ShelfRowHighlight {
     static let animationKey = "selectionOpacity"
     private static let timing = CAMediaTimingFunction(name: .easeOut)
-    private var layer: CALayer?
+    private weak var layer: CALayer?
 
     mutating func show(in row: NSTableRowView, fill: CGColor, inset: CGFloat, animate: Bool) {
         let frame = row.bounds.insetBy(dx: inset, dy: 1)
@@ -158,8 +158,15 @@ struct ShelfRowHighlight {
     }
 
     private func setOpacity(_ opacity: Float, from start: Double, on layer: CALayer, duration: TimeInterval) {
-        layer.removeAnimation(forKey: Self.animationKey)
         layer.opacity = opacity
+        layer.removeAnimation(forKey: Self.animationKey)
+        if opacity == 0 {
+            CATransaction.setCompletionBlock { [weak layer] in
+                // A new selection can reverse this fade before the completion runs.
+                guard let layer, layer.opacity == 0, layer.animation(forKey: Self.animationKey) == nil else { return }
+                layer.removeFromSuperlayer()
+            }
+        }
         guard start != Double(opacity) else { return }
         let fade = CABasicAnimation(keyPath: #keyPath(CALayer.opacity))
         fade.fromValue = start

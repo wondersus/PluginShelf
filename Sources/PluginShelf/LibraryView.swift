@@ -105,9 +105,7 @@ struct LibraryView: View {
                 .accessibilityAddTraits(m.catalogFilter.favoritesOnly ? .isSelected : [])
                 .fixedSize()
                 ShelfMenu(title: m.catalogOrder.rawValue, symbol: m.catalogSort.order == .forward ? "arrow.up" : "arrow.down") {
-                    Picker("排序", selection: $m.catalogOrder) {
-                        ForEach(CatalogOrder.allCases, id: \.self) { Text($0.rawValue) }
-                    }
+                    ShelfMenuItem.choices(CatalogOrder.allCases.map { ($0.rawValue, $0) }, selection: $m.catalogOrder)
                 }
                 .fixedSize()
                 .accessibilityLabel("排序").accessibilityValue(m.catalogOrder.rawValue)
@@ -133,50 +131,44 @@ struct LibraryView: View {
         return HStack(spacing: 7) {
             ShelfMenu(title: m.catalogFilter.vendor ?? "所有厂商", symbol: "building.2",
                       active: m.catalogFilter.vendor != nil) {
-                Picker("厂商", selection: $m.catalogFilter.vendor) {
-                    Text("所有厂商").tag(nil as String?)
-                    ForEach(vendorNames, id: \.self) {
-                        Text($0).tag(Optional($0))
-                    }
-                }.pickerStyle(.inline)
+                ShelfMenuItem.choices([("所有厂商", nil as String?)] + vendorNames.map { ($0, Optional($0)) },
+                                      selection: $m.catalogFilter.vendor)
             }
             .frame(maxWidth: 145).fixedSize()
             .accessibilityLabel("厂商").accessibilityValue(m.catalogFilter.vendor ?? "所有厂商")
 
             ShelfMenu(title: m.catalogFilter.kind?.rawValue ?? "所有类型", symbol: "square.grid.2x2",
                       active: m.catalogFilter.kind != nil) {
-                Picker("类型", selection: $m.catalogFilter.kind) {
-                    Text("所有类型").tag(nil as PluginKind?)
-                    ForEach(PluginKind.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
-                }.pickerStyle(.inline)
+                ShelfMenuItem.choices([("所有类型", nil as PluginKind?)] + PluginKind.allCases.map { ($0.rawValue, Optional($0)) },
+                                      selection: $m.catalogFilter.kind)
             }
             .fixedSize().accessibilityLabel("类型").accessibilityValue(m.catalogFilter.kind?.rawValue ?? "所有类型")
 
             ShelfMenu(title: "筛选", symbol: "line.3.horizontal.decrease",
                       active: m.scope != "全部位置" || m.catalogFilter.period != .all || m.catalogFilter.receiptOnly || m.catalogFilter.familiesOnly) {
-                Picker("安装范围", selection: $m.scope) {
-                    ForEach(["全部位置", "全机", "当前用户"], id: \.self) { Text($0) }
-                }
-                Picker("日期范围", selection: $m.catalogFilter.period) {
-                    ForEach(CatalogPeriod.allCases, id: \.self) { Text($0.rawValue) }
-                }
-                Toggle("只显示有安装收据日期的插件", isOn: $m.catalogFilter.receiptOnly)
-                Toggle("只看有多个条目的系列", isOn: $m.catalogFilter.familiesOnly)
-                Divider()
-                Button("检索语法…") { searchHelp = true }
+                [
+                    .submenu("安装范围", value: m.scope) {
+                        ShelfMenuItem.choices(["全部位置", "全机", "当前用户"].map { ($0, $0) }, selection: $m.scope)
+                    },
+                    .submenu("日期范围", value: m.catalogFilter.period.rawValue) {
+                        ShelfMenuItem.choices(CatalogPeriod.allCases.map { ($0.rawValue, $0) }, selection: $m.catalogFilter.period)
+                    },
+                    .toggle("只显示有安装收据日期的插件", selection: $m.catalogFilter.receiptOnly),
+                    .toggle("只看有多个条目的系列", selection: $m.catalogFilter.familiesOnly),
+                    .divider,
+                    .action("检索语法…") { searchHelp = true }
+                ]
             }.fixedSize()
 
             ShelfMenu(title: "已存检索", symbol: "bookmark") {
-                Button("保存当前检索…") { saveSearch = true }
-                if !m.savedSearches.isEmpty {
-                    Divider()
-                    ForEach(m.savedSearches) { preset in Button(preset.name) { m.loadSearch(preset) } }
-                    Menu("删除已存检索") {
-                        ForEach(m.savedSearches) { preset in
-                            Button(preset.name, role: .destructive) { m.removeSearch(preset.id) }
-                        }
-                    }
-                }
+                let presets = m.savedSearches
+                let save = ShelfMenuItem.action("保存当前检索…") { saveSearch = true }
+                guard !presets.isEmpty else { return [save] }
+                return [save, .divider] + presets.map { preset in
+                    .action(preset.name) { m.loadSearch(preset) }
+                } + [.divider, .submenu("删除已存检索") {
+                    presets.map { preset in .action(preset.name, destructive: true) { m.removeSearch(preset.id) } }
+                }]
             }.fixedSize()
 
             Button(inspectorAction, systemImage: "sidebar.trailing") { showInspector.toggle() }
@@ -351,15 +343,13 @@ struct LibraryView: View {
 
     private func organizationMenu(selected: [CatalogItem]) -> some View {
         ShelfMenu(title: "整理目录", symbol: "folder") {
-            Section("在当前用户的格式目录中整理") {
-                ForEach(OrganizationRule.allCases) { rule in
-                    Button("按" + rule.rawValue + "整理所选…") { m.previewOrganization(rule) }.disabled(selected.isEmpty)
-                }
-            }
-            Section("在 Finder 中查看标准目录") {
-                Button("打开用户目录") { openRoot(user: true) }
-                Button("打开全机目录") { openRoot(user: false) }
-            }
+            [.heading("在当前用户的格式目录中整理")] + OrganizationRule.allCases.map { rule in
+                .action("按" + rule.rawValue + "整理所选…", enabled: !selected.isEmpty) { m.previewOrganization(rule) }
+            } + [
+                .divider, .heading("在 Finder 中查看标准目录"),
+                .action("打开用户目录") { openRoot(user: true) },
+                .action("打开全机目录") { openRoot(user: false) }
+            ]
         }.fixedSize()
     }
 
