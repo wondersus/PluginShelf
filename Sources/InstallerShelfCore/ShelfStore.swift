@@ -5,9 +5,17 @@ public actor ShelfStore {
     public nonisolated let locations: ShelfLocations
     private let journal: Journal
     private let accessesSelectedFolder: Bool
+    private let trashItem: @Sendable (URL) throws -> Void
 
     public init(locations: ShelfLocations = .standard) {
+        self.init(locations: locations) { url in
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        }
+    }
+
+    init(locations: ShelfLocations, trashItem: @escaping @Sendable (URL) throws -> Void) {
         self.locations = locations
+        self.trashItem = trashItem
         accessesSelectedFolder = locations.expectedFolderID != nil && locations.downloads.startAccessingSecurityScopedResource()
         journal = Journal(directory: locations.stateDirectory, hasStableVolume: locations.expectedFolderID?.hasPrefix("volume-") == true)
     }
@@ -70,17 +78,7 @@ public actor ShelfStore {
             var report = OperationReport()
             let selectedNames = Set(requested.map(\.name))
             let fresh = try InstallerScanner.downloads(root, kept: state.retained, selectedNames: selectedNames)
-            let current = Dictionary(uniqueKeysWithValues: fresh.items.map { ($0.name, $0) })
-            var seen = Set<String>()
-            let candidates = requested.filter { item in
-                guard seen.insert(item.name).inserted else { return false }
-                guard let found = current[item.name], found.disk == item.disk, found.reason == item.reason,
-                      !found.isRetained else {
-                    report.issues.append(OperationIssue(item: item.name, message: ShelfError.changed.localizedDescription))
-                    return false
-                }
-                return true
-            }
+            let candidates = currentCandidates(requested, found: fresh.items, report: &report)
             guard !candidates.isEmpty else { return report }
             let archive = try prepareArchive(in: root, state: state)
             state.reconcile(downloads: root, archive: archive)
@@ -114,6 +112,132 @@ public actor ShelfStore {
             }
             finish(state, report: &report)
             return report
+        }
+    }
+
+    public func trash(_ requested: [InstallerItem], source: InstallerTrashSource) throws -> OperationReport {
+        guard !requested.isEmpty else { return OperationReport() }
+        let root = try openRoot()
+        return try journal.edit(device: root.device) { state in
+            let archive: OpenArchive?
+            switch source {
+            case .downloads: archive = try? openArchive(in: root, state: state)
+            case .archive: archive = try openArchive(in: root, state: state)
+            }
+            state.reconcile(downloads: root, archive: archive?.directory)
+
+            let names = Set(requested.map(\.name))
+            let fresh: [InstallerItem]
+            let sourceArchive: OpenArchive?
+            switch source {
+            case .downloads:
+                fresh = try InstallerScanner.downloads(root, kept: state.retained, selectedNames: names).items
+                sourceArchive = nil
+            case .archive:
+                guard let archive else { throw ShelfError.changed }
+                let items = try InstallerScanner.archived(archive.directory, history: state.batches, selectedNames: names)
+                // A recovered directory may also contain files belonging to another application.
+                fresh = archive.name == locations.archiveDirectoryName ? items : items.filter { $0.origin != nil }
+                sourceArchive = archive
+            }
+
+            var report = OperationReport()
+            let candidates = currentCandidates(requested, found: fresh, report: &report)
+            let batchID = UUID()
+            let date = Date()
+            for item in candidates {
+                guard !Task.isCancelled else {
+                    report.issues.append(OperationIssue(item: item.name, message: "操作已取消。"))
+                    break
+                }
+                let entryID = item.origin?.entryID ?? UUID()
+                let targetBatchID = item.origin?.batchID ?? batchID
+                if item.origin == nil {
+                    let entry = ArchiveEntry(id: entryID, originalName: item.name, archivedName: item.name,
+                                             identity: item.identity, status: .trashing,
+                                             trashOrigin: sourceArchive == nil ? .downloads : .untrackedArchive)
+                    if let index = state.batches.firstIndex(where: { $0.id == batchID }) {
+                        state.batches[index].entries.append(entry)
+                    } else {
+                        state.batches.insert(ArchiveBatch(id: batchID, date: date, entries: [entry]), at: 0)
+                    }
+                }
+                guard let batchIndex = state.batches.firstIndex(where: { $0.id == targetBatchID }),
+                      let entryIndex = state.batches[batchIndex].entries.firstIndex(where: { $0.id == entryID }) else {
+                    report.issues.append(OperationIssue(item: item.name, message: ShelfError.changed.localizedDescription))
+                    continue
+                }
+                state.batches[batchIndex].entries[entryIndex].status = .trashing
+                if item.origin != nil { state.batches[batchIndex].entries[entryIndex].trashOrigin = .archived }
+                guard saveTrashCheckpoint(state, report: &report) else { break }
+
+                var attemptedMove = false
+                do {
+                    try Task.checkCancellation()
+                    let url = try verifiedTrashURL(for: item, root: root, archive: sourceArchive)
+                    attemptedMove = true
+                    try trashItem(url)
+                    state.batches[batchIndex].entries[entryIndex].status = .trashed
+                    report.batchID = report.batchID ?? targetBatchID
+                    report.count += 1
+                } catch {
+                    report.issues.append(OperationIssue(item: item.name, message: error.localizedDescription))
+                    if attemptedMove {
+                        state.reconcile(downloads: root, archive: archive?.directory)
+                    } else if item.origin != nil {
+                        state.batches[batchIndex].entries[entryIndex].status = .archived
+                        state.batches[batchIndex].entries[entryIndex].trashOrigin = nil
+                    } else {
+                        state.batches[batchIndex].entries.remove(at: entryIndex)
+                        if state.batches[batchIndex].entries.isEmpty { state.batches.remove(at: batchIndex) }
+                    }
+                }
+                guard saveTrashCheckpoint(state, report: &report) else { break }
+            }
+            return report
+        }
+    }
+
+    private func currentCandidates(_ requested: [InstallerItem], found: [InstallerItem],
+                                   report: inout OperationReport) -> [InstallerItem] {
+        let current = Dictionary(uniqueKeysWithValues: found.map { ($0.name, $0) })
+        var seen = Set<String>()
+        return requested.compactMap { item in
+            guard seen.insert(item.name).inserted else { return nil }
+            guard let found = current[item.name], found.disk == item.disk, found.reason == item.reason,
+                  !found.isRetained else {
+                report.issues.append(OperationIssue(item: item.name, message: ShelfError.changed.localizedDescription))
+                return nil
+            }
+            return found
+        }
+    }
+
+    private func verifiedTrashURL(for item: InstallerItem, root: DiskDirectory, archive: OpenArchive?) throws -> URL {
+        // Foundation needs a path. Check that it still leads to the opened directory and selected revision.
+        let currentRoot = try openRoot()
+        guard currentRoot.identity == root.identity else { throw ShelfError.replacedFolder }
+        let directory: DiskDirectory
+        let parentURL: URL
+        if let archive {
+            directory = try currentRoot.child(archive.name)
+            guard directory.identity == archive.directory.identity else { throw ShelfError.changed }
+            parentURL = locations.downloads.appendingPathComponent(archive.name, isDirectory: true)
+        } else {
+            directory = currentRoot
+            parentURL = locations.downloads
+        }
+        guard try directory.info(item.name) == item.disk else { throw ShelfError.changed }
+        return parentURL.appendingPathComponent(item.name, isDirectory: item.disk.isDirectory)
+    }
+
+    private func saveTrashCheckpoint(_ state: Journal.State, report: inout OperationReport) -> Bool {
+        do {
+            try journal.save(state)
+            return true
+        } catch {
+            report.issues.append(OperationIssue(item: "整理记录", message: error.localizedDescription))
+            return false
         }
     }
 
@@ -243,8 +367,14 @@ private struct Journal: Sendable {
         var activeArchiveIdentities: [String: Set<FileIdentity>] {
             var identities: [String: Set<FileIdentity>] = [:]
             for batch in batches {
-                for entry in batch.entries where entry.status != .restored {
-                    identities[entry.archivedName, default: []].insert(entry.identity)
+                for entry in batch.entries {
+                    switch entry.status {
+                    case .filing, .archived, .restoring:
+                        identities[entry.archivedName, default: []].insert(entry.identity)
+                    case .trashing where entry.trashOrigin == .archived:
+                        identities[entry.archivedName, default: []].insert(entry.identity)
+                    case .restored, .trashing, .trashed: break
+                    }
                 }
             }
             return identities
@@ -266,7 +396,17 @@ private struct Journal: Sendable {
                         } else if (try? downloads.info(entry.originalName))?.identity == entry.identity {
                             entry.status = .restored
                         }
-                    case .archived, .restored: break
+                    case .trashing:
+                        let fromDownloads = entry.trashOrigin == .downloads
+                        let directory = fromDownloads ? downloads : archive
+                        let name = fromDownloads ? entry.originalName : entry.archivedName
+                        // A missing item alone does not establish that it reached the Trash.
+                        if (try? directory?.info(name))?.identity == entry.identity {
+                            guard entry.trashOrigin == .archived else { return nil }
+                            entry.status = .archived
+                            entry.trashOrigin = nil
+                        }
+                    case .archived, .restored, .trashed: break
                     }
                     return entry
                 }

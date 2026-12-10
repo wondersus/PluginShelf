@@ -41,6 +41,7 @@ final class Model {
     var warnings: [String] { inventory.warnings + historyWarnings + receiptWarnings }
     var receipts: [Receipt] = []
     var receiptQuery = ""
+    var receiptSearchRequest: UUID?
     var receiptReady = false
     var forgetConfirm: Receipt?
     var selectedPackage: String?

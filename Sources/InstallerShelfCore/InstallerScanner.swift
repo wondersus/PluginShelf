@@ -57,7 +57,7 @@ enum InstallerScanner {
         return (items, pending)
     }
 
-    static func archived(_ root: DiskDirectory, history: [ArchiveBatch]) throws -> [InstallerItem] {
+    static func archived(_ root: DiskDirectory, history: [ArchiveBatch], selectedNames: Set<String>? = nil) throws -> [InstallerItem] {
         var origins: [String: [FileIdentity: ArchiveOrigin]] = [:]
         for batch in history.reversed() {
             for entry in batch.entries where entry.status == .archived {
@@ -67,6 +67,7 @@ enum InstallerScanner {
         }
         return try root.names().compactMap { name in
             try Task.checkCancellation()
+            if let selectedNames, !selectedNames.contains(name) { return nil }
             guard let info = try? root.info(name), info.identity.device == root.device,
                   info.isRegular || info.isDirectory else { return nil }
             let suffix = suffix(of: name)

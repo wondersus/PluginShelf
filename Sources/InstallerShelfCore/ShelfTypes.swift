@@ -108,17 +108,28 @@ public struct ArchiveBatch: Identifiable, Codable, Sendable {
     public internal(set) var entries: [ArchiveEntry]
 }
 
+public enum InstallerTrashSource: Sendable {
+    case downloads, archive
+}
+
 public struct ArchiveEntry: Identifiable, Codable, Sendable {
     public let id: UUID
     public let originalName: String
     public let archivedName: String
     var identity: FileIdentity
     var status: Status
+    var trashOrigin: TrashOrigin? = nil
 
     public var isRestored: Bool { status == .restored }
+    public var isTrashed: Bool { status == .trashed }
+    public var isTrashing: Bool { status == .trashing }
 
     enum Status: String, Codable, Sendable {
-        case filing, archived, restoring, restored
+        case filing, archived, restoring, restored, trashing, trashed
+    }
+
+    enum TrashOrigin: String, Codable, Sendable {
+        case downloads, archived, untrackedArchive
     }
 }
 

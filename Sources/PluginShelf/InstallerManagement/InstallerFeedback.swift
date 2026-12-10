@@ -64,3 +64,41 @@ struct InstallerIssueSheet: View {
         .frame(width: 498)
     }
 }
+
+struct InstallerTrashConfirmationSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.shelfColors) private var colors
+    @EnvironmentObject private var model: ShelfModel
+    let request: InstallerTrashRequest
+
+    var body: some View {
+        let source = request.source == .archive ? "已归档" : request.folderName
+        ShelfSheet(title: "将 \(request.items.count) 项移到废纸篓？",
+                   subtitle: "从「\(source)」移出以下项目。你可以在 Finder 的废纸篓中找回。") {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(request.items) { item in
+                        Label(item.name, systemImage: "doc")
+                            .shelfType(.body)
+                            .foregroundStyle(colors.ink)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(12)
+            }
+            .frame(maxHeight: min(240, CGFloat(44 * request.items.count)))
+            .modifier(ShelfCard())
+
+            HStack {
+                Spacer()
+                Button("取消", role: .cancel) { dismiss() }
+                    .buttonStyle(ShelfButtonStyle(.outlined))
+                    .keyboardShortcut(.cancelAction)
+                Button("移到废纸篓", role: .destructive) { model.confirmTrash(request) }
+                    .buttonStyle(ShelfButtonStyle(.destructive))
+            }
+        }
+        .frame(width: 460)
+    }
+}

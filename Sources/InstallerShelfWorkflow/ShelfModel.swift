@@ -105,6 +105,14 @@ public struct ShelfNotice: Identifiable {
     public var issues: [OperationIssue] = []
 }
 
+public struct InstallerTrashRequest: Identifiable {
+    public let id = UUID()
+    public let items: [InstallerItem]
+    public let source: InstallerTrashSource
+    public let folderName: String
+    fileprivate let store: ShelfStore
+}
+
 private struct FileListOrder: Equatable {
     let page: ShelfPage
     let scope: ShelfScope
@@ -168,6 +176,7 @@ public final class ShelfModel: ObservableObject {
     @Published public var historySort = [KeyPathComparator(\ArchiveBatch.date, order: .reverse)]
     @Published public var searchRequest: UUID?
     @Published public var presentedIssues: ShelfNotice?
+    @Published public var trashRequest: InstallerTrashRequest?
     @Published public private(set) var notice: ShelfNotice?
     @Published public private(set) var busy: String?
     @Published public private(set) var snapshot: ShelfSnapshot? {
@@ -271,6 +280,7 @@ public final class ShelfModel: ObservableObject {
         notice = nil
         loadError = nil
         presentedIssues = nil
+        trashRequest = nil
         recognitionReport = nil
         page = .inbox
         scope = .ready
@@ -494,6 +504,33 @@ public final class ShelfModel: ObservableObject {
         perform("正在恢复") {
             let report = try await $0.restore(batchID: batchID, entries: entryID.map { [$0] })
             return ShelfNotice(title: report.count > 0 ? "已恢复 \(report.count) 项" : "本次未恢复项目",
+                               issues: report.issues)
+        }
+    }
+
+    public func canTrash(from source: InstallerTrashSource) -> Bool {
+        guard busy == nil, loadError == nil, let snapshot, snapshot.journalWarning == nil else { return false }
+        return source == .downloads || archiveExists
+    }
+
+    public func requestTrash(_ items: [InstallerItem], from source: InstallerTrashSource) {
+        guard trashRequest == nil, !items.isEmpty, canTrash(from: source), let snapshot else { return }
+        let current = source == .archive ? snapshot.archived : snapshot.downloads
+        let indices = source == .archive ? archiveRows : downloadRows
+        guard items.allSatisfy({ item in
+            guard let index = indices[item.id], !current[index].isRetained else { return false }
+            return Self.sameRevision(current[index], item)
+        }) else { return }
+        trashRequest = InstallerTrashRequest(items: items, source: source, folderName: folderName, store: store)
+    }
+
+    public func confirmTrash(_ request: InstallerTrashRequest) {
+        guard trashRequest?.id == request.id else { return }
+        trashRequest = nil
+        guard request.store === store, canTrash(from: request.source) else { return }
+        perform("正在移到废纸篓") {
+            let report = try await $0.trash(request.items, source: request.source)
+            return ShelfNotice(title: report.count > 0 ? "已将 \(report.count) 项移到废纸篓" : "本次未移动项目",
                                issues: report.issues)
         }
     }

@@ -66,25 +66,75 @@ struct PluginShelfApp: App {
         .defaultSize(width: 1280, height: 760)
         .windowToolbarStyle(.unified)
         .commands {
+            let actions = ShelfPageActions(model: model, installers: installers)
             ShelfSidebarCommands()
             CommandGroup(after: .sidebar) {
                 Menu("外观") { ShelfAppearancePicker(selection: $appearance) }
             }
+            CommandMenu("前往") {
+                ForEach(ShelfSidebarNavigation.order.indices, id: \.self) { index in
+                    let page = ShelfSidebarNavigation.order[index]
+                    Button(page.rawValue) { model.page = page }
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
+                }
+            }
             CommandMenu("插件") {
+                Button(actions.searchTitle, action: actions.search)
+                    .keyboardShortcut("f")
+                    .disabled(!actions.canSearch)
+                Button(actions.refreshTitle, action: actions.refresh)
+                    .keyboardShortcut("r")
+                    .disabled(!actions.canRefresh(installerBusy: installers.busy))
                 if model.page == .installers {
-                    Button("搜索安装包") { installers.focusSearch() }.keyboardShortcut("f")
-                    Button("刷新管理目录") { installers.refresh() }.keyboardShortcut("r").disabled(installers.busy != nil)
                     Button("归档已勾选项目") { installers.archiveChecked() }
                         .keyboardShortcut("a", modifiers: [.command, .shift])
                         .disabled(!installers.canArchive || installers.visibleCheckedCount == 0)
-                } else {
-                    Button("搜索插件库") { model.focusLibrarySearch() }.keyboardShortcut("f")
-                    Button("刷新插件库") { model.refresh() }.keyboardShortcut("r").disabled(model.busy != nil)
                 }
                 Button("安装本地插件…") { model.install() }.keyboardShortcut("o").disabled(model.busy != nil)
                 Button("导出插件清单…") { model.export() }.keyboardShortcut("e", modifiers: [.command, .shift])
             }
         }
+    }
+}
+
+@MainActor
+private struct ShelfPageActions {
+    let model: Model
+    let installers: ShelfModel
+
+    var searchTitle: String {
+        switch model.page {
+        case .installers: "搜索安装包"
+        case .receipts: "搜索安装收据"
+        default: "搜索插件库"
+        }
+    }
+
+    var canSearch: Bool { model.page != .receipts || (!model.scanningReceipts && !model.receipts.isEmpty) }
+
+    func search() {
+        guard canSearch else { return }
+        switch model.page {
+        case .installers: installers.focusSearch()
+        case .receipts: model.receiptSearchRequest = UUID()
+        default: model.focusLibrarySearch()
+        }
+    }
+
+    var refreshTitle: String {
+        switch model.page {
+        case .installers: "刷新管理目录"
+        case .receipts: "刷新插件和安装收据"
+        default: "刷新插件库"
+        }
+    }
+
+    func canRefresh(installerBusy: String?) -> Bool {
+        model.page == .installers ? installerBusy == nil : model.busy == nil
+    }
+
+    func refresh() {
+        if model.page == .installers { installers.refresh() } else { model.refresh() }
     }
 }
 
@@ -154,6 +204,7 @@ private struct ShelfWindow: View, Equatable {
 
     var body: some View {
         @Bindable var m = m
+        let actions = ShelfPageActions(model: m, installers: installers)
         NavigationSplitView {
             Group {
                 if #available(macOS 26, *) { sidebar }
@@ -174,15 +225,12 @@ private struct ShelfWindow: View, Equatable {
                     .help("切换侧边栏（⌃⌘S）")
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                Button("搜索", systemImage: "magnifyingglass") {
-                    if m.page == .installers { installers.focusSearch() } else { m.focusLibrarySearch() }
-                }
-                .help(m.page == .installers ? "搜索安装包（⌘F）" : "搜索插件库（⌘F）")
-                Button("刷新", systemImage: "arrow.clockwise") {
-                    if m.page == .installers { installers.refresh() } else { m.refresh() }
-                }
-                .help(m.page == .installers ? "刷新管理目录（⌘R）" : "刷新插件库（⌘R）")
-                .disabled(m.page == .installers ? installerBusy != nil : m.busy != nil)
+                Button("搜索", systemImage: "magnifyingglass", action: actions.search)
+                    .help(actions.searchTitle + "（⌘F）")
+                    .disabled(!actions.canSearch)
+                Button("刷新", systemImage: "arrow.clockwise", action: actions.refresh)
+                    .help(actions.refreshTitle + "（⌘R）")
+                    .disabled(!actions.canRefresh(installerBusy: installerBusy))
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {

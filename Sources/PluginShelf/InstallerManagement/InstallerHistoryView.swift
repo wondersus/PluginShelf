@@ -51,7 +51,7 @@ struct InstallerHistoryView: View {
 
     private func batchTable(_ batches: [ArchiveBatch]) -> some View {
         Table(batches, selection: $model.selectedBatchID, sortOrder: $model.historySort) {
-            TableColumn(Text("归档时间").shelfType(.label), sortUsing: KeyPathComparator(\ArchiveBatch.date, order: .reverse)) { batch in
+            TableColumn(Text("整理时间").shelfType(.label), sortUsing: KeyPathComparator(\ArchiveBatch.date, order: .reverse)) { batch in
                 HStack(spacing: 9) {
                     ShelfSymbol(name: "archivebox", fill: colors.primaryContainer, ink: colors.onPrimaryContainer, size: 28)
                     Text(batch.date.formatted(date: .numeric, time: .shortened))
@@ -61,7 +61,7 @@ struct InstallerHistoryView: View {
                 .modifier(ShelfRowSelection(selected: batch.id == model.selectedBatchID))
             }
             .width(min: 142, ideal: 240)
-            TableColumn(Text("归档项目").shelfType(.label), sortUsing: KeyPathComparator(\ArchiveBatch.fileCount, order: .reverse)) { batch in
+            TableColumn(Text("项目数量").shelfType(.label), sortUsing: KeyPathComparator(\ArchiveBatch.fileCount, order: .reverse)) { batch in
                 countLabel(batch.fileCount, batch: batch)
             }
             .width(min: 60, ideal: 90)
@@ -76,7 +76,7 @@ struct InstallerHistoryView: View {
         .overlay {
             if batches.isEmpty {
                 ShelfEmptyState(title: "暂无整理记录", symbol: "clock.arrow.circlepath",
-                                description: "首次归档后，可在这里恢复项目。")
+                                description: "归档和移到废纸篓的项目会显示在这里。")
             }
         }
         .modifier(ShelfCard())
@@ -100,7 +100,7 @@ struct InstallerHistoryView: View {
                                     Text(entry.archivedName).shelfType(.supporting).foregroundStyle(colors.muted)
                                         .lineLimit(2).truncationMode(.middle).help("归档名称")
                                 }
-                                Text(entry.isRestored ? "已恢复" : canRestore(entry) ? "在归档中" : "当前位置不可用")
+                                Text(entryStatus(entry))
                                     .shelfType(.supporting).foregroundStyle(colors.muted)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -119,6 +119,13 @@ struct InstallerHistoryView: View {
 
     private func canRestore(_ entry: ArchiveEntry) -> Bool {
         model.snapshot?.canRestore(entry) == true
+    }
+
+    private func entryStatus(_ entry: ArchiveEntry) -> String {
+        if entry.isRestored { return "已恢复" }
+        if entry.isTrashed { return "已移到废纸篓" }
+        if entry.isTrashing { return "废纸篓移动结果待确认" }
+        return canRestore(entry) ? "在归档中" : "当前位置不可用"
     }
 }
 

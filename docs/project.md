@@ -1,10 +1,10 @@
 # PluginShelf 项目指南
 
-此仓库独立维护从 lzc 迁移来的 PluginShelf。开发起点为 1.0.0 构建 30，提交 `024f5ce89be8f1f543aaca5a19d50bdbfff84177`。当前开发分支是 `codex/pluginshelf-development`。保留上游提交作者、`v1.0.0` 和历史标签。独立版从 1.0.1（构建 31）开始。 [上游仓库](https://github.com/simonli41/PluginShelf) · [构建 30 验收](build-30-sidebar-and-memory.md) · [构建 31 验收](build-31-independent.md) · [构建 32 验收](build-32-motion.md) · [构建 33 验收](build-33-toolbar.md) · [构建 34 验收](build-34-identity.md)
+此仓库独立维护从 lzc 迁移来的 PluginShelf。开发起点为 1.0.0 构建 30，提交 `024f5ce89be8f1f543aaca5a19d50bdbfff84177`。当前开发分支是 `codex/pluginshelf-development`。保留上游提交作者、`v1.0.0` 和历史标签。独立版从 1.0.1（构建 31）开始。 [上游仓库](https://github.com/simonli41/PluginShelf) · [构建 30 验收](build-30-sidebar-and-memory.md) · [构建 31 验收](build-31-independent.md) · [构建 32 验收](build-32-motion.md) · [构建 33 验收](build-33-toolbar.md) · [构建 34 验收](build-34-identity.md) · [构建 35 验收](build-35-shortcuts-and-trash.md)
 
 ## 迁移与回滚
 
-- 本机开发位置是 `~/Desktop/Coding/PluginShelf-Independent`。上游 `PluginShelf` 工作目录保留在原位置，其中有此前 v0.4.7 的本机改动。
+- 本机开发位置是 `~/Desktop/Coding/PluginShelf`。上游工作目录连同 `.git`、未提交改动和未跟踪文件备份于 `~/Library/Application Support/PluginShelf Project Backups/Upstream`。
 - 迁移 ZIP 的 562 个清单文件均通过 SHA-256 校验。主仓库由完整 bundle 恢复，已跑 `git fsck --full`。`refs/migration/builds/28` 至 `/30` 保存开发基线。旧草稿可从 `refs/migration/stash/001` 查阅。
 - `upstream` 记录迁移包中的原 GitHub 地址，推送地址为 `file:///dev/null`。本项目使用仓库级 PluginShelf Git 身份，本地验收标签为 `pluginshelf-build-<编号>`。未来独立远端用 `origin`，以维护者明确提供的目标为准。
 - 迁移 ZIP 的 `Archives` 保留历史安装包、性能样本和验收记录。`References` 保留独立 InstallerShelf 和早期识别集成实现，当前 SwiftPM 构建直接使用 `Sources/` 中的代码。

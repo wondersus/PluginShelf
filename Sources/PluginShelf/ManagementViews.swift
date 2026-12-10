@@ -51,7 +51,8 @@ struct ReceiptView: View {
             !m.ignored.contains($0.id) && (m.receiptQuery.isEmpty || $0.id.localizedCaseInsensitiveContains(m.receiptQuery))
         }
         return VStack(alignment: .leading, spacing: 8) {
-            ShelfSearchField(text: $m.receiptQuery, prompt: "查找安装包", label: "查找安装收据")
+            ShelfSearchField(text: $m.receiptQuery, prompt: "查找安装包", label: "查找安装收据",
+                             shortcut: "⌘ F", focusRequest: $m.receiptSearchRequest)
                 .padding(.horizontal, 11).padding(.top, 11)
             if receipts.isEmpty {
                 ShelfEmptyState(title: m.receiptQuery.isEmpty ? "没有可显示的收据" : "没有匹配的收据", symbol: "doc.text.magnifyingglass")

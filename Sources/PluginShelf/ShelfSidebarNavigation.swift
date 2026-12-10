@@ -10,7 +10,7 @@ struct ShelfSidebarNavigation: View {
 
     private static let library = [Page.library, .receipts, .installers]
     private static let maintenance = [Page.vault, .snapshots]
-    private static let order = library + maintenance
+    static let order = library + maintenance
 
     var body: some View {
         ScrollView {

@@ -162,6 +162,137 @@ import Testing
     #expect(try fixture.contents("Desktop Tools.pkg") == "installer")
 }
 
+@Test func trashFromDownloadsKeepsRetainedAndChangedFilesAndCreatesNoArchive() async throws {
+    let fixture = try ShelfFixture()
+    let destination = try fixture.makeTrashFixture()
+    let store = ShelfStore(locations: fixture.locations) { source in
+        try FileManager.default.moveItem(at: source, to: destination.appendingPathComponent(source.lastPathComponent))
+    }
+    try fixture.file("Synth.pkg", contents: "original bytes")
+    try fixture.file("Retained.pkg")
+    try fixture.file("Changing.pkg")
+    let selected = try await store.snapshot().downloads
+    let synth = try #require(selected.first { $0.name == "Synth.pkg" })
+    let retained = try #require(selected.first { $0.name == "Retained.pkg" })
+    try await store.setRetained(true, item: retained)
+    try fixture.file("Changing.pkg", contents: "replacement")
+
+    let moved = try await store.trash(selected + [synth], source: .downloads)
+    #expect(moved.count == 1)
+    #expect(Set(moved.issues.map(\.item)) == ["Retained.pkg", "Changing.pkg"])
+    #expect(try String(contentsOf: destination.appendingPathComponent("Synth.pkg"), encoding: .utf8) == "original bytes")
+    #expect(try fixture.contents("Retained.pkg") == "installer")
+    #expect(try fixture.contents("Changing.pkg") == "replacement")
+    #expect(!FileManager.default.fileExists(atPath: fixture.locations.archive.path))
+    let refreshed = try await fixture.store.snapshot()
+    let batch = try #require(refreshed.history.first)
+    let entry = try #require(batch.entries.first)
+    #expect(batch.id == moved.batchID && batch.entries.count == 1)
+    #expect(entry.isTrashed && !entry.isTrashing && !refreshed.canRestore(entry))
+    #expect(try await fixture.store.restore(batchID: batch.id).count == 0)
+}
+
+@Test func trashFromArchivePreservesFailedItemsAndTheirRestoreRecords() async throws {
+    let fixture = try ShelfFixture()
+    let destination = try fixture.makeTrashFixture()
+    let store = ShelfStore(locations: fixture.locations) { source in
+        if source.lastPathComponent == "Keep in archive.pkg" { throw CocoaError(.fileWriteNoPermission) }
+        try FileManager.default.moveItem(at: source, to: destination.appendingPathComponent(source.lastPathComponent))
+    }
+    try fixture.file("Archived.pkg")
+    try fixture.file("Keep in archive.pkg", contents: "recovery")
+    let filed = try await store.archive(store.snapshot().downloads)
+    let originalBatchID = try #require(filed.batchID)
+    try fixture.archiveFile("Manually filed.pkg")
+    let archived = try await store.snapshot().archived
+
+    let moved = try await store.trash(archived, source: .archive)
+    #expect(moved.count == 2)
+    #expect(moved.issues.map(\.item) == ["Keep in archive.pkg"])
+    #expect(try Set(FileManager.default.contentsOfDirectory(atPath: destination.path)) == ["Archived.pkg", "Manually filed.pkg"])
+    let snapshot = try await fixture.store.snapshot()
+    #expect(snapshot.archived.map(\.name) == ["Keep in archive.pkg"])
+    let original = try #require(snapshot.history.first { $0.id == originalBatchID })
+    let remaining = try #require(original.entries.first { $0.originalName == "Keep in archive.pkg" })
+    #expect(snapshot.canRestore(remaining))
+    #expect(original.entries.first { $0.originalName == "Archived.pkg" }?.isTrashed == true)
+    #expect(snapshot.history.first { $0.id != originalBatchID }?.entries.first?.isTrashed == true)
+    #expect(try await fixture.store.restore(batchID: originalBatchID).count == 1)
+    #expect(try fixture.contents("Keep in archive.pkg") == "recovery")
+}
+
+@Test func trashRechecksEachItemAfterThePreviousMove() async throws {
+    let fixture = try ShelfFixture()
+    let destination = try fixture.makeTrashFixture()
+    try fixture.file("First.pkg")
+    let secondURL = try fixture.file("Second.pkg", contents: "selected")
+    let replacement = try fixture.file("Replacement.txt", contents: "unselected")
+    let original = fixture.base.appendingPathComponent("Original second")
+    let store = ShelfStore(locations: fixture.locations) { source in
+        let manager = FileManager.default
+        if source.lastPathComponent == "First.pkg" {
+            try manager.moveItem(at: secondURL, to: original)
+            try manager.createSymbolicLink(at: secondURL, withDestinationURL: replacement)
+        }
+        try manager.moveItem(at: source, to: destination.appendingPathComponent(source.lastPathComponent))
+    }
+    let selected = try await store.snapshot().downloads.sorted { $0.name < $1.name }
+    let moved = try await store.trash(selected, source: .downloads)
+    #expect(moved.count == 1)
+    #expect(moved.issues.map(\.item) == ["Second.pkg"])
+    #expect(try fixture.contents("Replacement.txt") == "unselected")
+    #expect(try String(contentsOf: original, encoding: .utf8) == "selected")
+    let snapshot = try await fixture.store.snapshot()
+    #expect(snapshot.history.flatMap(\.entries).map(\.originalName) == ["First.pkg"])
+}
+
+@Test func interruptedTrashNeverConfirmsAnItemJustBecauseItIsMissing() async throws {
+    let fixture = try ShelfFixture()
+    try fixture.file("Echo.pkg")
+    let filed = try await fixture.store.archive(fixture.store.snapshot().downloads)
+    let batchID = try #require(filed.batchID)
+    try fixture.changeFirstJournalStatus(to: "trashing", trashOrigin: "archived")
+    let reopened = ShelfStore(locations: fixture.locations)
+    let present = try await reopened.snapshot()
+    let entry = try #require(present.history.first?.entries.first)
+    #expect(present.canRestore(entry))
+    #expect(!entry.isTrashing && !entry.isTrashed)
+
+    let renamed = fixture.base.appendingPathComponent("Moved by another program.pkg")
+    try FileManager.default.moveItem(at: fixture.locations.archive.appendingPathComponent("Echo.pkg"), to: renamed)
+    let missing = try await reopened.snapshot()
+    let interrupted = try #require(missing.history.first?.entries.first)
+    #expect(interrupted.isTrashing && !interrupted.isTrashed && !missing.canRestore(interrupted))
+    #expect(try await reopened.restore(batchID: batchID).count == 0)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_TEST_TRASH"] == "1"))
+func systemTrashReceivesOnlyTheSelectedInstallerFixture() async throws {
+    let fixture = try ShelfFixture()
+    let fixtureID = UUID().uuidString
+    let name = fixtureID + ".pkg"
+    try fixture.file(name, contents: fixtureID)
+    try fixture.file("Other.pkg")
+    let initial = try await fixture.store.snapshot()
+    let selected = try #require(initial.downloads.first { $0.name == name })
+    let store = ShelfStore(locations: fixture.locations) { source in
+        var resultingURL: NSURL?
+        let manager = FileManager.default
+        try manager.trashItem(at: source, resultingItemURL: &resultingURL)
+        let destination = try #require(resultingURL as URL?)
+        let trash = try DiskDirectory(destination.deletingLastPathComponent())
+        let current = try #require(try trash.info(destination.lastPathComponent))
+        #expect(current.identity == selected.identity)
+        #expect(try String(contentsOf: destination, encoding: .utf8) == fixtureID)
+        if current.identity == selected.identity { try manager.removeItem(at: destination) }
+    }
+    let moved = try await store.trash([selected], source: .downloads)
+    #expect(moved.count == 1 && moved.issues.isEmpty)
+    let snapshot = try await store.snapshot()
+    #expect(snapshot.downloads.map(\.name) == ["Other.pkg"])
+    #expect(snapshot.history.first?.entries.first?.isTrashed == true)
+}
+
 @Test func twoInstancesCannotArchiveTheSameSourceTwice() async throws {
     let fixture = try ShelfFixture()
     try fixture.file("Preset Studio.pkg")
@@ -363,11 +494,18 @@ final class ShelfFixture: Sendable {
         try data.write(to: journal, options: .atomic)
     }
 
-    func changeFirstJournalStatus(to status: String) throws {
+    func makeTrashFixture() throws -> URL {
+        let destination = base.appendingPathComponent("Trash fixture", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+        return destination
+    }
+
+    func changeFirstJournalStatus(to status: String, trashOrigin: String? = nil) throws {
         var state = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: journal)) as? [String: Any])
         var batches = try #require(state["batches"] as? [[String: Any]])
         var entries = try #require(batches[0]["entries"] as? [[String: Any]])
         entries[0]["status"] = status
+        if let trashOrigin { entries[0]["trashOrigin"] = trashOrigin }
         batches[0]["entries"] = entries
         state["batches"] = batches
         try writeJournal(JSONSerialization.data(withJSONObject: state))

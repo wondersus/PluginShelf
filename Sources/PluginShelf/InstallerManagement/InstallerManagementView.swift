@@ -66,6 +66,10 @@ struct InstallerManagementView: View {
         .sheet(item: $model.presentedIssues) { notice in
             InstallerIssueSheet(notice: notice)
         }
+        .sheet(item: $model.trashRequest) { request in
+            InstallerTrashConfirmationSheet(request: request)
+                .environmentObject(model)
+        }
     }
 
     private func chooseFolder() {

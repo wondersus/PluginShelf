@@ -6,12 +6,11 @@ struct InstallerFilesView: View {
     @EnvironmentObject private var model: ShelfModel
     @Environment(\.shelfColors) private var colors
     @AppStorage("showInstallerInspector") private var showInspector = true
-    @FocusState private var searchFocused: Bool
     let page: ShelfPage
 
     var body: some View {
         let rows = model.visibleRows
-        let selected = showInspector ? model.selectedItemID.flatMap { id in
+        let selected = showInspector || page == .archive ? model.selectedItemID.flatMap { id in
             rows.first { $0.id == id }?.item
         } : nil
         GeometryReader { geometry in
@@ -24,19 +23,13 @@ struct InstallerFilesView: View {
                     .padding(.trailing, inspectorSpace)
                     .overlay(alignment: .trailing) {
                         ShelfInspectorPresentation(isVisible: showInspector) {
-                            InstallerFileInspector(item: selected, page: page, compact: inspectorWidth < 240)
+                            InstallerFileInspector(item: showInspector ? selected : nil, page: page, compact: inspectorWidth < 240)
                                 .frame(width: inspectorWidth)
                         }
                     }
                 status
                 InstallerFeedback()
-                footer(resultCount: rows.count)
-            }
-        }
-        .onChange(of: model.searchRequest, initial: true) { _, request in
-            if request != nil {
-                searchFocused = true
-                model.searchRequest = nil
+                footer(resultCount: rows.count, selected: selected)
             }
         }
         .onChange(of: model.visibleFileIDs, initial: true) { _, ids in
@@ -48,7 +41,7 @@ struct InstallerFilesView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 ShelfSearchField(text: $model.query, prompt: "搜索安装包名称", label: "搜索安装包",
-                                 shortcut: "⌘ F", focus: $searchFocused)
+                                 shortcut: "⌘ F", focusRequest: $model.searchRequest)
                 if model.format.category == .compressed { compressionMenu }
                 if page == .inbox && model.format != .audioPlugins {
                     ShelfMenu(title: scopeTitle(model.scope), symbol: model.scope.symbol, active: model.scope != .ready) {
@@ -190,10 +183,14 @@ struct InstallerFilesView: View {
                     Divider()
                     Button(item.isRetained ? "重新纳入" : model.retainAction) { model.toggleRetained(item) }
                         .disabled(model.busy != nil || model.snapshot?.journalWarning != nil)
-                } else if let origin = item.origin {
+                } else {
                     Divider()
-                    Button(model.restoreAction) { model.restore(batchID: origin.batchID, entryID: origin.entryID) }
-                        .disabled(model.busy != nil || model.snapshot?.journalWarning != nil)
+                    if let origin = item.origin {
+                        Button(model.restoreAction) { model.restore(batchID: origin.batchID, entryID: origin.entryID) }
+                            .disabled(model.busy != nil || model.snapshot?.journalWarning != nil)
+                    }
+                    Button("移到废纸篓…", role: .destructive) { model.requestTrash([item], from: .archive) }
+                        .disabled(!model.canTrash(from: .archive))
                 }
             }
         } primaryAction: { ids in
@@ -276,7 +273,7 @@ struct InstallerFilesView: View {
         }
     }
 
-    private func footer(resultCount: Int) -> some View {
+    private func footer(resultCount: Int, selected: InstallerItem?) -> some View {
         let checked = model.visibleCheckedCount
         let eligible = model.visibleEligibleCount
         return HStack(spacing: 8) {
@@ -298,6 +295,12 @@ struct InstallerFilesView: View {
                         .help("只影响当前列表中的勾选项")
                 }
                 if showsChecks {
+                    Button("移到废纸篓…", systemImage: "trash") {
+                        model.requestTrash(model.checkedItems, from: .downloads)
+                    }
+                    .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
+                    .disabled(checked == 0 || !model.canTrash(from: .downloads))
+                    .help("将当前勾选的安装包移到系统废纸篓")
                     Button(checked > 0 ? "归档 \(checked) 项" : "归档已勾选项", systemImage: "archivebox") {
                         model.archiveChecked()
                     }
@@ -305,6 +308,13 @@ struct InstallerFilesView: View {
                     .disabled(checked == 0 || !model.canArchive)
                     .help("移动到「\(model.folderName)」里的「\(model.locations.archive.lastPathComponent)」（⇧⌘A）")
                 }
+            } else if page == .archive {
+                Button("移到废纸篓…", systemImage: "trash") {
+                    if let selected { model.requestTrash([selected], from: .archive) }
+                }
+                .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
+                .disabled(selected == nil || !model.canTrash(from: .archive))
+                .help("将选中的归档项目移到系统废纸篓")
             }
         }
         .padding(.leading, 14).padding(.trailing, 7).padding(.vertical, 6)

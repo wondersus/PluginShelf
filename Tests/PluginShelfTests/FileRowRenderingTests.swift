@@ -119,7 +119,7 @@ func fileRowsKeepVisibleSelectionAndCenteredText() async throws {
     model.page = .installers
     try await Task.sleep(for: .milliseconds(260))
     for (page, name, header, count) in [(ShelfPage.inbox, "inbox", "名称", inboxCount),
-                                       (.archive, "archive", "名称", 2), (.history, "history", "归档时间", 2)] {
+                                       (.archive, "archive", "名称", 2), (.history, "history", "整理时间", 2)] {
         installers.page = page
         try await Task.sleep(for: .milliseconds(270))
         let list = try table(header: header, count: count)

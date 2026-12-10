@@ -154,20 +154,49 @@ func installerNavigationAndActionsInSameWindow() async throws {
     #expect(window.attachedSheet == nil && installers.recognitionReport == nil)
     let newItem = try #require(installers.snapshot?.downloads.first { $0.name == named.lastPathComponent })
     installers.setChecked(false, for: newItem)
+    installers.setChecked(true, for: extra)
+    window.setContentSize(NSSize(width: 890, height: 620))
+    try await Task.sleep(for: .milliseconds(300))
+    try press(suffix: "移到废纸篓")
+    try await Task.sleep(for: .milliseconds(300))
+    let trashSheet = try #require(window.attachedSheet)
+    let trash = try #require(installers.trashRequest)
+    #expect(trash.source == .downloads)
+    #expect(Set(trash.items.map(\.name)) == [file.lastPathComponent, larger.lastPathComponent])
+    let trashText = try fixtureWindowLabels(trashSheet).map(\.string).joined().filter { !$0.isWhitespace }
+    #expect(trashText.contains("将2项移到废纸篓") && trashText.contains("下载"))
+    #expect(fm.fileExists(atPath: file.path) && fm.fileExists(atPath: larger.path))
+    try press(suffix: "取消", in: trashSheet)
+    try await Task.sleep(for: .milliseconds(350))
+    #expect(window.attachedSheet == nil && installers.trashRequest == nil)
+    #expect(fm.fileExists(atPath: file.path) && fm.fileExists(atPath: larger.path))
+    #expect(installers.snapshot?.history.isEmpty == true)
+    installers.setChecked(false, for: extra)
     try await Task.sleep(for: .milliseconds(150))
     try press(suffix: "归档 1 项")
     try await Task.sleep(for: .milliseconds(400))
     #expect(!fm.fileExists(atPath: file.path))
+    window.setContentSize(NSSize(width: 1190, height: 740))
+    try await Task.sleep(for: .milliseconds(300))
     try press(suffix: "已归档")
     try await Task.sleep(for: .milliseconds(250))
     _ = try await clickHeader("格式")
     #expect(installers.page == .archive && installers.order == .format)
+    try press(suffix: "移到废纸篓")
+    try await Task.sleep(for: .milliseconds(300))
+    let archiveTrashSheet = try #require(window.attachedSheet)
+    let archiveTrash = try #require(installers.trashRequest)
+    #expect(archiveTrash.source == .archive && archiveTrash.items.map(\.name) == [file.lastPathComponent])
+    try press(suffix: "取消", in: archiveTrashSheet)
+    try await Task.sleep(for: .milliseconds(350))
+    #expect(window.attachedSheet == nil && installers.trashRequest == nil)
+    #expect(fm.fileExists(atPath: installers.locations.archive.appendingPathComponent(file.lastPathComponent).path))
     try press(suffix: "整理记录")
     try await Task.sleep(for: .milliseconds(300))
     #expect(installers.page == .history && plugins.page == .installers)
-    let historyTable = try await clickHeader("归档项目")
+    let historyTable = try await clickHeader("项目数量")
     let direction = try #require(historyTable.sortDescriptors.first).ascending
-    _ = try await clickHeader("归档项目")
+    _ = try await clickHeader("项目数量")
     #expect(historyTable.sortDescriptors.first?.ascending != direction)
     try press(suffix: "销本批")
     try await Task.sleep(for: .milliseconds(350))
@@ -226,19 +255,7 @@ func installerNavigationAndActionsInSameWindow() async throws {
 @MainActor
 func pressFixtureButton(_ suffix: String, in clickWindow: NSWindow, leading: CGFloat? = nil) throws {
     let host = try #require(clickWindow.contentView)
-    host.layoutSubtreeIfNeeded()
-    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-    host.cacheDisplay(in: host.bounds, to: bitmap)
-    let image = try #require(bitmap.cgImage)
-    let request = VNRecognizeTextRequest()
-    request.recognitionLevel = .accurate
-    request.recognitionLanguages = ["zh-Hans", "en-US"]
-    request.usesLanguageCorrection = false
-    try VNImageRequestHandler(cgImage: image).perform([request])
-    let labels = (request.results ?? []).filter { observation in
-        if let leading { return observation.boundingBox.midX * host.bounds.width < leading }
-        return true
-    }.compactMap { $0.topCandidates(1).first }
+    let labels = try fixtureWindowLabels(clickWindow, leading: leading)
     func normalized(_ label: String) -> String {
         label.filter { !$0.isWhitespace && !".…⋯•·".contains($0) }
     }
@@ -255,4 +272,22 @@ func pressFixtureButton(_ suffix: String, in clickWindow: NSWindow, leading: CGF
             eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
         clickWindow.sendEvent(event)
     }
+}
+
+@MainActor
+private func fixtureWindowLabels(_ window: NSWindow, leading: CGFloat? = nil) throws -> [VNRecognizedText] {
+    let host = try #require(window.contentView)
+    host.layoutSubtreeIfNeeded()
+    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+    host.cacheDisplay(in: host.bounds, to: bitmap)
+    let image = try #require(bitmap.cgImage)
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.recognitionLanguages = ["zh-Hans", "en-US"]
+    request.usesLanguageCorrection = false
+    try VNImageRequestHandler(cgImage: image).perform([request])
+    return (request.results ?? []).filter { observation in
+        if let leading { return observation.boundingBox.midX * host.bounds.width < leading }
+        return true
+    }.compactMap { $0.topCandidates(1).first }
 }

@@ -6,7 +6,6 @@ struct LibraryView: View {
     @Environment(Model.self) private var m
     @Environment(\.shelfColors) private var colors
     @AppStorage("shelfInspector") private var showInspector = true
-    @FocusState private var searchFocused: Bool
     @State private var editItem: CatalogItem?
     @State private var familyItem: CatalogItem?
     @State private var saveSearch = false
@@ -41,12 +40,6 @@ struct LibraryView: View {
             let inspectorSpace = showInspector ? CatalogColumns.inspectorWidth(in: width) + ShelfMetrics.gap : 0
             return LayoutMode(stackedFilters: width < 700, compactTable: width - inspectorSpace < 716)
         } action: { layout = $0 }
-        .onChange(of: m.librarySearchRequest, initial: true) { _, request in
-            if request != nil {
-                searchFocused = true
-                m.librarySearchRequest = nil
-            }
-        }
         .sheet(item: $editItem) { item in ClassificationSheet(item: item).environment(m) }
         .sheet(item: $familyItem) { item in
             FamilySheet(item: item, rows: catalog.membersOfFamily(item.familyKey)).environment(m)
@@ -129,7 +122,7 @@ struct LibraryView: View {
     private var searchField: some View {
         @Bindable var m = m
         return ShelfSearchField(text: $m.query, prompt: "搜索名称、厂商、插件 ID", label: "搜索插件库",
-                         shortcut: "⌘ F", focus: $searchFocused)
+                                shortcut: "⌘ F", focusRequest: $m.librarySearchRequest)
     }
 
     private func filterMenus(_ vendors: [String]) -> some View {

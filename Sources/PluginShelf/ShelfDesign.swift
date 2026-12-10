@@ -1,3 +1,4 @@
+import AppKit
 import RackCore
 import SwiftUI
 
@@ -319,32 +320,35 @@ struct ShelfMenu<Choices: View>: View {
 
 struct ShelfSearchField: View {
     @Environment(\.shelfColors) private var colors
-    @FocusState private var localFocus: Bool
+    @FocusState private var editing: Bool
+    @State private var selection: TextSelection?
     @Binding var text: String
     let prompt: String
     let label: String
     var shortcut: String? = nil
-    var focus: FocusState<Bool>.Binding? = nil
+    var focusRequest: Binding<UUID?>? = nil
 
     var body: some View {
-        let editing = focus ?? $localFocus
         let shape = Capsule(style: .circular)
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium))
                 .foregroundStyle(colors.muted).accessibilityHidden(true)
-            TextField("", text: $text, prompt: Text(prompt).foregroundStyle(colors.muted))
+            TextField("", text: $text, selection: $selection, prompt: Text(prompt).foregroundStyle(colors.muted))
                 .textFieldStyle(.plain)
                 .shelfType(.body)
                 .foregroundStyle(colors.ink)
-                .focused(editing)
+                .focused($editing)
                 .accessibilityLabel(label)
+                .onKeyPress(.escape, phases: .down) { press in
+                    guard focusRequest != nil, editing, !text.isEmpty, !hasMarkedText,
+                          press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else { return .ignored }
+                    clearText()
+                    return .handled
+                }
             if shortcut != nil || !text.isEmpty {
                 Group {
                     if !text.isEmpty {
-                        Button {
-                            text = ""
-                            editing.wrappedValue = true
-                        } label: { Image(systemName: "xmark.circle.fill") }
+                        Button(action: clearText) { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(ShelfButtonStyle(.quiet, compact: true, iconOnly: true))
                             .accessibilityLabel("清空" + label)
                     } else if let shortcut {
@@ -362,9 +366,25 @@ struct ShelfSearchField: View {
         .frame(height: ShelfMetrics.inputHeight)
         .background {
             shape.fill(colors.containerHigh)
-            shape.strokeBorder(editing.wrappedValue ? colors.primary : colors.controlOutline,
-                               lineWidth: editing.wrappedValue ? ShelfMetrics.focusedBorderWidth : colors.controlBorderWidth)
+            shape.strokeBorder(editing ? colors.primary : colors.controlOutline,
+                               lineWidth: editing ? ShelfMetrics.focusedBorderWidth : colors.controlBorderWidth)
         }
+        .onChange(of: focusRequest?.wrappedValue, initial: true) { _, request in
+            guard request != nil else { return }
+            focusRequest?.wrappedValue = nil
+            guard !hasMarkedText else { return }
+            editing = true
+            if !text.isEmpty { selection = TextSelection(range: text.startIndex..<text.endIndex) }
+        }
+    }
+
+    private var hasMarkedText: Bool {
+        (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() == true
+    }
+
+    private func clearText() {
+        text = ""
+        editing = true
     }
 }
 
