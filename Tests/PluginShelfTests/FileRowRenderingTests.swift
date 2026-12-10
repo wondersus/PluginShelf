@@ -145,6 +145,8 @@ func fileRowsKeepVisibleSelectionAndCenteredText() async throws {
     window.setContentSize(NSSize(width: 890, height: 560))
     try await Task.sleep(for: .milliseconds(230))
     let compact = try table(header: "名称", count: inboxCount)
+    let checkColumn = try #require(compact.tableColumns.first { $0.title == "勾选" })
+    #expect(checkColumn.width <= 40, "勾选列宽为 \(checkColumn.width) 点")
     let relocated = try #require(installers.visibleRows.firstIndex { $0.id == firstID })
     #expect(relocated == inboxCount - 1)
     compact.scrollRowToVisible(relocated)
