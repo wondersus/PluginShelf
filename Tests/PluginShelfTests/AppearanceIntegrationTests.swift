@@ -100,6 +100,7 @@ private struct PaletteProbe: View {
             for (name, foreground, background, minimum) in [
                 ("窗体正文", colors.ink, colors.surface, 4.5),
                 ("窗体顶栏", colors.ink, colors.toolbarSurface, 4.5),
+                ("顶栏与侧栏底色", colors.toolbarSurface, colors.container, 1.2),
                 ("次要正文", colors.muted, colors.panel, 4.5),
                 ("侧栏文字", colors.muted, colors.container, 4.5),
                 ("主要按钮", colors.onPrimary, colors.primary, 4.5),

@@ -15,7 +15,7 @@ struct ShelfColors: Equatable {
     }
 
     var surface: Color { tone(0xF1F6F6, 0x10181F) }
-    var toolbarSurface: Color { tone(0xE0ECEE, 0x1F2F3A) }
+    var toolbarSurface: Color { tone(0xC8D9DF, 0x304B5B) }
     var panel: Color { tone(0xFCFDFB, 0x19252E) }
     var container: Color { tone(0xE6EFF0, 0x20313B) }
     var containerHigh: Color { tone(0xDFEBED, 0x293C48) }
