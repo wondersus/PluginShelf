@@ -77,6 +77,14 @@ struct PluginShelfApp: App {
                     Button(page.rawValue) { model.page = page }
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
                 }
+                if model.page == .installers {
+                    Divider()
+                    ForEach(Array(ShelfPage.allCases.enumerated()), id: \.element) { index, page in
+                        Button(page.rawValue) { actions.navigateInstallers(to: page) }
+                            .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command, .option])
+                            .disabled(!actions.canUseInstallerCommands)
+                    }
+                }
             }
             CommandMenu("插件") {
                 Button(actions.searchTitle, action: actions.search)
@@ -86,9 +94,9 @@ struct PluginShelfApp: App {
                     .keyboardShortcut("r")
                     .disabled(!actions.canRefresh(installerBusy: installers.busy))
                 if model.page == .installers {
-                    Button("归档已勾选项目") { installers.archiveChecked() }
+                    Button("归档已勾选项目", action: actions.archiveInstallers)
                         .keyboardShortcut("a", modifiers: [.command, .shift])
-                        .disabled(!installers.canArchive || installers.visibleCheckedCount == 0)
+                        .disabled(!actions.canArchiveInstallers)
                 }
                 Button("安装本地插件…") { model.install() }.keyboardShortcut("o").disabled(model.busy != nil)
                 Button("导出插件清单…") { model.export() }.keyboardShortcut("e", modifiers: [.command, .shift])
@@ -110,7 +118,30 @@ private struct ShelfPageActions {
         }
     }
 
-    var canSearch: Bool { model.page != .receipts || (!model.scanningReceipts && !model.receipts.isEmpty) }
+    var canUseInstallerCommands: Bool {
+        model.page == .installers && installers.recognitionReport == nil &&
+            installers.presentedIssues == nil && installers.trashRequest == nil
+    }
+
+    var canArchiveInstallers: Bool {
+        canUseInstallerCommands && installers.canArchive && installers.visibleCheckedCount > 0
+    }
+
+    var canSearch: Bool {
+        switch model.page {
+        case .installers: canUseInstallerCommands && installers.loadError == nil
+        case .receipts: !model.scanningReceipts && !model.receipts.isEmpty
+        default: true
+        }
+    }
+
+    func navigateInstallers(to page: ShelfPage) {
+        if canUseInstallerCommands { installers.page = page }
+    }
+
+    func archiveInstallers() {
+        if canArchiveInstallers { installers.archiveChecked() }
+    }
 
     func search() {
         guard canSearch else { return }
@@ -130,10 +161,11 @@ private struct ShelfPageActions {
     }
 
     func canRefresh(installerBusy: String?) -> Bool {
-        model.page == .installers ? installerBusy == nil : model.busy == nil
+        model.page == .installers ? canUseInstallerCommands && installerBusy == nil : model.busy == nil
     }
 
     func refresh() {
+        guard canRefresh(installerBusy: installers.busy) else { return }
         if model.page == .installers { installers.refresh() } else { model.refresh() }
     }
 }

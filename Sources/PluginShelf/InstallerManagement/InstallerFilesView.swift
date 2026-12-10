@@ -1,3 +1,4 @@
+import AppKit
 import InstallerShelfCore
 import InstallerShelfWorkflow
 import SwiftUI
@@ -171,6 +172,13 @@ struct InstallerFilesView: View {
         .tableStyle(.inset)
         .alternatingRowBackgrounds(.disabled)
         .scrollContentBackground(.hidden)
+        .background {
+            InstallerFileKeyboard { action, index in
+                handleShortcut(action, at: index, in: rows)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
         .overlay {
             if rows.isEmpty { emptyState }
         }
@@ -178,6 +186,7 @@ struct InstallerFilesView: View {
         .contextMenu(forSelectionType: String.self) { ids in
             if let item = rows.first(where: { ids.contains($0.id) })?.item {
                 Button("在 Finder 中显示") { model.reveal(item, on: page) }
+                Button("复制文件") { copyInstallerFile(model.itemURL(item, on: page)) }
                 Button("复制路径") { model.copyPath(item, on: page) }
                 if page == .inbox {
                     Divider()
@@ -196,6 +205,34 @@ struct InstallerFilesView: View {
         } primaryAction: { ids in
             if let item = rows.first(where: { ids.contains($0.id) })?.item { model.reveal(item, on: page) }
         }
+    }
+
+    private func handleShortcut(_ action: InstallerFileKeyboard.Action, at index: Int, in rows: [InstallerFileRow]) -> Bool {
+        guard model.page == page else { return false }
+        if action == .checkAll {
+            guard showsChecks else { return false }
+            if !selectionLocked && model.visibleCheckedCount < model.visibleEligibleCount {
+                model.toggleAll(model.visibleItems)
+            }
+            return true
+        }
+        if action == .toggleCheck && !showsChecks { return false }
+        guard rows.indices.contains(index), rows[index].id == model.selectedItemID else { return true }
+        let item = rows[index].item
+        switch action {
+        case .checkAll: break
+        case .toggleCheck:
+            if !selectionLocked && !item.isRetained { model.setChecked(!model.isChecked(item), for: item) }
+        case .reveal:
+            model.reveal(item, on: page)
+        case .copyFile:
+            copyInstallerFile(model.itemURL(item, on: page))
+        case .copyPath:
+            model.copyPath(item, on: page)
+        case .trash:
+            if !item.isRetained { model.requestTrash([item], from: page == .archive ? .archive : .downloads) }
+        }
+        return true
     }
 
     private func rowValue(_ value: String, _ item: InstallerItem) -> some View {
@@ -292,7 +329,7 @@ struct InstallerFilesView: View {
                     Button(checked == eligible ? "取消全选" : "全选结果") { model.toggleAll(model.visibleItems) }
                         .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
                         .disabled(selectionLocked)
-                        .help("只影响当前列表中的勾选项")
+                        .help("只影响当前列表中的勾选项，按 ⌘A 全选可整理的结果")
                 }
                 if showsChecks {
                     Button("移到废纸篓…", systemImage: "trash") {
@@ -320,6 +357,74 @@ struct InstallerFilesView: View {
         .padding(.leading, 14).padding(.trailing, 7).padding(.vertical, 6)
         .frame(minHeight: 50)
         .modifier(ShelfCard(toned: true))
+    }
+}
+
+@MainActor
+@discardableResult
+func copyInstallerFile(_ url: URL, to pasteboard: NSPasteboard = .general) -> Bool {
+    pasteboard.clearContents()
+    return pasteboard.writeObjects([url as NSURL])
+}
+
+private struct InstallerFileKeyboard: NSViewRepresentable {
+    enum Action {
+        case checkAll, toggleCheck, reveal, copyFile, copyPath, trash
+
+        init?(event: NSEvent) {
+            let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+            switch (modifiers, event.charactersIgnoringModifiers?.lowercased()) {
+            case (.command, "a"): self = .checkAll
+            case ([], " "): self = .toggleCheck
+            case ([], "\r"), ([], "\u{3}"): self = .reveal
+            case (.command, "c"): self = .copyFile
+            case ([.command, .option], "c"): self = .copyPath
+            case (.command, "\u{7f}"): self = .trash
+            default:
+                guard modifiers == .command, event.specialKey == .downArrow else { return nil }
+                self = .reveal
+            }
+        }
+    }
+
+    let invoke: (Action, Int) -> Bool
+
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+
+    func updateNSView(_ anchor: Anchor, context: Context) { anchor.invoke = invoke }
+
+    static func dismantleNSView(_ anchor: Anchor, coordinator: ()) { anchor.stopMonitoring() }
+
+    final class Anchor: NSView {
+        var invoke: ((Action, Int) -> Bool)?
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stopMonitoring()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                self?.handle(event) == true ? nil : event
+            }
+        }
+
+        deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
+
+        func stopMonitoring() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        private func handle(_ event: NSEvent) -> Bool {
+            // Only the installer file list owns these keys. Field editors and other tables keep their native bindings.
+            guard let window, event.window === window, window.attachedSheet == nil,
+                  !isHiddenOrHasHiddenAncestor, let action = Action(event: event),
+                  let table = window.firstResponder as? NSTableView, table.isEnabled,
+                  let scroll = table.enclosingScrollView, !table.isHiddenOrHasHiddenAncestor,
+                  convert(bounds, to: nil).insetBy(dx: -2, dy: -2).contains(scroll.convert(scroll.bounds, to: nil))
+            else { return false }
+            return event.isARepeat || invoke?(action, table.selectedRow) == true
+        }
     }
 }
 
