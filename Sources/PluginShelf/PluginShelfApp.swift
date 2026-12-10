@@ -238,12 +238,10 @@ private struct ShelfWindow: View, Equatable {
         @Bindable var m = m
         let actions = ShelfPageActions(model: m, installers: installers)
         NavigationSplitView {
-            Group {
-                if #available(macOS 26, *) { sidebar }
-                else { sidebar.background(colors.container) }
-            }
-            .toolbar(removing: .sidebarToggle)
-            .navigationSplitViewColumnWidth(min: 164, ideal: 198, max: 246)
+            sidebar
+                .background(colors.container, ignoresSafeAreaEdges: .vertical)
+                .toolbar(removing: .sidebarToggle)
+                .navigationSplitViewColumnWidth(min: 164, ideal: 198, max: 246)
         } detail: {
             ShelfPageViewport(page: m.page, installerPage: m.page == .installers ? installerPage : nil,
                               model: m, installers: installers, sidebarToggle: sidebarToggle,
