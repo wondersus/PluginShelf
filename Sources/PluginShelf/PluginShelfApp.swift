@@ -276,6 +276,8 @@ private struct ShelfWindow: View, Equatable {
                 .accessibilityValue(appearance.title)
             }
         }
+        .toolbarBackground(colors.toolbarSurface, for: .windowToolbar)
+        .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
         .shelfType(.body)
         .tint(colors.primary)
         .onReceive(installers.$page.removeDuplicates()) { installerPage = $0 }

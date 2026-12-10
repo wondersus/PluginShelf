@@ -6,7 +6,7 @@
 
 - 本机开发位置是 `~/Desktop/Coding/PluginShelf`。上游工作目录连同 `.git`、未提交改动和未跟踪文件备份于 `~/Library/Application Support/PluginShelf Project Backups/Upstream`。
 - 迁移 ZIP 的 562 个清单文件均通过 SHA-256 校验。主仓库由完整 bundle 恢复，已跑 `git fsck --full`。`refs/migration/builds/28` 至 `/30` 保存开发基线。旧草稿可从 `refs/migration/stash/001` 查阅。
-- `upstream` 记录迁移包中的原 GitHub 地址，推送地址为 `file:///dev/null`。本项目使用仓库级 PluginShelf Git 身份，本地验收标签为 `pluginshelf-build-<编号>`。未来独立远端用 `origin`，以维护者明确提供的目标为准。
+- `upstream` 记录迁移包中的原 GitHub 地址，推送地址为 `file:///dev/null`。`origin` 指向独立维护的 `wondersus/PluginShelf`。本项目使用仓库级 PluginShelf Git 身份，本地验收标签为 `pluginshelf-build-<编号>`，公开发行标签采用 `v<版本号>`。 [独立仓库](https://github.com/wondersus/PluginShelf)
 - 迁移 ZIP 的 `Archives` 保留历史安装包、性能样本和验收记录。`References` 保留独立 InstallerShelf 和早期识别集成实现，当前 SwiftPM 构建直接使用 `Sources/` 中的代码。
 - 需要回滚候选源码时，从 `refs/migration/builds/30` 开独立检出。对已暂存、归档的真实文件，使用拥有相应日志的应用版本恢复。
 
