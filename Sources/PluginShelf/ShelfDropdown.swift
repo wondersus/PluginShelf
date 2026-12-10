@@ -116,6 +116,11 @@ private struct ShelfDropdownAnchor: NSViewRepresentable {
     private final class AnchorView: NSView {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+        override func viewDidHide() {
+            super.viewDidHide()
+            ShelfDropdown.current(for: self)?.dismiss(immediately: true)
+        }
+
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             if newWindow !== window { ShelfDropdown.current(for: self)?.dismiss(immediately: true) }
             super.viewWillMove(toWindow: newWindow)

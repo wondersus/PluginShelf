@@ -10,7 +10,7 @@
 
 ## 分支来源与本地安装
 
-本项目独立维护，源自 lzc 的 PluginShelf 1.0.0 构建 30。当前开发版本为 1.2.2（构建 41）。 [项目与上游记录](docs/project.md)
+本项目独立维护，源自 lzc 的 PluginShelf 1.0.0 构建 30。当前开发版本为 1.2.3（构建 42）。 [项目与上游记录](docs/project.md)
 
 按下文命令生成通用 ZIP，在 Finder 解压并打开 `PluginShelf.app`。两个版本各自保存偏好设置、恢复记录和安装包归档，并扫描系统的标准插件目录。 [运行数据与共存](docs/project.md#运行数据)
 

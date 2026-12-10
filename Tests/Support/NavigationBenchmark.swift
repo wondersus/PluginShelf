@@ -205,6 +205,15 @@ private final class NavigationProbe: NSObject, NSApplicationDelegate {
             try await Task.sleep(for: .milliseconds(320))
             if idleSeconds != nil { memorySamples.append(try memorySample(stage: "rapid-round-\(round)", began: began)) }
         }
+        if ProcessInfo.processInfo.environment["PLUGIN_SHELF_NAVIGATION_DWELL"] == "1" {
+            let readingRoute: [Page] = [.library, .receipts, .library, .receipts,
+                                        .installers, .receipts, .installers, .receipts]
+            try await Task.sleep(for: .milliseconds(1_150))
+            for page in readingRoute {
+                try navigate(page, at: points, scenario: "dwell")
+                try await Task.sleep(for: .milliseconds(1_150))
+            }
+        }
         if idleSeconds != nil, ProcessInfo.processInfo.environment["PLUGIN_SHELF_MEMORY_ALTERNATE"] == "1" {
             for pair in 1...25 {
                 for page in [Page.library, .receipts] {

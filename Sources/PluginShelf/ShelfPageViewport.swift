@@ -33,9 +33,10 @@ struct ShelfPageViewport: NSViewRepresentable {
         private var inactiveSince: [Page: DispatchTime] = [:]
         private var cachedInstallerPage: ShelfPage?
         private let cover = CALayer()
-        private var idleEviction: DispatchWorkItem?
         private var inactiveEviction: DispatchWorkItem?
         private var inactiveDeadline: DispatchTime?
+        private var needsAllocatorRelief = false
+        private static let navigationBurst: DispatchTimeInterval = .milliseconds(700)
         private static let inactiveLifetime: DispatchTimeInterval = .seconds(5)
         private var pressure: DispatchSourceMemoryPressure?
         private var scrollPositions: [ScrollRoute: [ScrollPosition]] = [:]
@@ -81,7 +82,6 @@ struct ShelfPageViewport: NSViewRepresentable {
 
         deinit {
             pressure?.cancel()
-            idleEviction?.cancel()
             inactiveEviction?.cancel()
             pendingScrollRestore?.cancel()
         }
@@ -165,15 +165,6 @@ struct ShelfPageViewport: NSViewRepresentable {
             if !reused, let positions = scrollPositions[route], !positions.isEmpty {
                 restore(positions, in: next)
             }
-            idleEviction?.cancel()
-            if cached.count > 1 {
-                // Keep rapid back-and-forth navigation warm, then release its
-                // hidden view graphs, tables, and rendering layers together.
-                let eviction = DispatchWorkItem { [weak self] in self?.discardInactivePages() }
-                idleEviction = eviction
-                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(700), execute: eviction)
-            }
-
             if hadPage, !reduceMotion, window?.inLiveResize == false,
                cover.animation(forKey: ShelfMotion.pageArrivalKey) == nil {
                 updateCoverFrame(visibleBounds)
@@ -311,8 +302,19 @@ struct ShelfPageViewport: NSViewRepresentable {
         }
 
 
+        private func inactiveDeadlines() -> [(Page, DispatchTime)] {
+            guard let recent = inactiveSince.max(by: { $0.value < $1.value }) else { return [] }
+            let idle = recent.value + Self.navigationBurst
+            // A reading pause keeps the previous page ready. Older pages only
+            // stay attached during rapid navigation, with the same expiry cap.
+            return inactiveSince.map { page, since in
+                let expiry = since + Self.inactiveLifetime
+                return (page, page == recent.key ? expiry : min(expiry, idle))
+            }
+        }
+
         private func scheduleInactiveEviction() {
-            let deadline = inactiveSince.values.min().map { $0 + Self.inactiveLifetime }
+            let deadline = inactiveDeadlines().map(\.1).min()
             guard deadline != inactiveDeadline else { return }
             inactiveEviction?.cancel()
             inactiveDeadline = deadline
@@ -325,21 +327,18 @@ struct ShelfPageViewport: NSViewRepresentable {
 
         private func discardExpiredPages() {
             let now = DispatchTime.now()
-            let expired = inactiveSince.keys.filter { page in
-                inactiveSince[page].map { $0 + Self.inactiveLifetime <= now } ?? false
-            }
-            for page in expired {
+            let previousCount = inactiveSince.count
+            for (page, deadline) in inactiveDeadlines() where deadline <= now {
                 cached.removeValue(forKey: page)?.removeFromSuperview()
                 inactiveSince[page] = nil
             }
+            relieveAllocatorWhenIdle(afterParking: previousCount)
             inactiveDeadline = nil
             inactiveEviction = nil
             scheduleInactiveEviction()
         }
 
         private func discardInactivePages() {
-            idleEviction?.cancel()
-            idleEviction = nil
             inactiveSince.removeAll()
             scheduleInactiveEviction()
             let previousCount = cached.count
@@ -350,10 +349,15 @@ struct ShelfPageViewport: NSViewRepresentable {
                 for host in cached.values { host.removeFromSuperview() }
                 cached.removeAll()
             }
-            if previousCount - cached.count >= 2 {
-                DispatchQueue.global(qos: .utility).async {
-                    _ = malloc_zone_pressure_relief(nil, 0)
-                }
+            relieveAllocatorWhenIdle(afterParking: previousCount - cached.count)
+        }
+
+        private func relieveAllocatorWhenIdle(afterParking count: Int) {
+            needsAllocatorRelief = needsAllocatorRelief || count >= 2
+            guard needsAllocatorRelief, inactiveSince.isEmpty else { return }
+            needsAllocatorRelief = false
+            DispatchQueue.global(qos: .utility).async {
+                _ = malloc_zone_pressure_relief(nil, 0)
             }
         }
 

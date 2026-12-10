@@ -15,7 +15,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 SWIFT_PROJECT = ROOT / "scripts" / "swift-project.sh"
 MODULES = ("RackCore", "InstallerShelfCore", "InstallerShelfWorkflow", "PluginShelf")
-SCENARIOS = ("first", "steady", "rapid", "alternate")
+SCENARIOS = ("first", "steady", "rapid", "dwell", "alternate")
 OBSERVATION_SECONDS = 0.25
 
 
@@ -161,6 +161,8 @@ def main():
     parser.add_argument("--revision", help="Revision label for a source tree exported with git archive.")
     parser.add_argument("--rounds", type=int, default=3,
                         help="Ten clicks per navigation round or one close/open pair for the sidebar.")
+    parser.add_argument("--dwell", action="store_true",
+                        help="Add eight page switches separated by 1.15 seconds of reading time.")
     parser.add_argument("--sidebar-reveal", action="store_true",
                         help="Measure opening and closing with the window's native toolbar action.")
     parser.add_argument("--reduce-motion", action="store_true",
@@ -176,6 +178,8 @@ def main():
         parser.error("--reduce-motion requires --sidebar-reveal")
     if options.require_matched_edges and not options.sidebar_reveal:
         parser.error("--require-matched-edges requires --sidebar-reveal")
+    if options.dwell and options.sidebar_reveal:
+        parser.error("--dwell measures page navigation and cannot be combined with --sidebar-reveal")
     output = options.output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     log_path = output.with_suffix(".log")
@@ -187,10 +191,14 @@ def main():
             build_probe(options, executable, log)
             env = os.environ.copy()
             env.pop("PLUGIN_SHELF_SIDEBAR_REDUCE_MOTION", None)
+            env.pop("PLUGIN_SHELF_NAVIGATION_DWELL", None)
             if options.reduce_motion:
                 env["PLUGIN_SHELF_SIDEBAR_REDUCE_MOTION"] = "1"
+            if options.dwell:
+                env["PLUGIN_SHELF_NAVIGATION_DWELL"] = "1"
             subprocess.run([str(executable), str(fixture / "Fixtures"), str(options.rounds), str(result_path)],
-                           stdout=log, stderr=subprocess.STDOUT, env=env, check=True, timeout=25 + options.rounds * 6)
+                           stdout=log, stderr=subprocess.STDOUT, env=env, check=True,
+                           timeout=25 + options.rounds * 6 + (12 if options.dwell else 0))
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             raise SystemExit(f"Navigation probe failed. See {log_path}.") from error
         result = json.loads(result_path.read_text())

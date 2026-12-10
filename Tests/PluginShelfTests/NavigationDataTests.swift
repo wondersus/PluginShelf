@@ -125,6 +125,7 @@ func libraryKeepsSelectionAndScrollPositionAfterIdlePageEviction() async throws 
     let plugins = (0..<240).map { navigationPlugin(path: root.appendingPathComponent("Fixture \($0).vst3").path) }
     model.inventory.plugins = plugins
     model.inventoryReady = true
+    model.baseline = Snapshot(Array(plugins.prefix(1)))
     model.receipts = [Receipt(id: "org.pluginshelf.eviction.fixture", version: "1.0", date: nil, base: "/", plugins: [plugins[0].path])]
     model.receiptReady = true
     let store = ShelfStore(locations: ShelfLocations(downloads: root, stateDirectory: root.appendingPathComponent("Installers")))
@@ -155,29 +156,39 @@ func libraryKeepsSelectionAndScrollPositionAfterIdlePageEviction() async throws 
     let row = 120
     let selected = try #require(model.visibleCatalog.dropFirst(row).first?.id)
     let indexes = IndexSet(integer: row)
-    let origin: CGPoint
-    do {
-        let table = try #require(visibleTable(rows: plugins.count))
-        let scroll = try #require(table.enclosingScrollView)
-        table.selectRowIndexes(indexes, byExtendingSelection: false)
-        try await waitForNavigationData("The native row selection did not reach the model.") { model.selected == [selected] }
-        table.scrollRowToVisible(row)
-        origin = scroll.contentView.bounds.origin
-        try #require(origin.y > 0)
-    }
+    let original = try #require(visibleTable(rows: plugins.count))
+    let scroll = try #require(original.enclosingScrollView)
+    original.selectRowIndexes(indexes, byExtendingSelection: false)
+    try await waitForNavigationData("The native row selection did not reach the model.") { model.selected == [selected] }
+    original.scrollRowToVisible(row)
+    let origin = scroll.contentView.bounds.origin
+    try #require(origin.y > 0)
 
     model.page = .receipts
     try await waitForNavigationData("The receipt table did not appear.") { visibleTable(rows: 1) != nil }
-    #expect(tables(in: viewport).contains { $0.numberOfRows == plugins.count && $0.isHiddenOrHasHiddenAncestor })
     try await Task.sleep(for: .milliseconds(900))
-    let attached = tables(in: viewport)
-    #expect(viewport.subviews.count == 1)
-    #expect(attached.count == 1)
-    #expect(attached.allSatisfy { !$0.isHiddenOrHasHiddenAncestor })
+    #expect(tables(in: viewport).contains { $0 === original && $0.isHiddenOrHasHiddenAncestor })
 
     model.page = .library
     try await waitForNavigationData("The library table did not return.") { visibleTable(rows: plugins.count) != nil }
+    #expect(visibleTable(rows: plugins.count) === original)
+    #expect(scroll.contentView.bounds.origin == origin)
+    #expect(original.selectedRowIndexes == indexes)
+
+    model.page = .receipts
+    try await waitForNavigationData("The receipt table did not return.") { visibleTable(rows: 1) != nil }
+    let receiptTable = try #require(visibleTable(rows: 1))
+    model.page = .snapshots
+    try await waitForNavigationData("The comparison table did not appear.") { visibleTable(rows: plugins.count - 1) != nil }
+    try await Task.sleep(for: .milliseconds(900))
+    #expect(original.window == nil)
+    #expect(tables(in: viewport).contains { $0 === receiptTable && $0.isHiddenOrHasHiddenAncestor })
+    #expect(viewport.subviews.count == 2)
+
+    model.page = .library
+    try await waitForNavigationData("The evicted library table did not rebuild.") { visibleTable(rows: plugins.count) != nil }
     let restored = try #require(visibleTable(rows: plugins.count))
+    #expect(restored !== original)
     let clip = try #require(restored.enclosingScrollView?.contentView)
     // Restoration waits one main-queue turn for the rebuilt table to lay out.
     try await Task.sleep(for: .milliseconds(80))
