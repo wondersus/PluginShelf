@@ -1,49 +1,59 @@
-# PluginShelf
+<p align="center">
+  <img src="docs/media/app-icon.png" width="96" height="96" alt="">
+</p>
+<h1 align="center">PluginShelf</h1>
+<p align="center">Find audio plug-ins, inspect installers, and organize files on your Mac</p>
+<p align="center">
+  <a href="https://github.com/wondersus/PluginShelf/releases/latest"><strong>Download for macOS</strong></a>
+  · <a href="CHANGELOG.md">Changelog</a>
+  · <a href="README.md">简体中文</a>
+</p>
+<p align="center">macOS 15.0 or later · Apple silicon and Intel · Simplified Chinese interface</p>
 
-A native Mac app for managing audio plug-ins and their installers. Find what’s installed, see which files an installer added, and move plug-ins you want to set aside into Recovery. The catalog, archives, and operation history stay on your Mac.
+![PluginShelf's dark plug-in library, with navigation at left, the plug-in table, and file details at right](docs/media/plugin-library.png)
 
-[简体中文](README.md)
+## Get started
 
-Requires **macOS 15.0 or later**. The universal build supports **Apple silicon and Intel Macs**. The app interface is in Simplified Chinese.
+1. Under **Assets** in the latest release, download the universal PKG, or extract the universal ZIP in Finder and open `PluginShelf.app`. The release page also lists signing and notarization status and includes a SHA-256 checksum file. [Downloads and checksums](https://github.com/wondersus/PluginShelf/releases/latest)
+2. Open **Plug-in Library** (插件库) to find installed AU, VST2, VST3, AAX, CLAP, and RTAS plug-ins by name, vendor, or format. Select a plug-in to see its version and file path.
+3. Open **Installers** (安装包), choose Downloads or another folder, and click **一键识别插件安装包**. The report groups installers by verdict and shows the file paths and formats that inform the result.
 
-![PluginShelf in dark mode, with format filters, a plug-in table, and a details panel](docs/media/plugin-library.png)
+## Common workflows
 
-## Fork and local installation
-
-This independently maintained fork of lzc’s PluginShelf starts from 1.0.0 build 30. The current development build is 1.3.0 (46). [Project guide and upstream history](docs/project.md)
-
-Download the universal ZIP or PKG, or build from source using the commands below. Extract the ZIP in Finder and open `PluginShelf.app`. The fork keeps its preferences, recovery records, and installer archive in its own locations. Both apps scan the system’s standard plug-in directories. [Release downloads](https://github.com/wondersus/PluginShelf/releases/latest) · [Data locations and coexistence](docs/project.md#运行数据)
-
-## What you can do
-
-| Page | Tools |
+| Task | Where to do it |
 | --- | --- |
-| **Plug-in Library** (插件库) | Search, filter, and sort AUv2, VST2, VST3, AAX, CLAP, and RTAS. Inspect versions, vendors, and paths, install a local plug-in bundle, or preview and disable selected files. |
-| **Installer Receipts** (安装收据) | Inspect plug-ins, standalone apps, and related files listed in macOS Installer receipts. Choose files and preview what will be staged or uninstalled. |
-| **Installers** (安装包) | Identify packages containing audio plug-ins in Downloads or a folder you choose. Review the evidence, archive selected files, and restore items individually or undo a batch. |
-| **Recovery** (恢复区) | Review operation batches, original paths, and file status. Restore eligible plug-ins to their original locations. |
-| **Snapshot Comparison** (清单对比) | Record a baseline before trying an installer, refresh afterward, and see what plug-ins were added, removed, or changed. Export the inventory as JSON. |
+| **Hide confirmed plug-in installers** | Turn on **排除音频插件** in **Installers**. It applies to both the inbox and the archive. Click it again to show these installers. |
+| **Organize installers** | In **待整理**, select items to archive or move to the Trash. Restore individual items in **已归档** or undo an archive batch in **整理记录**. |
+| **Temporarily disable a plug-in** | In the library, preview the changes and move selected plug-ins to Recovery. You can restore them to their original locations later. |
+| **Review what an installation changed** | Check **安装收据** for files tracked by macOS Installer. Use **清单对比** to save a baseline and review plug-ins added, removed, or changed since then. |
 
-To troubleshoot a DAW’s plug-in scan, quit the host and then use **对宿主隐藏全部插件…** in the library to temporarily hide plug-ins from it. Rescan from the host after restoring them. [Supported locations and restore steps in Chinese](docs/0.5.0.md#构建-20-的需求与计划)
+In **Installers**, use `⌘F` to search, `⌘R` to refresh, and `⇧⌘A` to archive the checked items in the current results. The catalog, archive, and recovery records stay on your Mac. [Guides and data locations in Chinese](docs/README.md)
 
 <details>
-<summary>See installer recognition</summary>
+<summary>See the installer recognition report</summary>
 
-![Installer recognition results showing confirmed audio plug-in installers, formats, and the evidence used](docs/media/installer-recognition.png)
+![The installer recognition report, with verdict tabs and paths to detected VST3 and CLAP files](docs/media/installer-recognition.png)
 
 </details>
 
-## Build and maintenance
+## Source and development
 
-Run these commands from the repository root. The app and universal ZIP go to `dist/`. The build wrapper selects SDK 26 when the installed standalone Command Line Tools lack the SDK 27 SwiftUI macro plugin. To build against SDK 27, select full Xcode. [Build details](CONTRIBUTING.md)
+| Path | Contents |
+| --- | --- |
+| [Sources](Sources/README.md) | SwiftUI and AppKit views, the plug-in library, installer inspection, and archive operations |
+| [Tests](Tests/) | Swift Testing coverage, native window fixtures, and performance probes |
+| [scripts](scripts/) | Builds, package verification, benchmarks, and publishing |
+| [docs](docs/README.md) | Project structure, design specification, data locations, and build records |
+
+Run these commands from the repository root. The build writes the app and universal ZIP to `dist/`.
 
 ```sh
 scripts/swift-project.sh test -c release -Xswiftc -Osize --disable-xctest --no-parallel
-./scripts/build-app.sh
+scripts/build-app.sh
 ```
 
-[Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Upstream 1.0.0 verification](docs/1.0.0-release.md)
+Building and running regressions require an Apple toolchain with Swift Testing. [Toolchain setup, native window tests, and packaging](CONTRIBUTING.md) · [Report a problem](https://github.com/wondersus/PluginShelf/issues/new/choose)
 
-The archived technical guide documents scan locations, receipt ownership checks, permissions, interface specifications, and local test procedures. [0.5.0 user and maintenance guide in Chinese](docs/0.5.0.md) · [Installer integration in Chinese](docs/installer-management.md) · [Archived technical guide in Chinese](https://github.com/simonli41/PluginShelf/blob/209b19597306efd97280c5adbb8f96eb46f02712/README.md) · [Past releases](https://github.com/simonli41/PluginShelf/releases)
+## Project history
 
-The installer management integration incorporates components from InstallerShelf. Those components retain their MIT license and original copyright notice in the distributed app. [InstallerShelf project](https://github.com/simonli41/InstallerShelf) · [InstallerShelf license](Resources/InstallerShelf-LICENSE.txt)
+Development, issue tracking, and new releases are hosted at `wondersus/PluginShelf`. This repository continues from lzc’s PluginShelf 1.0.0 build 30 and preserves its original authorship and commit history. The included InstallerShelf components retain their MIT license and original copyright notices. [Upstream and migration history](docs/project.md) · [InstallerShelf license](Resources/InstallerShelf-LICENSE.txt)

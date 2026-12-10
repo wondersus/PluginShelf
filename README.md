@@ -1,49 +1,59 @@
-# PluginShelf
+<p align="center">
+  <img src="docs/media/app-icon.png" width="96" height="96" alt="">
+</p>
+<h1 align="center">PluginShelf</h1>
+<p align="center">在 Mac 上查找音频插件、检查安装包、整理文件</p>
+<p align="center">
+  <a href="https://github.com/wondersus/PluginShelf/releases/latest"><strong>下载 macOS 版</strong></a>
+  · <a href="CHANGELOG.md">更新日志</a>
+  · <a href="README.en.md">English</a>
+</p>
+<p align="center">macOS 15.0 及更新版本 · Apple 芯片与 Intel · 简体中文界面</p>
 
-在 Mac 上查找音频插件、核对安装包里的文件，把暂时用不到的插件移入恢复区。插件清单、安装包归档和操作记录都保存在本机。
+![PluginShelf 插件库的深色界面，左侧为页面导航，中间为插件列表，右侧为文件详情](docs/media/plugin-library.png)
 
-[English](README.en.md)
+## 安装与上手
 
-适用于 **macOS 15.0 及更新版本**，通用版支持 **Apple 芯片和 Intel Mac**。应用界面为简体中文。
+1. 在最新发行的 **Assets** 中下载通用 PKG，或下载通用 ZIP，在 Finder 解压后打开 `PluginShelf.app`。发行页同时提供签名、公证状态和 SHA-256 校验文件。 [下载与校验](https://github.com/wondersus/PluginShelf/releases/latest)
+2. 打开「插件库」，按名称、厂商或格式筛选已安装的 AU、VST2、VST3、AAX、CLAP 和 RTAS，选中一项即可查看版本和文件路径。
+3. 打开「安装包」，选择下载或自定目录，点击「一键识别插件安装包」。识别结果列出插件格式、文件路径等判断依据，并区分已确认、疑似、待判断、未发现。
 
-![PluginShelf 深色界面中的插件库，显示格式筛选、原生列表和右侧详情](docs/media/plugin-library.png)
+## 常用操作
 
-## 分支来源与本地安装
-
-本项目独立维护，源自 lzc 的 PluginShelf 1.0.0 构建 30。当前开发版本为 1.3.0（构建 46）。 [项目与上游记录](docs/project.md)
-
-可下载通用 ZIP 或 PKG，也可按下文命令从源码构建。ZIP 可在 Finder 解压后打开 `PluginShelf.app`。两个版本各自保存偏好设置、恢复记录和安装包归档，并扫描系统的标准插件目录。 [发行下载](https://github.com/wondersus/PluginShelf/releases/latest) · [运行数据与共存](docs/project.md#运行数据)
-
-## 功能
-
-| 页面 | 可做什么 |
+| 任务 | 入口 |
 | --- | --- |
-| **插件库** | 搜索、筛选和排序 AUv2、VST2、VST3、AAX、CLAP、RTAS，查看版本、厂商和路径。可安装本地独立插件包，批量预览和停用已选文件。 |
-| **安装收据** | 按 macOS Installer 收据检查插件、独立程序和关联文件。勾选目标后预览暂存或卸载。 |
-| **安装包** | 在下载或自选目录识别含音频插件的安装包，查看判断依据。可勾选归档，并按项恢复或撤销整批。 |
-| **恢复区** | 查看操作批次、原路径和处理状态，把可恢复的插件放回原位。 |
-| **清单对比** | 试装前记录基准，刷新后查看新增、移除和变更的插件，也可导出 JSON 清单。 |
+| **从安装包列表筛掉已确认的插件** | 在「安装包」点亮「排除音频插件」。它同时适用于待整理和已归档列表。再点一次即可恢复显示。 |
+| **整理安装包** | 在「待整理」勾选要移动的文件，可归档或移到废纸篓。在「已归档」按项恢复，或在「整理记录」撤销一批归档。 |
+| **暂时停用插件** | 在「插件库」预览后将选中的插件移入恢复区，随后可按原路径恢复。 |
+| **核对安装带来的变化** | 在「安装收据」查看 macOS Installer 记录的文件。在「清单对比」保存试装前的基准，筛查新增、移除和变更。 |
 
-排查宿主扫描时，可先退出宿主，再在插件库选择「对宿主隐藏全部插件…」。恢复后让宿主重新扫描。 [扫描范围与恢复步骤](docs/0.5.0.md#构建-20-的需求与计划)
+在安装包页面可用 `⌘F` 搜索、`⌘R` 刷新、`⇧⌘A` 归档当前显示且已勾选的项目。插件清单、归档和恢复记录保存在本机。 [使用文档与数据位置](docs/README.md)
 
 <details>
-<summary>查看安装包识别</summary>
+<summary>查看安装包识别界面</summary>
 
-![安装包识别结果，列出已确认的插件安装包、支持格式和判断依据](docs/media/installer-recognition.png)
+![安装包识别结果按确认程度分组，列出命中的 VST3 和 CLAP 文件](docs/media/installer-recognition.png)
 
 </details>
 
-## 构建与维护
+## 源码与开发
 
-在仓库根目录运行以下命令，App 和通用 ZIP 输出到 `dist/`。仅安装 Command Line Tools 且缺少 SDK 27 的 SwiftUI 宏插件时，构建脚本使用已安装的 SDK 26。SDK 27 构建使用完整 Xcode。 [工具链与维护流程](CONTRIBUTING.md)
+| 路径 | 内容 |
+| --- | --- |
+| [Sources](Sources/README.md) | SwiftUI/AppKit 窗口、插件库、安装包识别与归档 |
+| [Tests](Tests/) | Swift Testing 用例、原生窗口和性能探针 |
+| [scripts](scripts/) | 构建、包体验证、性能基准及发布脚本 |
+| [docs](docs/README.md) | 项目结构、界面规范、运行数据和历史验收 |
+
+在仓库根目录运行，App 和通用 ZIP 输出到 `dist/`。
 
 ```sh
 scripts/swift-project.sh test -c release -Xswiftc -Osize --disable-xctest --no-parallel
-./scripts/build-app.sh
+scripts/build-app.sh
 ```
 
-[更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [上游 1.0.0 验收](docs/1.0.0-release.md)
+构建和回归需要支持 Swift Testing 的 Apple 工具链。 [工具链、原生窗口回归与打包](CONTRIBUTING.md) · [报告问题](https://github.com/wondersus/PluginShelf/issues/new/choose)
 
-历史文档保留了扫描范围、收据归属核对、权限流程、界面规格和本机测试方法。 [0.5.0 使用说明与维护记录](docs/0.5.0.md) · [安装包管理集成记录](docs/installer-management.md) · [历史技术手册](https://github.com/simonli41/PluginShelf/blob/209b19597306efd97280c5adbb8f96eb46f02712/README.md) · [历史版本](https://github.com/simonli41/PluginShelf/releases)
+## 项目沿革
 
-安装包管理集成源自 InstallerShelf，相关组件随 App 分发时保留原 MIT 许可和版权声明。 [InstallerShelf 项目](https://github.com/simonli41/InstallerShelf) · [InstallerShelf 许可证](Resources/InstallerShelf-LICENSE.txt)
+开发、问题追踪和新版本发布都在 `wondersus/PluginShelf`。本仓库从 lzc 的 PluginShelf 1.0.0 构建 30 延续开发，保留原作者和提交历史。集成的 InstallerShelf 组件随 App 保留其 MIT 许可和版权声明。 [上游与迁移记录](docs/project.md) · [InstallerShelf 许可](Resources/InstallerShelf-LICENSE.txt)
