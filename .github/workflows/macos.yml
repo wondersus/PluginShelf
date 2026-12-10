@@ -1,15 +1,30 @@
 name: macOS compatibility
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Published tag to verify, or leave blank to build the selected commit
+        type: string
+      manifest_sha256:
+        description: SHA-256 of the published SHA256SUMS.txt when verifying a release
+        type: string
+
 permissions:
   contents: read
 concurrency:
-  group: macos-compatibility-${{ github.ref }}
+  group: macos-compatibility-${{ github.ref }}-${{ inputs.release_tag || 'source' }}
   cancel-in-progress: true
 jobs:
   package:
-    runs-on: macos-15
+    if: ${{ !inputs.release_tag }}
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: scripts/build-app.sh
       - run: python3 scripts/build-installer-pkg.py
       - run: python3 scripts/verify-build.py dist --skip-smoke
@@ -19,29 +34,59 @@ jobs:
           path: dist/PluginShelf-universal.zip
   verify:
     needs: package
+    if: ${{ !cancelled() && (needs.package.result == 'success' || (needs.package.result == 'skipped' && inputs.release_tag)) }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          - runner: macos-15-intel
             major: '15'
           - runner: xcode-27
             major: '27'
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+          persist-credentials: false
       - name: Verify actual host and print toolchain
         run: |
           sw_vers
           swift --version
           xcrun --show-sdk-version
           test "$(sw_vers -productVersion | cut -d. -f1)" = "${{ matrix.major }}"
+      - name: Download and verify both published installers
+        if: ${{ inputs.release_tag }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$RELEASE_TAG" == "v$version" ]]
+          printf 'Release source %s\n' "$(git rev-parse HEAD)"
+          zip="PluginShelf-$version-universal.zip"
+          pkg="PluginShelf-$version-universal.pkg"
+          gh release download "$RELEASE_TAG" --repo "$RELEASE_REPO" --dir dist \
+            --pattern "$zip" --pattern "$pkg" --pattern SHA256SUMS.txt
+          (
+            cd dist
+            printf '%s  SHA256SUMS.txt\n' "$MANIFEST_SHA256" | shasum -a 256 -c -
+            shasum -a 256 -c SHA256SUMS.txt
+            ln "$zip" PluginShelf-universal.zip
+            ditto -x -k "$zip" .
+          )
+          python3 scripts/verify-build.py dist --skip-smoke
       - run: scripts/swift-project.sh test -c release -Xswiftc -Osize --disable-xctest --no-parallel
         env:
           PLUGIN_SHELF_TEST_ADMIN_BATCH: "1"
           PLUGIN_SHELF_TEST_HOST_AU: "1"
           PLUGIN_SHELF_TEST_HOST_VOLUME: "1"
       - uses: actions/download-artifact@v4
+        if: ${{ !inputs.release_tag }}
         with:
           name: PluginShelf-universal
           path: dist
@@ -50,7 +95,9 @@ jobs:
           ditto -x -k dist/PluginShelf-universal.zip "$RUNNER_TEMP/shelf"
           app="$RUNNER_TEMP/shelf/PluginShelf.app"
           codesign --verify --strict --all-architectures "$app"
-          "$app/Contents/MacOS/PluginShelf" --check
+          result=$("$app/Contents/MacOS/PluginShelf" --check)
+          printf '%s\n' "$result"
+          [[ "$result" == *"scan warnings:"* ]]
       - name: Build a packaged app with the macOS 27 SDK
         if: matrix.major == '27'
         run: |
