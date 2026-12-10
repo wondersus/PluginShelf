@@ -122,7 +122,7 @@ struct InstallerFilesView: View {
                         .disabled(item.isRetained || selectionLocked)
                         .help(item.isRetained ? "已保留，可在详情中重新纳入整理" : model.isChecked(item) ? "取消勾选" : "勾选以归档")
                 }
-                .width(36)
+                .width(32)
             }
             TableColumn(Text("名称").shelfType(.label), sortUsing: ShelfOrder.name.comparator) { row in
                 let item = row.item

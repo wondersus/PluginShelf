@@ -146,7 +146,7 @@ func fileRowsKeepVisibleSelectionAndCenteredText() async throws {
     try await Task.sleep(for: .milliseconds(230))
     let compact = try table(header: "名称", count: inboxCount)
     let checkColumn = try #require(compact.tableColumns.first { $0.title == "勾选" })
-    #expect(checkColumn.width <= 40, "勾选列宽为 \(checkColumn.width) 点")
+    #expect(checkColumn.width <= 32, "勾选列宽为 \(checkColumn.width) 点")
     let relocated = try #require(installers.visibleRows.firstIndex { $0.id == firstID })
     #expect(relocated == inboxCount - 1)
     compact.scrollRowToVisible(relocated)
@@ -160,6 +160,12 @@ func fileRowsKeepVisibleSelectionAndCenteredText() async throws {
     try await Task.sleep(for: .milliseconds(200))
     try check(compact, selected: [relocated], scenario: "inbox-contrast-dark", dark: true)
     window.appearance = NSAppearance(named: .darkAqua)
+    if ProcessInfo.processInfo.environment["PLUGIN_SHELF_PREVIEW_DIRECTORY"] != nil {
+        installers.order = .checked
+        compact.scrollRowToVisible(0)
+        try await Task.sleep(for: .milliseconds(200))
+        _ = try snapshot("inbox-checked-sort-compact-dark")
+    }
     window.setContentSize(NSSize(width: 1260, height: 760))
 
     model.page = .receipts
