@@ -5,6 +5,7 @@ struct ShelfSidebarNavigation: View {
     @Environment(\.shelfColors) private var colors
     @Environment(\.shelfReduceMotion) private var reduceMotion
     @FocusState private var focused: Page?
+    @State private var keyboardFocus: Page?
     let selected: Page
     let navigate: (Page) -> Void
 
@@ -32,6 +33,11 @@ struct ShelfSidebarNavigation: View {
         }
         .accessibilityLabel("侧栏导航")
         .focusEffectDisabled()
+        .onChange(of: focused) { _, page in
+            if page != keyboardFocus {
+                keyboardFocus = NSApp.currentEvent?.type == .keyDown ? page : nil
+            }
+        }
     }
 
     private func group(_ title: String, _ destinations: [Page]) -> some View {
@@ -50,6 +56,7 @@ struct ShelfSidebarNavigation: View {
     private func destination(_ page: Page) -> some View {
         let isCurrent = selected == page
         return Button {
+            if NSApp.currentEvent?.type != .keyDown { keyboardFocus = nil }
             focused = page
             navigate(page)
         } label: {
@@ -64,7 +71,7 @@ struct ShelfSidebarNavigation: View {
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 35, alignment: .leading)
             .overlay(alignment: .leading) {
-                if focused == page {
+                if focused == page && keyboardFocus == page {
                     Capsule().fill(isCurrent ? colors.onSidebarSelection : colors.primary)
                         .frame(width: 2, height: 13)
                         .padding(.leading, 4)
@@ -85,6 +92,7 @@ struct ShelfSidebarNavigation: View {
                 return .handled
             }
             let next = Self.order[index + offset]
+            keyboardFocus = next
             focused = next
             navigate(next)
             return .handled

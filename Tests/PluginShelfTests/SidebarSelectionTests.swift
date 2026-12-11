@@ -117,6 +117,30 @@ func sidebarBackgroundTracksAllDestinationsAndProgrammaticNavigation() async thr
     try await Task.sleep(for: .milliseconds(260))
     try await verify(.receipts, dark: true, snapshotName: "sidebar-receipts-dark.png")
 
+    let installerButton = try fixtureButtonPoint(Page.installers.rawValue, in: window, leading: 174)
+    let outsideSidebar = NSPoint(x: installerButton.x + 230, y: installerButton.y)
+    func sendMouse(_ type: NSEvent.EventType, at point: NSPoint) throws {
+        let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 11, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+        window.sendEvent(event)
+    }
+    let beforePress = try capture()
+    try sendMouse(.leftMouseDown, at: installerButton)
+    try await Task.sleep(for: .milliseconds(45))
+    #expect(model.page == .receipts, "按下时应保留已选页面")
+    let pressed = try capture()
+    let local = host.convert(installerButton, from: nil)
+    let y = Int((host.isFlipped ? local.y : host.bounds.height - local.y)
+                * Double(pressed.pixelsHigh) / host.bounds.height)
+    let scale = Double(pressed.pixelsWide) / host.bounds.width
+    for x in Int(10 * scale)..<Int(17 * scale) {
+        #expect(pressed.sRGBColorAt(x: x, y: y) == beforePress.sRGBColorAt(x: x, y: y), "鼠标按下时不应显示左侧竖标")
+    }
+    try sendMouse(.leftMouseDragged, at: outsideSidebar)
+    try sendMouse(.leftMouseUp, at: outsideSidebar)
+    try await verify(.receipts, dark: true)
+
     for page in [Page.installers, .vault, .snapshots, .library, .receipts] {
         try pressFixtureButton(page.rawValue, in: window, leading: 174)
         try await Task.sleep(for: .milliseconds(250))

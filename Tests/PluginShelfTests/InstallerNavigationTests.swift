@@ -340,6 +340,11 @@ func installerExclusionButtonFiltersConfirmedPackagesBesideRecognitionResults() 
 // Dispatch the native click only to this test window.
 @MainActor
 func pressFixtureButton(_ suffix: String, in clickWindow: NSWindow, leading: CGFloat? = nil) throws {
+    try pressFixtureButton(at: fixtureButtonPoint(suffix, in: clickWindow, leading: leading), in: clickWindow)
+}
+
+@MainActor
+func fixtureButtonPoint(_ suffix: String, in clickWindow: NSWindow, leading: CGFloat? = nil) throws -> NSPoint {
     let host = try #require(clickWindow.contentView)
     let labels = try fixtureWindowLabels(clickWindow, leading: leading)
     func normalized(_ label: String) -> String {
@@ -350,9 +355,8 @@ func pressFixtureButton(_ suffix: String, in clickWindow: NSWindow, leading: CGF
                              labels.first { normalized($0.string).hasSuffix(wanted) },
                              "按钮文字 \(suffix)，当前窗口文字 \(labels.map(\.string))")
     let box = try #require(try label.boundingBox(for: label.string.startIndex..<label.string.endIndex)).boundingBox
-    let point = host.convert(CGPoint(x: host.bounds.width * box.midX,
+    return host.convert(CGPoint(x: host.bounds.width * box.midX,
         y: host.bounds.height * (host.isFlipped ? 1 - box.midY : box.midY)), to: nil)
-    try pressFixtureButton(at: point, in: clickWindow)
 }
 
 @MainActor
