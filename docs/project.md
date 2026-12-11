@@ -1,6 +1,6 @@
 # PluginShelf 项目指南
 
-PluginShelf 的后续开发、问题追踪和发行统一在 `wondersus/PluginShelf`。开发起点为 lzc 的 1.0.0 构建 30，提交 `024f5ce89be8f1f543aaca5a19d50bdbfff84177`。当前开发分支是 `codex/pluginshelf-development`，独立版本从 1.0.1（构建 31）开始。Git 历史保留上游作者、`v1.0.0` 和历史标签。 [当前仓库](https://github.com/wondersus/PluginShelf) · [上游历史](https://github.com/simonli41/PluginShelf) · [构建 30 验收](build-30-sidebar-and-memory.md) · [构建 31 验收](build-31-independent.md)
+PluginShelf 的后续开发、问题追踪和发行统一在 `wondersus/PluginShelf`。开发起点为 lzc 的 1.0.0 构建 30，提交 `024f5ce89be8f1f543aaca5a19d50bdbfff84177`。当前开发分支是 `codex/pluginshelf-development`，独立版本从 1.0.1（构建 31）开始，当前公开发行版本为 1.5.0（构建 48）。Git 历史保留上游作者、`v1.0.0` 和历史标签。 [当前仓库](https://github.com/wondersus/PluginShelf) · [上游历史](https://github.com/simonli41/PluginShelf) · [构建 30 验收](build-30-sidebar-and-memory.md) · [构建 31 验收](build-31-independent.md)
 
 ## 迁移与回滚
 
