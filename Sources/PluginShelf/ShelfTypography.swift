@@ -92,7 +92,7 @@ struct ShelfType {
     let weight: ShelfTypeface.Weight
     let relativeTo: Font.TextStyle
 
-    static let heading = ShelfType(size: 32, tracking: 0, weight: .bold, relativeTo: .largeTitle)
+    static let heading = ShelfType(size: 30, tracking: 0, weight: .bold, relativeTo: .largeTitle)
     static let sheetTitle = ShelfType(size: 24, tracking: 0, weight: .bold, relativeTo: .title2)
     static let prominentTitle = ShelfType(size: 20, tracking: 0, weight: .bold, relativeTo: .title3)
     static let title = ShelfType(size: 16, tracking: 0.15, weight: .bold, relativeTo: .headline)

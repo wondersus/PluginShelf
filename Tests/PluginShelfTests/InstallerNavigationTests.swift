@@ -48,9 +48,16 @@ func installerNavigationAndActionsInSameWindow() async throws {
     func verifyInspectorLayout(in table: NSTableView, key: String) async throws {
         let viewport = try #require(table.enclosingScrollView)
         let widthWithInspector = viewport.bounds.width
+        let initialNameWidth = table.tableColumns.first { $0.title == "插件" }?.width
         defaults.set(false, forKey: key)
         try await Task.sleep(for: .milliseconds(320))
         #expect(viewport.bounds.width > widthWithInspector + 150)
+        if let initialNameWidth {
+            let expanded = try #require(table.tableColumns.first { $0.title == "插件" })
+            #expect(expanded.width > initialNameWidth + 40)
+            let edge = table.rect(ofColumn: table.numberOfColumns - 1).maxX
+            #expect(abs(viewport.contentSize.width - edge) < 28)
+        }
         defaults.set(true, forKey: key)
         try await Task.sleep(for: .milliseconds(45))
         defaults.set(false, forKey: key)
@@ -83,11 +90,33 @@ func installerNavigationAndActionsInSameWindow() async throws {
     }
     let catalogTable = try await clickHeader("插件")
     #expect(plugins.catalogSort.order == .reverse && plugins.visibleCatalog.first?.plugin.name == "Button 10")
+    let dateColumn = try #require(catalogTable.tableColumns.first { $0.title == "日期" })
+    let manualWidth = dateColumn.width + 10
+    dateColumn.width = manualWidth
     _ = try await clickHeader("插件")
+    #expect(abs(dateColumn.width - manualWidth) < 1)
     #expect(plugins.catalogSort.order == .forward && plugins.visibleCatalog.first?.plugin.name == "Button 2")
     _ = try await clickHeader("格式")
     #expect(plugins.catalogOrder == .format && plugins.selected == ["/Button 2"])
     #expect(!catalogTable.sortDescriptors.isEmpty)
+    window.setContentSize(NSSize(width: 890, height: 560))
+    try await Task.sleep(for: .milliseconds(220))
+    #expect(catalogTable.tableColumns.filter { !$0.isHidden }.map(\.title) == ["插件", "厂商", "类型", "格式"])
+    let formats = try #require(views(host).compactMap { $0 as? ShelfChoiceTrack.Track }.first)
+    let originalSize = formats.frame.size
+    plugins.format = .clap
+    try await Task.sleep(for: .milliseconds(220))
+    #expect(plugins.visibleCatalog.count == 1 && !formats.isHiddenOrHasHiddenAncestor)
+    #expect(formats.window === window && formats.frame.size == originalSize)
+    plugins.format = nil
+    plugins.catalogOrder = .newest
+    try await Task.sleep(for: .milliseconds(120))
+    #expect(plugins.catalogOrder == .newest && plugins.selected == ["/Button 2"])
+    window.setContentSize(NSSize(width: 1190, height: 740))
+    try await Task.sleep(for: .milliseconds(220))
+    #expect(catalogTable.tableColumns.allSatisfy { !$0.isHidden } && plugins.catalogOrder == .newest)
+    plugins.catalogOrder = .format
+    try await Task.sleep(for: .milliseconds(120))
     try await verifyInspectorLayout(in: catalogTable, key: "shelfInspector")
     #expect(plugins.selected == ["/Button 2"])
     let firstCell = catalogTable.rect(ofRow: 0)

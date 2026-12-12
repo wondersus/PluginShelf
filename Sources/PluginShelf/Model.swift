@@ -56,7 +56,12 @@ final class Model {
     var catalogSort = CatalogOrder.name.comparator
     var focusedFamily: String?
     var overrides: [String: CatalogOverride] = [:] { didSet { invalidateCatalog() } }
-    var favorites = Set<String>() { didSet { invalidateCatalog() } }
+    var favorites = Set<String>() {
+        didSet {
+            cachedCatalog = cachedCatalog?.updatingFavorites(favorites)
+            catalogRevision &+= 1
+        }
+    }
     var savedSearches: [SavedSearch] = []
     var receiptDates: [String: Date] = [:] { didSet { invalidateCatalog() } }
     var organizePlan: OrganizationPlan?
@@ -261,7 +266,13 @@ final class Model {
             let revision = catalogRevision
             let plugins = inventory.plugins
             let overrides = self.overrides, favorites = self.favorites, sort = catalogSort
+            let existing = cachedCatalog?.data
+            let unchangedOrder = sort.keyPath == \CatalogItem.date ? nil : cachedCatalog?.preparedOrder(for: sort)
             let worker = Task.detached(priority: .utility) {
+                if var data = existing {
+                    data.updateReceiptDates(dates)
+                    return (data, unchangedOrder ?? data.indices(sortedBy: sort))
+                }
                 let data = CatalogData(plugins, receiptDates: dates, overrides: overrides, favorites: favorites)
                 return (data, data.indices(sortedBy: sort))
             }

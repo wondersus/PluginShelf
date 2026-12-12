@@ -170,9 +170,9 @@ public func scan(_ layout: Layout) -> Inventory {
             let module = node.isDirectory && format == .vst3 ? (vstModule(in: path) ?? [:]) : [:]
             let name = url.deletingPathExtension().lastPathComponent
             let created = creationDate(status.st_birthtimespec, fallback: url)
-            let parentFolders = url.pathComponents.dropFirst(rootDepth).dropLast()
             let metadata = CatalogMetadata(name: name, format: format, info: info, module: module,
-                                           fileCreated: created, parentFolders: parentFolders)
+                                           fileCreated: created,
+                                           parentFolders: url.pathComponents.dropFirst(rootDepth).dropLast())
             return Plugin(path: path, name: name, format: format, scope: scope,
                           version: (info["CFBundleShortVersionString"] ?? info["CFBundleVersion"]) as? String
                               ?? (module["Version"] as? String ?? "—"),
@@ -311,17 +311,18 @@ public struct Snapshot: Codable, Sendable {
     }
 
     public func changeEntries(from old: Snapshot) -> [Change] {
-        var remaining: [String: Int] = [:]
-        remaining.reserveCapacity(old.plugins.count)
-        for index in old.plugins.indices { remaining[old.plugins[index].path] = index }
-        var visited = Set<String>()
-        visited.reserveCapacity(plugins.count)
+        // A negative index marks paths already compared, including newly added paths.
+        let compared = -1
+        var indices: [String: Int] = [:]
+        indices.reserveCapacity(max(old.plugins.count, plugins.count))
+        for index in old.plugins.indices { indices[old.plugins[index].path] = index }
         var changes: [Change] = []
-        for current in plugins.reversed() where visited.insert(current.path).inserted {
-            guard let index = remaining.removeValue(forKey: current.path) else {
+        for current in plugins.reversed() {
+            guard let index = indices.updateValue(compared, forKey: current.path) else {
                 changes.append(Change(path: current.path, kind: .added))
                 continue
             }
+            guard index != compared else { continue }
             let prior = old.plugins[index]
             if prior.name != current.name || prior.format != current.format || prior.scope != current.scope ||
                 prior.version != current.version || prior.bundleID != current.bundleID ||
@@ -329,8 +330,11 @@ public struct Snapshot: Codable, Sendable {
                 changes.append(Change(path: current.path, kind: .modified(from: prior.version, to: current.version)))
             }
         }
-        changes.append(contentsOf: remaining.keys.map { Change(path: $0, kind: .removed) })
-        return changes.sorted { $0.path < $1.path }
+        for (path, index) in indices where index != compared {
+            changes.append(Change(path: path, kind: .removed))
+        }
+        changes.sort { $0.path < $1.path }
+        return changes
     }
 }
 

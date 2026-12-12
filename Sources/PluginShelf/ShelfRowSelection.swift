@@ -1,6 +1,20 @@
 import AppKit
 import SwiftUI
 
+@MainActor
+enum ShelfTableHeader {
+    private static let background = NSColor(name: nil) { appearance in
+        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        return NSColor(ShelfColors(dark: dark, contrast: false, showBorders: false).panel)
+    }
+
+    static func apply(to table: NSTableView) {
+        guard let clip = table.headerView?.superview as? NSClipView else { return }
+        clip.backgroundColor = background
+        clip.drawsBackground = true
+    }
+}
+
 struct ShelfRowSelection: ViewModifier {
     @Environment(\.shelfColors) private var colors
     let selected: Bool
@@ -38,7 +52,7 @@ private struct RowSelectionAnchor: NSViewRepresentable {
             let toggled = (self.fill == nil) != (fill == nil)
             self.fill = fill
             if reduceMotion { highlight.settle() }
-            if changed || fill != nil || row == nil { attach(animate: toggled && !reduceMotion) }
+            if changed || row == nil { attach(animate: toggled && !reduceMotion) }
         }
 
         override func viewWillMove(toSuperview newSuperview: NSView?) {
@@ -102,6 +116,7 @@ private struct RowSelectionAnchor: NSViewRepresentable {
                 guard let table else { return }
                 pendingStyleUpdates.remove(table)
                 if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
+                ShelfTableHeader.apply(to: table)
             }
         }
     }
@@ -112,14 +127,14 @@ private struct RowSelectionAnchor: NSViewRepresentable {
 @MainActor
 struct ShelfRowHighlight {
     static let animationKey = "selectionOpacity"
-    private static let timing = CAMediaTimingFunction(name: .easeOut)
+    static let verticalInset: CGFloat = 1
     private weak var layer: CALayer?
 
-    mutating func show(in row: NSTableRowView, fill: CGColor, inset: CGFloat, animate: Bool) {
-        let frame = row.bounds.insetBy(dx: inset, dy: 1)
+    mutating func show(in row: NSTableRowView, fill: CGColor, inset: CGFloat, cornerRadius: CGFloat = 7, animate: Bool) {
+        let frame = row.bounds.insetBy(dx: inset, dy: Self.verticalInset)
         guard !frame.isEmpty else { remove(); return }
         if let layer, layer.superlayer === row.layer, layer.opacity == 1,
-           layer.frame == frame, layer.backgroundColor == fill { return }
+           layer.frame == frame, layer.cornerRadius == cornerRadius, layer.backgroundColor == fill { return }
 
         let needsAttachment = layer == nil || row.layer == nil || layer?.superlayer !== row.layer
         CATransaction.begin()
@@ -129,10 +144,10 @@ struct ShelfRowHighlight {
         if needsAttachment {
             if row.layer == nil { row.wantsLayer = true }
             row.layer?.insertSublayer(backdrop, at: 0)
-            backdrop.cornerRadius = 7
             backdrop.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
             layer = backdrop
         }
+        if backdrop.cornerRadius != cornerRadius { backdrop.cornerRadius = cornerRadius }
         if backdrop.frame != frame { backdrop.frame = frame }
         if backdrop.backgroundColor != fill { backdrop.backgroundColor = fill }
         if needsAttachment || backdrop.opacity != 1 {
@@ -172,7 +187,7 @@ struct ShelfRowHighlight {
         fade.fromValue = start
         fade.toValue = Double(opacity)
         fade.duration = duration
-        fade.timingFunction = Self.timing
+        fade.timingFunction = ShelfMotion.standardTiming
         layer.add(fade, forKey: Self.animationKey)
     }
 

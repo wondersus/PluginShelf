@@ -200,7 +200,17 @@ public final class ShelfModel: ObservableObject {
         didSet { updateCheckmarks(forAudioPlugins: true) }
     }
     @Published public private(set) var activeRecognition: PluginRecognitionReport?
-    @Published private var audioResults: [URL: CachedAudioInspection] = [:] {
+    // A snapshot has one file per name and location. Row rendering must not probe the filesystem.
+    private struct AudioKey: Hashable {
+        let archived: Bool
+        let name: String
+
+        init(_ item: InstallerItem, on page: ShelfPage) {
+            archived = page == .archive
+            name = item.name
+        }
+    }
+    @Published private var audioResults: [AudioKey: CachedAudioInspection] = [:] {
         didSet {
             for page in ShelfPage.allCases where orderedFiles[page]?.order.usesAudioResults == true {
                 invalidateFileList(on: page)
@@ -213,7 +223,7 @@ public final class ShelfModel: ObservableObject {
         let format: String
     }
     private var nameClues: [NameClue: AudioPluginInspection] = [:]
-    @Published private var audioWork: [URL: Task<AudioPluginInspection, Never>] = [:]
+    @Published private var audioWork: [AudioKey: Task<AudioPluginInspection, Never>] = [:]
     @Published public var recognitionReport: PluginRecognitionReport? {
         didSet {
             if let recognitionReport, recognitionReport === activeRecognition { showedActiveRecognition = true }
@@ -329,18 +339,19 @@ public final class ShelfModel: ObservableObject {
 
     private func fileRows(for order: FileListOrder) -> [InstallerFileRow] {
         if let cached = orderedFiles[order.page], cached.order == order { return cached.rows }
-        let items = (page == .archive ? snapshot?.archived : snapshot?.downloads) ?? []
-        let usesSize = fileSort.keyPath == \InstallerFileRow.item.bytes
-        var rows = Array(items.lazy.filter { [self] item in
-            if format == .audioPlugins { return audioResults[itemURL(item, on: page)]?.inspection.verdict == .confirmed }
-            guard (page == .archive || scope.matches(item)) && format.matches(item) else { return false }
-            return !order.excludesAudioPlugins || audioResults[itemURL(item, on: page)]?.inspection.verdict != .confirmed
-        }.map { [self] in InstallerFileRow(item: $0, isChecked: page == .inbox && isChecked($0)) })
+        let items = (order.page == .archive ? snapshot?.archived : snapshot?.downloads) ?? []
+        let usesSize = order.sort.keyPath == \InstallerFileRow.item.bytes
+        let results = audioResults
+        var rows = Array(items.lazy.filter { item in
+            if order.format == .audioPlugins { return results[AudioKey(item, on: order.page)]?.inspection.verdict == .confirmed }
+            guard (order.page == .archive || order.scope.matches(item)) && order.format.matches(item) else { return false }
+            return !order.excludesAudioPlugins || results[AudioKey(item, on: order.page)]?.inspection.verdict != .confirmed
+        }.map { [self] in InstallerFileRow(item: $0, isChecked: order.page == .inbox && isChecked($0)) })
         rows.sort { lhs, rhs in
             if usesSize, (lhs.item.bytes == nil) != (rhs.item.bytes == nil) {
                 return lhs.item.bytes != nil
             }
-            let result = fileSort.compare(lhs, rhs)
+            let result = order.sort.compare(lhs, rhs)
             if result != .orderedSame { return result == .orderedAscending }
             let names = lhs.item.name.localizedStandardCompare(rhs.item.name)
             return names == .orderedSame ? lhs.id < rhs.id : names == .orderedAscending
@@ -423,14 +434,13 @@ public final class ShelfModel: ObservableObject {
     }
 
     public func toggleAll(_ items: [InstallerItem]) {
-        let eligible = items.filter { !$0.isRetained }
         if format == .audioPlugins {
-            togglePluginSelection(eligible)
+            togglePluginSelection(items)
             return
         }
-        let checked = !eligible.allSatisfy(isChecked)
+        let checked = items.contains { !$0.isRetained && !isChecked($0) }
         var updated = checks
-        for item in eligible { updated[item.id] = Check(identity: item.identity, value: checked) }
+        for item in items where !item.isRetained { updated[item.id] = Check(identity: item.identity, value: checked) }
         checks = updated
     }
 
@@ -474,10 +484,9 @@ public final class ShelfModel: ObservableObject {
     }
 
     public func togglePluginSelection(_ items: [InstallerItem]) {
-        let eligible = items.filter { !$0.isRetained }
-        let select = !eligible.allSatisfy(isPluginSelected)
+        let select = items.contains { !$0.isRetained && !isPluginSelected($0) }
         var updated = pluginSelection
-        for item in eligible { updated[item.id] = select ? FileRevision(item) : nil }
+        for item in items where !item.isRetained { updated[item.id] = select ? FileRevision(item) : nil }
         pluginSelection = updated
     }
 
@@ -587,11 +596,11 @@ public final class ShelfModel: ObservableObject {
     }
 
     public func itemURL(_ item: InstallerItem, on page: ShelfPage) -> URL {
-        (page == .archive ? archiveDirectory : locations.downloads).appendingPathComponent(item.name)
+        (page == .archive ? archiveDirectory : locations.downloads).appendingPathComponent(item.name, isDirectory: item.bytes == nil)
     }
 
     public func audioResult(_ item: InstallerItem, on page: ShelfPage) -> AudioPluginInspection {
-        if let cached = audioResults[itemURL(item, on: page)] { return cached.inspection }
+        if let cached = audioResults[AudioKey(item, on: page)] { return cached.inspection }
         let key = NameClue(name: item.name, kind: item.kind, format: item.format)
         if let cached = nameClues[key] { return cached }
         let result = AudioPluginInspection.initial(for: item)
@@ -602,29 +611,30 @@ public final class ShelfModel: ObservableObject {
     }
 
     public func isCheckingAudio(_ item: InstallerItem, on page: ShelfPage) -> Bool {
-        audioWork[itemURL(item, on: page)] != nil
+        audioWork[AudioKey(item, on: page)] != nil
     }
 
     public func checkAudio(_ item: InstallerItem, on page: ShelfPage, includingDiskImage: Bool = false) async {
-        let url = itemURL(item, on: page)
         guard recognitionTask == nil, !Task.isCancelled, !item.isDiskImage || includingDiskImage else { return }
         guard let snapshot else { return }
         let index = page == .archive ? archiveRows[item.id] : downloadRows[item.id]
         let items = page == .archive ? snapshot.archived : snapshot.downloads
         guard let index, items[index].matchesAudioRevision(item) else { return }
-        if let running = audioWork[url] {
+        let key = AudioKey(item, on: page)
+        if let running = audioWork[key] {
             _ = await running.value
             return
         }
-        guard audioResults[url] == nil || includingDiskImage else { return }
+        guard audioResults[key] == nil || includingDiskImage else { return }
+        let url = itemURL(item, on: page)
         let generation = audioGeneration
         let inspector = audioInspector
         let task = Task { await inspector.inspect(item, at: url, includingDiskImage: includingDiskImage) }
-        audioWork[url] = task
+        audioWork[key] = task
         let result = await task.value
         guard generation == audioGeneration else { return }
-        audioResults[url] = CachedAudioInspection(inspection: result, includesDiskImage: includingDiskImage)
-        audioWork[url] = nil
+        audioResults[key] = CachedAudioInspection(inspection: result, includesDiskImage: includingDiskImage)
+        audioWork[key] = nil
     }
 
     public func showPluginRecognition() {
@@ -670,14 +680,15 @@ public final class ShelfModel: ObservableObject {
             var nextPublication = ContinuousClock.now
             @MainActor func publishProgress() {
                 guard !pending.isEmpty else { return }
-                let newEntries = pending.filter { audioResults[$0.url]?.includesDiskImage != true }
-                if !newEntries.isEmpty {
-                    var results = audioResults
-                    for entry in newEntries {
-                        results[entry.url] = CachedAudioInspection(inspection: entry.inspection, includesDiskImage: true)
-                    }
-                    audioResults = results
+                var results = audioResults
+                var changed = false
+                for entry in pending {
+                    let key = AudioKey(entry.item, on: entry.page)
+                    guard results[key]?.includesDiskImage != true else { continue }
+                    results[key] = CachedAudioInspection(inspection: entry.inspection, includesDiskImage: true)
+                    changed = true
                 }
+                if changed { audioResults = results }
                 report.append(pending)
                 pending.removeAll(keepingCapacity: true)
                 nextPublication = .now + .milliseconds(100)
@@ -705,7 +716,7 @@ public final class ShelfModel: ObservableObject {
                         try Task.checkCancellation()
                         let url = itemURL(item, on: page)
                         let inspection: AudioPluginInspection
-                        if let cached = audioResults[url], cached.includesDiskImage {
+                        if let cached = audioResults[AudioKey(item, on: page)], cached.includesDiskImage {
                             inspection = cached.inspection
                         } else {
                             report.currentName = item.name
@@ -775,38 +786,41 @@ public final class ShelfModel: ObservableObject {
 
     private func apply(_ updated: ShelfSnapshot, keepingAudio: AudioRetention = .none) {
         cancelRowInspections()
-        var reusableAudio: [URL: CachedAudioInspection] = [:]
+        var reusableAudio: [AudioKey: CachedAudioInspection] = [:]
         if keepingAudio != .none, let before = snapshot, !audioResults.isEmpty {
+            let results = audioResults
             let pairs = [(ShelfPage.inbox, before.downloads, updated.downloads, downloadRows),
                          (.archive, before.archived, updated.archived, archiveRows)]
             for (page, old, current, positions) in pairs {
+                if page == .archive && before.archiveDirectory != updated.archiveDirectory { continue }
                 for item in current {
-                    let url = itemURL(item, on: page)
-                    guard let result = audioResults[url], let index = positions[item.id],
+                    let key = AudioKey(item, on: page)
+                    guard let result = results[key], let index = positions[item.id],
                           item.matchesAudioRevision(old[index]) else { continue }
                     if keepingAudio == .completeRegularFiles {
                         guard item.bytes != nil, !item.isDiskImage, !result.inspection.hasEmbeddedDiskImage,
                               result.inspection.isComplete else { continue }
-                        reusableAudio[url] = CachedAudioInspection(inspection: result.inspection, includesDiskImage: true)
+                        reusableAudio[key] = CachedAudioInspection(inspection: result.inspection, includesDiskImage: true)
                     } else {
-                        reusableAudio[url] = result
+                        reusableAudio[key] = result
                     }
                 }
             }
         }
         audioResults = reusableAudio
-        if !pluginSelection.isEmpty || !checks.isEmpty {
-            let current = Dictionary(uniqueKeysWithValues: updated.downloads.enumerated().lazy.map { ($0.element.id, $0.offset) })
+        snapshot = updated
+        if !pluginSelection.isEmpty {
             pluginSelection = pluginSelection.filter { key, selected in
-                guard let index = current[key] else { return false }
+                guard let index = downloadRows[key] else { return false }
                 let item = updated.downloads[index]
                 return !item.isRetained && selected.matches(item)
             }
+        }
+        if !checks.isEmpty {
             checks = checks.filter { key, check in
-                current[key].map { updated.downloads[$0].identity == check.identity } == true
+                downloadRows[key].map { updated.downloads[$0].identity == check.identity } == true
             }
         }
-        snapshot = updated
         loadError = nil
     }
 

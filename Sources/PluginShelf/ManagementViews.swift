@@ -192,12 +192,12 @@ struct HistoryView: View {
                 .shelfList()
 
                 HStack(spacing: 8) {
-                    Text("已选 \(ids.intersection(batch.entries.map(\.id)).count) 项")
-                        .shelfType(.label).foregroundStyle(colors.muted)
+                    ShelfBadge(title: "已选 \(ids.intersection(batch.entries.map(\.id)).count) 项",
+                               fill: colors.primaryContainer, ink: colors.onPrimaryContainer)
                     Button(allRestorableSelected ? "取消全选" : "全选可恢复项") {
                         m.vaultSelectedEntries = allRestorableSelected ? [] : restorableIDs
                     }
-                    .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
+                    .buttonStyle(ShelfButtonStyle(.quiet))
                     .disabled(restorableIDs.isEmpty)
                     Spacer()
                     if batch.hostSession == nil {

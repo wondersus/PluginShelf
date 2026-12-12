@@ -4,6 +4,7 @@ import SwiftUI
 struct LibraryInspector: View {
     @Environment(Model.self) private var m
     @Environment(\.shelfColors) private var colors
+    @Environment(\.shelfReduceMotion) private var reduceMotion
     let selected: [CatalogItem]
     let familyCount: Int
     let edit: (CatalogItem) -> Void
@@ -14,31 +15,34 @@ struct LibraryInspector: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Label("插件详情", systemImage: "sidebar.trailing")
-                    .shelfType(.label).foregroundStyle(colors.ink)
-                    .accessibilityAddTraits(.isHeader)
+                ShelfInspectorHeading(title: "插件详情", symbol: "sidebar.trailing")
                 Spacer()
                 if selected.count == 1, let item = selected.first {
                     Button { m.toggleFavorites([item.id]) } label: {
                         Image(systemName: item.favorite ? "star.fill" : "star")
+                            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                            .animation(reduceMotion ? nil : ShelfMotion.effects, value: item.favorite)
                     }
                     .buttonStyle(ShelfButtonStyle(.quiet, compact: true, iconOnly: true))
                     .help(item.favorite ? "取消收藏" : "加入收藏")
                     .accessibilityLabel(item.favorite ? "取消收藏" : "加入收藏")
                 }
             }
-            .padding(.leading, 16).padding(.trailing, 8).frame(height: 42)
-            Rectangle().fill(colors.divider).frame(height: ShelfMetrics.borderWidth).accessibilityHidden(true)
+            .padding(.leading, 16).padding(.trailing, 8).frame(height: 44)
+            ShelfInspectorDivider().padding(.horizontal, 16)
             if selected.isEmpty {
                 ShelfEmptyState(title: "选择插件", symbol: "waveform", description: "在列表中选择一项以查看详情。")
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 13) {
-                        if selected.count == 1, let item = selected.first { single(item) }
-                        else { multiple }
+                GeometryReader { proxy in
+                    ScrollView {
+                        let compact = proxy.size.width < 240
+                        VStack(alignment: .leading, spacing: 0) {
+                            if selected.count == 1, let item = selected.first { single(item, compact: compact) }
+                            else { multiple }
+                        }
+                        .padding(compact ? 12 : 16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(15)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
@@ -46,87 +50,206 @@ struct LibraryInspector: View {
         .modifier(ShelfCard(toned: true))
     }
 
-    private func single(_ item: CatalogItem) -> some View {
+    private func single(_ item: CatalogItem, compact: Bool) -> some View {
         let kind = colors.kind(item.kind)
-        return VStack(alignment: .leading, spacing: 13) {
-            HStack(alignment: .top, spacing: 10) {
-                ShelfSymbol(name: kind.symbol, fill: kind.fill, ink: kind.ink, size: 39)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(item.plugin.name).shelfType(.prominentTitle)
-                        .foregroundStyle(colors.ink).fixedSize(horizontal: false, vertical: true)
-                    Text(item.vendor).shelfType(.body).foregroundStyle(colors.muted).textSelection(.enabled)
-                }
-            }
+        return VStack(alignment: .leading, spacing: compact ? 9 : 14) {
+            ShelfInspectorIdentity(name: item.plugin.name, subtitle: item.vendor, symbol: kind.symbol,
+                                   fill: kind.fill, ink: kind.ink, compact: compact)
 
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 ShelfBadge(title: item.plugin.format.rawValue, fill: colors.panel, ink: colors.muted)
                 ShelfBadge(title: item.kind.rawValue, fill: kind.fill, ink: kind.ink)
+            }
+
+            VStack(alignment: .leading, spacing: compact ? 6 : 9) {
                 if m.locked(item.id) {
-                    ShelfBadge(title: "受保护", fill: colors.secondaryContainer, ink: colors.onSecondaryContainer)
+                    Label("受保护", systemImage: "lock.fill")
+                        .shelfType(.label).foregroundStyle(colors.onSecondaryContainer)
+                        .padding(.horizontal, 9).padding(.vertical, 4)
+                        .background(colors.secondaryContainer, in: Capsule())
                 }
+                if let source = item.vendorSource { ShelfInspectorField("厂商来源", source.label) }
+                ShelfInspectorField("版本", item.plugin.version)
+                ShelfInspectorField("位置", item.plugin.scope)
+                ShelfInspectorField("日期", item.date?.formatted(date: .numeric, time: .omitted) ?? "—")
+                ShelfInspectorField("日期来源", item.dateSource)
+                if let variant = item.variant { ShelfInspectorField("变体", variant) }
             }
 
+            ShelfInspectorDivider()
             VStack(alignment: .leading, spacing: 8) {
-                if let vendorSource = item.vendorSource { attribute("厂商来源", vendorSource.label) }
-                attribute("版本", item.plugin.version)
-                attribute("位置", item.plugin.scope)
-                attribute("日期", item.date?.formatted(date: .numeric, time: .omitted) ?? "—")
-                attribute("日期来源", item.dateSource)
-                if let variant = item.variant { attribute("变体", variant) }
-            }
-            .padding(11)
-            .modifier(ShelfCard(radius: ShelfMetrics.insetRadius))
-
-            VStack(alignment: .leading, spacing: 4) {
                 if !item.plugin.bundleID.isEmpty {
-                    Text(item.plugin.bundleID).lineLimit(2).truncationMode(.middle)
+                    ShelfInspectorReference(symbol: "number", title: "插件 ID", value: item.plugin.bundleID,
+                                            fullValue: item.plugin.bundleID, lines: 2)
                 }
-                Text(m.displayPath(item.id)).lineLimit(3).truncationMode(.middle).help(item.id)
+                ShelfInspectorReference(symbol: "folder", title: "插件路径", value: m.displayPath(item.id), fullValue: item.id)
             }
-            .shelfType(.data)
-            .foregroundStyle(colors.muted)
-            .textSelection(.enabled)
 
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 5) {
-                    Button("Finder", systemImage: "folder") { m.reveal([item.id]) }
-                    Button("复制路径", systemImage: "document.on.document") { copy([item.id]) }
-                }
-                HStack(spacing: 5) {
+            VStack(spacing: 8) {
+                ShelfInspectorFileActions(compact: compact, reveal: { m.reveal([item.id]) }, copy: { copy([item.id]) })
+                HStack(spacing: 8) {
                     if familyCount > 1 {
-                        Button("系列（\(familyCount)）", systemImage: "square.stack") { family(item) }
-                            .accessibilityLabel("查看产品系列，\(familyCount) 个文件")
+                        Button { family(item) } label: {
+                            ShelfInspectorActionLabel(title: "系列（\(familyCount)）", symbol: "square.stack", compact: compact)
+                        }
+                        .accessibilityLabel("查看产品系列，\(familyCount) 个文件")
+                        .help("查看产品系列，\(familyCount) 个文件")
                     }
-                    Button("编辑分类", systemImage: "tag") { edit(item) }
+                    Button { edit(item) } label: {
+                        ShelfInspectorActionLabel(title: "编辑分类", symbol: "tag", compact: compact && familyCount > 1)
+                    }
                 }
-            }.buttonStyle(ShelfButtonStyle(.outlined, compact: true))
+                .buttonStyle(ShelfButtonStyle(.tonal, compact: true))
+            }
         }
     }
 
     private var multiple: some View {
         let ids = Set(selected.map(\.id))
-        let protected = selected.filter { m.locked($0.id) }.count
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("已选 \(selected.count) 个插件").shelfType(.prominentTitle).foregroundStyle(colors.ink)
+        let protected = selected.count { m.locked($0.id) }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("已选 \(selected.count) 个插件").shelfType(.title).foregroundStyle(colors.ink)
+                .accessibilityAddTraits(.isHeader)
             if protected > 0 {
                 ShelfBadge(title: "\(protected) 项受保护", fill: colors.secondaryContainer, ink: colors.onSecondaryContainer)
             }
-            Button("在 Finder 中显示", systemImage: "folder") { m.reveal(Array(ids)) }
-            Button("复制路径", systemImage: "document.on.document") { copy(ids) }
-            Button(ids.isSubset(of: m.favorites) ? "取消收藏" : "批量收藏", systemImage: "star") { m.toggleFavorites(ids) }
-            Button("归到同一产品系列…", systemImage: "square.stack") { group(ids) }
+            ShelfInspectorDivider().padding(.vertical, 6)
+            Button { m.reveal(Array(ids)) } label: {
+                Label("在 Finder 中显示", systemImage: "folder").frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button { copy(ids) } label: {
+                Label("复制路径", systemImage: "document.on.document").frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button { m.toggleFavorites(ids) } label: {
+                Label(ids.isSubset(of: m.favorites) ? "取消收藏" : "批量收藏", systemImage: "star")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button { group(ids) } label: {
+                Label("归到同一产品系列…", systemImage: "square.stack").frame(maxWidth: .infinity, alignment: .leading)
+            }
         }.buttonStyle(ShelfButtonStyle(.outlined, compact: true))
     }
+}
 
-    private func attribute(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(label).foregroundStyle(colors.muted)
-                .fixedSize(horizontal: true, vertical: false)
-            Spacer(minLength: 0)
-            Text(value).foregroundStyle(colors.ink).multilineTextAlignment(.trailing)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-        }.shelfType(.label)
+struct ShelfInspectorHeading: View {
+    @Environment(\.shelfColors) private var colors
+    let title: String
+    let symbol: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(colors.primary).accessibilityHidden(true)
+            Text(title).foregroundStyle(colors.ink)
+        }
+        .shelfType(.control)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct ShelfInspectorDivider: View {
+    @Environment(\.shelfColors) private var colors
+
+    var body: some View {
+        Rectangle().fill(colors.divider).frame(height: ShelfMetrics.borderWidth).accessibilityHidden(true)
+    }
+}
+
+struct ShelfInspectorIdentity: View {
+    @Environment(\.shelfColors) private var colors
+    let name: String
+    let subtitle: String
+    let symbol: String
+    let fill: Color
+    let ink: Color
+    let compact: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: compact ? 8 : 12) {
+            ShelfSymbol(name: symbol, fill: fill, ink: ink, size: compact ? 34 : 44)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).shelfType(compact ? .title : .prominentTitle)
+                    .foregroundStyle(colors.ink).lineLimit(3).truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader).textSelection(.enabled).help(name)
+                Text(subtitle).shelfType(compact ? .supporting : .body)
+                    .foregroundStyle(colors.muted).lineLimit(2).truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).help(subtitle)
+            }
+        }
+    }
+}
+
+struct ShelfInspectorField: View {
+    @Environment(\.shelfColors) private var colors
+    let label: String
+    let value: String
+
+    init(_ label: String, _ value: String) {
+        self.label = label
+        self.value = value
     }
 
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(label).shelfType(.supporting).foregroundStyle(colors.muted).fixedSize()
+            Text(value).shelfType(.label).foregroundStyle(colors.ink)
+                .multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+}
+
+struct ShelfInspectorReference: View {
+    @Environment(\.shelfColors) private var colors
+    let symbol: String
+    let title: String
+    let value: String
+    let fullValue: String
+    var lines: Int = 3
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Image(systemName: symbol).frame(width: 14).accessibilityHidden(true)
+            Text(value).lineLimit(lines).truncationMode(.middle)
+                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                .accessibilityLabel(title).accessibilityValue(fullValue)
+        }
+        .shelfType(.data).foregroundStyle(colors.muted).help(fullValue)
+    }
+}
+
+struct ShelfInspectorActionLabel: View {
+    let title: String
+    let symbol: String
+    let compact: Bool
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            if !compact { Label(title, systemImage: symbol).fixedSize() }
+            Text(title)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+struct ShelfInspectorFileActions: View {
+    let compact: Bool
+    let reveal: () -> Void
+    let copy: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: reveal) {
+                ShelfInspectorActionLabel(title: "Finder", symbol: "folder", compact: compact)
+            }
+            .help("在 Finder 中显示").accessibilityLabel("在 Finder 中显示")
+            Button(action: copy) {
+                ShelfInspectorActionLabel(title: "复制路径", symbol: "document.on.document", compact: compact)
+            }
+        }
+        .buttonStyle(ShelfButtonStyle(.outlined, compact: true))
+    }
 }

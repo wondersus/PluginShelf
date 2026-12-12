@@ -15,20 +15,20 @@ struct ShelfSidebarNavigation: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 20) {
                 group("资源库", Self.library)
                 group("维护", Self.maintenance)
             }
-            .backgroundPreferenceValue(SidebarRowBounds.self) { rows in
+            .backgroundPreferenceValue(SidebarRowBounds.self) { anchor in
                 GeometryReader { geometry in
-                    SidebarHighlight(page: selected, bounds: rows[selected].map { geometry[$0] },
+                    SidebarHighlight(page: selected, bounds: anchor.map { geometry[$0] },
                                      canvasSize: geometry.size, color: NSColor(colors.sidebarSelection).cgColor,
                                      reduceMotion: reduceMotion)
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 10)
             .padding(.top, 2)
         }
         .accessibilityLabel("侧栏导航")
@@ -41,11 +41,12 @@ struct ShelfSidebarNavigation: View {
     }
 
     private func group(_ title: String, _ destinations: [Page]) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .shelfType(.label)
                 .foregroundStyle(colors.muted)
-                .padding(.horizontal, 7)
+                .padding(.horizontal, 15)
+                .padding(.bottom, 4)
                 .accessibilityAddTraits(.isHeader)
             ForEach(destinations, id: \.self) { page in
                 destination(page)
@@ -60,16 +61,18 @@ struct ShelfSidebarNavigation: View {
             focused = page
             navigate(page)
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 11) {
                 Image(systemName: page.symbol)
-                    .frame(width: 18)
+                    .font(.system(size: 16, weight: isCurrent ? .semibold : .regular))
+                    .symbolVariant(isCurrent ? .fill : .none)
+                    .frame(width: 20)
                     .accessibilityHidden(true)
                 Text(page.rawValue)
             }
-            .shelfType(.control, weight: .medium)
+            .shelfType(.control, weight: isCurrent ? .bold : .medium)
             .foregroundStyle(isCurrent ? colors.onSidebarSelection : colors.muted)
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 35, alignment: .leading)
+            .padding(.horizontal, 15)
+            .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
             .overlay(alignment: .leading) {
                 if focused == page && keyboardFocus == page {
                     Capsule().fill(isCurrent ? colors.onSidebarSelection : colors.primary)
@@ -81,8 +84,8 @@ struct ShelfSidebarNavigation: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .anchorPreference(key: SidebarRowBounds.self, value: .bounds) { [page: $0] }
+        .buttonStyle(DestinationStyle(selected: isCurrent))
+        .anchorPreference(key: SidebarRowBounds.self, value: .bounds) { isCurrent ? $0 : nil }
         .focusable(interactions: .edit)
         .focused($focused, equals: page)
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
@@ -100,11 +103,29 @@ struct ShelfSidebarNavigation: View {
     }
 }
 
-private struct SidebarRowBounds: PreferenceKey {
-    static var defaultValue: [Page: Anchor<CGRect>] { [:] }
+private struct DestinationStyle: ButtonStyle {
+    @Environment(\.shelfColors) private var colors
+    @Environment(\.shelfReduceMotion) private var reduceMotion
+    @State private var hovered = false
+    let selected: Bool
 
-    static func reduce(value: inout [Page: Anchor<CGRect>], nextValue: () -> [Page: Anchor<CGRect>]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, bounds in bounds })
+    func makeBody(configuration: Configuration) -> some View {
+        let highlight = hovered && !selected
+        configuration.label
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .background {
+                Capsule().fill(colors.ink.opacity(highlight ? 0.07 : 0))
+                    .animation(reduceMotion ? nil : ShelfMotion.effects, value: highlight)
+            }
+            .onHover { hovered = $0 }
+    }
+}
+
+private struct SidebarRowBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        if let next = nextValue() { value = next }
     }
 }
 
@@ -126,7 +147,6 @@ private struct SidebarHighlight: NSViewRepresentable {
 
 final class SidebarHighlightView: NSView {
     static let animationKey = "sidebarSelectionPosition"
-    private static let slideTiming = CAMediaTimingFunction(controlPoints: 0.22, 0.72, 0.34, 1)
     let selectionLayer = CALayer()
     private var destination: Page?
     private var canvasSize = CGSize.zero
@@ -135,7 +155,6 @@ final class SidebarHighlightView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        selectionLayer.cornerRadius = ShelfMetrics.insetRadius
         selectionLayer.isHidden = true
         layer?.addSublayer(selectionLayer)
     }
@@ -196,6 +215,7 @@ final class SidebarHighlightView: NSView {
         selectionLayer.isHidden = false
         if resize {
             selectionLayer.bounds = CGRect(origin: .zero, size: aligned.size)
+            selectionLayer.cornerRadius = aligned.height / 2
         }
         if recolor { selectionLayer.backgroundColor = fill }
         guard move else { return }
@@ -206,7 +226,7 @@ final class SidebarHighlightView: NSView {
             slide.fromValue = NSValue(point: start)
             slide.toValue = NSValue(point: target)
             slide.duration = min(0.18, 0.09 + Double(abs(target.y - start.y)) / 2_000)
-            slide.timingFunction = Self.slideTiming
+            slide.timingFunction = ShelfMotion.standardTiming
             selectionLayer.add(slide, forKey: Self.animationKey)
         }
     }

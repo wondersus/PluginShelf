@@ -24,8 +24,9 @@ public enum VendorCatalog {
 
     static func recognizedName(_ name: String) -> String? { recognizedName(words(in: name)) }
 
-    private static func recognizedName(_ words: [String]) -> String? {
-        if let brand = byAlias[words.joined()] { return brand }
+    private static func recognizedName(_ words: [String], lookupKey: String? = nil) -> String? {
+        if let brand = byAlias[lookupKey ?? words.joined()] { return brand }
+        guard words.count > 1 else { return nil }
         for suffix in legalSuffixes where words.suffix(suffix.count).elementsEqual(suffix) {
             if let brand = byAlias[words.dropLast(suffix.count).joined()] { return brand }
         }
@@ -37,7 +38,7 @@ public enum VendorCatalog {
         let nameWords = words(in: name)
         let lookupKey = nameWords.joined()
         guard lookupKey.contains(where: \.isLetter), !placeholders.contains(lookupKey) else { return nil }
-        return recognizedName(nameWords) ?? name
+        return recognizedName(nameWords, lookupKey: lookupKey) ?? name
     }
 
     static func name(forBundleIdentifier identifier: String) -> String? {
@@ -61,8 +62,11 @@ public enum VendorCatalog {
 
     private static func folderName(_ folder: String) -> String? {
         var parts = words(in: folder)
-        if !ambiguousFolders.contains(parts.joined()), let vendor = recognizedName(parts) { return vendor }
         while let last = parts.last {
+            let lookupKey = parts.joined()
+            if !ambiguousFolders.contains(lookupKey), let vendor = recognizedName(parts, lookupKey: lookupKey) {
+                return vendor
+            }
             if folderSuffixPairs.contains(where: { parts.suffix(2).elementsEqual($0) }) {
                 parts.removeLast(2)
             } else if folderSuffixes.contains(last) {
@@ -70,7 +74,6 @@ public enum VendorCatalog {
             } else {
                 break
             }
-            if !ambiguousFolders.contains(parts.joined()), let vendor = recognizedName(parts) { return vendor }
         }
         return nil
     }
@@ -78,7 +81,11 @@ public enum VendorCatalog {
     private static let locale = Locale(identifier: "en_US_POSIX")
     private static let wordSeparators = CharacterSet.alphanumerics.inverted
     private static func words(in value: String) -> [String] {
-        value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: locale)
+        if value.utf8.allSatisfy({ $0 < 128 }) {
+            return value.lowercased().utf8.split { !(48...57).contains($0) && !(97...122).contains($0) }
+                .map { String(decoding: $0, as: UTF8.self) }
+        }
+        return value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: locale)
             .components(separatedBy: wordSeparators)
             .filter { !$0.isEmpty }
     }

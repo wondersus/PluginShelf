@@ -57,11 +57,18 @@ enum InstallerScanner {
         return (items, pending)
     }
 
+    private struct ArchiveKey: Hashable {
+        let name: String
+        let identity: FileIdentity
+    }
+
     static func archived(_ root: DiskDirectory, history: [ArchiveBatch], selectedNames: Set<String>? = nil) throws -> [InstallerItem] {
-        var origins: [String: [FileIdentity: ArchiveOrigin]] = [:]
+        var origins: [ArchiveKey: ArchiveOrigin] = [:]
         for batch in history.reversed() {
             for entry in batch.entries where entry.status == .archived {
-                origins[entry.archivedName, default: [:]][entry.identity] = ArchiveOrigin(
+                if let selectedNames, !selectedNames.contains(entry.archivedName) { continue }
+                let key = ArchiveKey(name: entry.archivedName, identity: entry.identity)
+                origins[key] = ArchiveOrigin(
                     batchID: batch.id, entryID: entry.id, originalName: entry.originalName, date: batch.date)
             }
         }
@@ -73,7 +80,7 @@ enum InstallerScanner {
             let suffix = suffix(of: name)
             let kind = installerKind(for: name, suffix: suffix, info: info, in: root)
                 ?? (info.isDirectory ? .folder : archiveExtensions.contains(suffix) ? .compressed : .other)
-            let origin = origins[name]?[info.identity]
+            let origin = origins[ArchiveKey(name: name, identity: info.identity)]
             return InstallerItem(name: name, kind: kind, reason: .existingArchiveItem, isRetained: false,
                                  origin: origin, disk: info)
         }

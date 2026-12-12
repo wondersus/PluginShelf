@@ -125,11 +125,17 @@ func fileRowsKeepVisibleSelectionAndCenteredText() async throws {
         let list = try table(header: header, count: count)
         if page == .history {
             let sorted = try #require(installers.snapshot?.history.sorted { $0.date > $1.date })
+            let deadline = ContinuousClock.now + .seconds(2)
+            while (installers.selectedBatchID != sorted[0].id || list.selectedRow != 0) && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try #require(installers.selectedBatchID == sorted[0].id && list.selectedRow == 0)
             installers.selectedBatchID = sorted[1].id
         } else {
             installers.selectedItemID = installers.visibleRows[1].id
         }
         try await Task.sleep(for: .milliseconds(180))
+        #expect(list.selectedRow == 1, "\(name) 应选中第二行")
         try check(list, selected: [1], scenario: name + "-dark", dark: true)
         window.appearance = NSAppearance(named: .aqua)
         try await Task.sleep(for: .milliseconds(180))

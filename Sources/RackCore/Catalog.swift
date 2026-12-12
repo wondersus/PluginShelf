@@ -26,12 +26,12 @@ public struct CatalogMetadata: Hashable, Codable, Sendable {
     public var detectedKind: PluginKind { kind }
 
     init(name: String, format: Format, info: [String: Any], module: [String: Any], fileCreated: Date?,
-         parentFolders: ArraySlice<String> = []) {
+         parentFolders: @autoclosure () -> ArraySlice<String> = []) {
         self.fileCreated = fileCreated
         let au = format == .au ? (info["AudioComponents"] as? [[String: Any]] ?? []) : []
         let classes = Self.audioClasses(in: module)
         let evidence = Self.vendorEvidence(info: info, module: module, classes: classes, au: au)
-            ?? VendorCatalog.nearestParent(in: parentFolders)
+            ?? VendorCatalog.nearestParent(in: parentFolders())
         vendor = evidence?.name
         vendorSource = evidence?.source
         let kindCodes = Set(au.compactMap { ($0["type"] as? String)?.lowercased() })
@@ -110,7 +110,9 @@ private func acquaFamily(_ name: String) -> (String, String?) {
 }
 
 func folded(_ value: String) -> String {
-    value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
+    // ASCII capital I can fold differently in Turkish and Azerbaijani.
+    if value.utf8.allSatisfy({ $0 < 128 && $0 != 73 }) { return value.lowercased() }
+    return value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
 }
 
 public struct CatalogOverride: Hashable, Codable, Sendable {
@@ -130,8 +132,8 @@ public struct CatalogItem: Identifiable, Equatable, Sendable {
     public let kind: PluginKind
     public let family: String
     public let variant: String?
-    public let receiptDate: Date?
-    public let favorite: Bool
+    public package(set) var receiptDate: Date?
+    public package(set) var favorite: Bool
     public var id: String { plugin.id }
     public var date: Date? { receiptDate ?? plugin.metadata?.fileCreated }
     public var dateSource: String { receiptDate != nil ? "安装收据" : date != nil ? "文件创建时间" : "无日期记录" }
@@ -139,6 +141,7 @@ public struct CatalogItem: Identifiable, Equatable, Sendable {
     public let canonicalVendor: String
     fileprivate static let searchSeparator = "\u{1f}"
     fileprivate let searchableText: String
+    private let simpleText: Bool
 
     public init(_ plugin: Plugin, receiptDate: Date? = nil, override: CatalogOverride? = nil, favorite: Bool = false,
                 relatedKind: PluginKind? = nil) {
@@ -153,9 +156,18 @@ public struct CatalogItem: Identifiable, Equatable, Sendable {
         variant = plugin.metadata?.variant
         searchableText = folded(Self.searchValues(plugin, vendor: vendor, family: family, kind: kind, variant: variant)
                                      .joined(separator: Self.searchSeparator))
+        simpleText = searchableText.unicodeScalars.allSatisfy { $0.isASCII || (0x4e00...0x9fff).contains($0.value) }
     }
 
     fileprivate func matchesText(_ value: String, literalSeparator: Bool) -> Bool {
+        if simpleText, !literalSeparator, !value.isEmpty, value.utf8.allSatisfy({ $0 < 128 }) {
+            // ASCII cannot split a multibyte Han scalar. Keep canonical matching for other scripts.
+            if let found = searchableText.utf8.withContiguousStorageIfAvailable({ text in
+                value.utf8.withContiguousStorageIfAvailable { term in
+                    memmem(text.baseAddress, text.count, term.baseAddress, term.count) != nil
+                }
+            }) ?? nil { return found }
+        }
         if !literalSeparator { return searchableText.contains(value) }
         return Self.searchValues(plugin, vendor: vendor, family: family, kind: kind, variant: variant)
             .contains { folded($0).contains(value) }

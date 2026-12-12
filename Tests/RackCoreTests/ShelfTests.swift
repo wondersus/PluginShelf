@@ -125,9 +125,11 @@ final class Fixture {
                bundleID: "com.fixture.vst3", modified: Date(timeIntervalSince1970: 1), link: false)
     }
     let baseline = Snapshot([item("/Keep.vst3", version: "1"), item("/Remove.vst3", version: "1"),
-                             item("/Keep.vst3", version: "2")])
+                             item("/Keep.vst3", version: "2"), item("/Remove.vst3", version: "2"),
+                             item("/Same.vst3", version: "1")])
     let current = Snapshot([item("/Keep.vst3", version: "3"), item("/Add.vst3", version: "1"),
-                            item("/Keep.vst3", version: "4")])
+                            item("/Same.vst3", version: "0"), item("/Keep.vst3", version: "4"),
+                            item("/Add.vst3", version: "2"), item("/Same.vst3", version: "1")])
     #expect(current.changes(from: baseline) == ["＋ 新增  /Add.vst3", "≈ 变更  /Keep.vst3  (2 → 4)", "− 移除  /Remove.vst3"])
 }
 
@@ -323,7 +325,11 @@ func systemTrashReceivesOnlyTheStagedFixture() throws {
 }
 
 @Test func vendorEvidencePrecedenceAndOlderMetadata() throws {
-    let folders = ["T.D.R."][...]
+    var folderLookups = 0
+    func folders() -> ArraySlice<String> {
+        folderLookups += 1
+        return ["T.D.R."][...]
+    }
     let module: [String: Any] = [
         "Factory Info": ["Vendor": "Unknown"],
         "Classes": [
@@ -332,17 +338,19 @@ func systemTrashReceivesOnlyTheStagedFixture() throws {
         ]
     ]
     let declared = CatalogMetadata(name: "Echo", format: .vst3, info: ["CFBundleIdentifier": "com.uaudio.echo"],
-                                   module: module, fileCreated: nil, parentFolders: folders)
+                                   module: module, fileCreated: nil, parentFolders: folders())
     #expect(declared.vendor == "NoiseAsh" && declared.vendorSource == .metadata)
 
     let bundleID = CatalogMetadata(name: "Echo", format: .vst3,
                                    info: ["CFBundleIdentifier": "JP.CO.KORG.Echo", "Manufacturer": "Unknown"],
-                                   module: [:], fileCreated: nil, parentFolders: folders)
+                                   module: [:], fileCreated: nil, parentFolders: folders())
     #expect(bundleID.vendor == "KORG" && bundleID.vendorSource == .bundleIdentifier)
+    #expect(folderLookups == 0)
 
     let folder = CatalogMetadata(name: "Echo", format: .vst3,
                                  info: ["CFBundleIdentifier": "com.example.arturia.echo", "Manufacturer": "N/A"],
-                                 module: [:], fileCreated: nil, parentFolders: folders)
+                                 module: [:], fileCreated: nil, parentFolders: folders())
+    #expect(folderLookups == 1)
     #expect(folder.vendor == "Tokyo Dawn Labs" && folder.vendorSource == .folder("T.D.R."))
     #expect(VendorCatalog.canonicalName("UADx") == "Universal Audio")
     #expect(VendorCatalog.canonicalName("SSL Native") == "Solid State Logic")

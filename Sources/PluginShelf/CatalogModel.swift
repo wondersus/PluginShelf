@@ -77,7 +77,7 @@ extension Model {
 
     var catalog: [CatalogItem] { catalogIndex.items }
 
-    var visibleCatalog: [CatalogItem] { catalogResults.rows }
+    var visibleCatalog: CatalogResults { catalogResults }
 
     var catalogResults: CatalogResults {
         let request = CatalogRequest(query: query, format: format, scope: scope, filter: catalogFilter,
@@ -158,26 +158,58 @@ private struct CatalogRequest: Equatable {
     let filter: CatalogFilter
     let family: String?
     let sort: KeyPathComparator<CatalogItem>
+
+    var hasDetailFilters: Bool {
+        scope != "全部位置" || filter != CatalogFilter() || family != nil
+    }
 }
 
-final class CatalogResults {
-    let rows: [CatalogItem]
-    private(set) lazy var positions = Dictionary(rows.enumerated().lazy.map { ($0.element.id, $0.offset) },
-                                                uniquingKeysWith: { first, _ in first })
+// Keep the inventory immutable for the lifetime of a displayed result, even during a refresh.
+final class CatalogResults: RandomAccessCollection, Equatable {
+    private let items: [CatalogItem]
+    private let order: [Int]
+    private var cachedPositions: [String: Int]?
+    var positions: [String: Int] {
+        if let cachedPositions { return cachedPositions }
+        let mapping = Dictionary(order.enumerated().lazy.map { (self.items[$0.element].id, $0.offset) },
+                                 uniquingKeysWith: { first, _ in first })
+        cachedPositions = mapping
+        return mapping
+    }
 
-    init(_ rows: [CatalogItem]) { self.rows = rows }
+    init(items: [CatalogItem], order: [Int]) {
+        self.items = items
+        self.order = order
+    }
+
+    fileprivate func replacingFavorites(in items: [CatalogItem]) -> CatalogResults {
+        let result = CatalogResults(items: items, order: order)
+        result.cachedPositions = cachedPositions
+        return result
+    }
+
+    var startIndex: Int { order.startIndex }
+    var endIndex: Int { order.endIndex }
+    subscript(position: Int) -> CatalogItem { items[order[position]] }
+
+    static func == (lhs: CatalogResults, rhs: CatalogResults) -> Bool {
+        if lhs === rhs { return true }
+        guard lhs.count == rhs.count else { return false }
+        if lhs.order == rhs.order && lhs.items == rhs.items { return true }
+        return lhs.elementsEqual(rhs)
+    }
 
     func selected(_ ids: Set<String>) -> [CatalogItem] {
         guard !ids.isEmpty else { return [] }
-        if ids.count < rows.count / 4, positions.count == rows.count {
-            return ids.compactMap { positions[$0] }.sorted().map { rows[$0] }
+        if ids.count < count / 4, positions.count == count {
+            return ids.compactMap { positions[$0] }.sorted().map { self[$0] }
         }
-        return rows.filter { ids.contains($0.id) }
+        return order.compactMap { ids.contains(items[$0].id) ? items[$0] : nil }
     }
 }
 
 final class CatalogIndex {
-    private let data: CatalogData
+    let data: CatalogData
     var items: [CatalogItem] { data.items }
     var vendors: [String] { data.vendors }
 
@@ -196,16 +228,49 @@ final class CatalogIndex {
     private var orderedIndices: [KeyPathComparator<CatalogItem>: [Int]] = [:]
     private var previous: (request: CatalogRequest, results: CatalogResults)?
 
+    func updatingFavorites(_ favorites: Set<String>) -> CatalogIndex {
+        var updated = data
+        updated.updateFavorites(favorites)
+        let index = CatalogIndex(updated)
+        index.orderedIndices = orderedIndices
+        if let previous, !previous.request.filter.favoritesOnly {
+            index.previous = (previous.request, previous.results.replacingFavorites(in: updated.items))
+        }
+        return index
+    }
+
+    func preparedOrder(for sort: KeyPathComparator<CatalogItem>) -> [Int]? { orderedIndices[sort] }
+
     fileprivate func visible(for request: CatalogRequest) -> CatalogResults {
         let period = request.filter.period
         let usesRelativeDate = period != .all && period != .unknown
         if !usesRelativeDate, let previous, previous.request == request { return previous.results }
         previous = nil
+        let ordered = order(for: request.sort)
+        let filtered = matching(ordered, request)
+        let results = CatalogResults(items: data.items, order: filtered)
+        if !usesRelativeDate { previous = (request, results) }
+        return results
+    }
+
+    private func matching(_ ordered: [Int], _ request: CatalogRequest) -> [Int] {
+        if !request.hasDetailFilters {
+            if request.query.isEmpty {
+                guard let format = request.format else { return ordered }
+                return ordered.filter { data.items[$0].plugin.format == format }
+            }
+            let search = CatalogQuery(request.query)
+            return ordered.filter { index in
+                let item = data.items[index]
+                return (request.format == nil || request.format == item.plugin.format) && search.matches(item)
+            }
+        }
         let search = CatalogQuery(request.query)
         let vendor = request.filter.vendor.map(VendorCatalog.canonicalName)
-        let dateMatches = period.predicate()
-        let filtered = order(for: request.sort).lazy.map { self.items[$0] }.filter { item in
-            (request.format == nil || request.format == item.plugin.format) &&
+        let dateMatches = request.filter.period.predicate()
+        return ordered.filter { index in
+            let item = data.items[index]
+            return (request.format == nil || request.format == item.plugin.format) &&
             (request.scope == "全部位置" || item.plugin.scope == request.scope) &&
             (vendor == nil || vendor == item.canonicalVendor) &&
             (request.filter.kind == nil || request.filter.kind == item.kind ||
@@ -214,16 +279,14 @@ final class CatalogIndex {
             (!request.filter.favoritesOnly || item.favorite) &&
             (!request.filter.familiesOnly || self.familyCount(item.familyKey) > 1) &&
             (request.family == nil || request.family == item.familyKey) &&
-            dateMatches(item.date) && search.matches(item)
+            dateMatches(item.date) && (request.query.isEmpty || search.matches(item))
         }
-        let results = CatalogResults(Array(filtered))
-        if !usesRelativeDate { previous = (request, results) }
-        return results
     }
 
     private func order(for sort: KeyPathComparator<CatalogItem>) -> [Int] {
         if let cached = orderedIndices[sort] { return cached }
-        let indices = data.indices(sortedBy: sort)
+        let name = CatalogOrder.name.comparator
+        let indices = data.indices(sortedBy: sort, nameOrder: orderedIndices[name])
         orderedIndices[sort] = indices
         return indices
     }
@@ -235,7 +298,7 @@ final class CatalogIndex {
 }
 
 struct CatalogData: Sendable {
-    let items: [CatalogItem]
+    private(set) var items: [CatalogItem]
     let familyIndices: [String: FamilyMembers]
     let vendors: [String]
 
@@ -249,8 +312,41 @@ struct CatalogData: Sendable {
         }
     }
 
-    func indices(sortedBy sort: KeyPathComparator<CatalogItem>) -> [Int] {
+    mutating func updateFavorites(_ favorites: Set<String>) {
+        for index in items.indices {
+            let favorite = favorites.contains(items[index].id)
+            if items[index].favorite != favorite { items[index].favorite = favorite }
+        }
+    }
+
+    mutating func updateReceiptDates(_ dates: [String: Date]) {
+        for index in items.indices {
+            let date = dates[items[index].id]
+            if items[index].receiptDate != date { items[index].receiptDate = date }
+        }
+    }
+
+    func indices(sortedBy sort: KeyPathComparator<CatalogItem>, nameOrder: [Int]? = nil) -> [Int] {
         let usesDate = sort.keyPath == \CatalogItem.date
+        if let nameOrder {
+            // Swift's stable sort keeps the existing natural name and path tie-breaks.
+            if usesDate {
+                return nameOrder.sorted { left, right in
+                    let a = items[left].date, b = items[right].date
+                    if (a == nil) != (b == nil) { return a != nil }
+                    return sort.compare(items[left], items[right]) == .orderedAscending
+                }
+            }
+            if let grouped = groupedOrder(sort, nameOrder: nameOrder) { return grouped }
+            return nameOrder.sorted { sort.compare(items[$0], items[$1]) == .orderedAscending }
+        }
+        if sort == CatalogOrder.name.comparator {
+            return items.indices.sorted { left, right in
+                let a = items[left].plugin, b = items[right].plugin
+                let result = a.name.localizedStandardCompare(b.name)
+                return result == .orderedSame ? a.id < b.id : result == .orderedAscending
+            }
+        }
         return items.indices.sorted { left, right in
             let a = items[left], b = items[right]
             if usesDate, (a.date == nil) != (b.date == nil) { return a.date != nil }
@@ -259,6 +355,30 @@ struct CatalogData: Sendable {
             let names = a.plugin.name.localizedStandardCompare(b.plugin.name)
             return names == .orderedSame ? a.id < b.id : names == .orderedAscending
         }
+    }
+
+    private func groupedOrder(_ sort: KeyPathComparator<CatalogItem>, nameOrder: [Int]) -> [Int]? {
+        let key: (CatalogItem) -> String
+        switch sort.keyPath {
+        case \CatalogItem.vendor: key = { $0.vendor }
+        case \CatalogItem.plugin.format.rawValue: key = { $0.plugin.format.rawValue }
+        case \CatalogItem.kind.rawValue: key = { $0.kind.rawValue }
+        case \CatalogItem.plugin.version: key = { $0.plugin.version }
+        case \CatalogItem.family: key = { $0.family }
+        default: return nil
+        }
+        // Compare repeated labels once. Avoid a dictionary of tiny arrays for mostly unique labels.
+        var groups: [String: [Int]] = [:]
+        let limit = max(16, nameOrder.count / 4)
+        for index in nameOrder {
+            groups[key(items[index]), default: []].append(index)
+            if groups.count > limit { return nil }
+        }
+        let ordered = groups.values.sorted { sort.compare(items[$0[0]], items[$1[0]]) == .orderedAscending }
+        for (a, b) in zip(ordered, ordered.dropFirst()) {
+            if sort.compare(items[a[0]], items[b[0]]) == .orderedSame { return nil }
+        }
+        return Array(ordered.joined())
     }
 
     init(_ plugins: [Plugin], receiptDates: [String: Date], overrides: [String: CatalogOverride], favorites: Set<String>) {

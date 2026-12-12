@@ -2,6 +2,33 @@ import Foundation
 import Testing
 @testable import RackCore
 
+@Test func catalogFastSearchKeepsFoldedMatchesAndFieldBoundaries() {
+    for name in ["Mix 101", "混响 Echo", "Résumé", "Ｒｅｓｕｍｅ́", "🎹 Delay", "İstanbul", "Greek Ω"] {
+        let plugin = Plugin(path: "/Fixture/\(name).vst3", name: name, format: .vst3, scope: "全机",
+                            version: "2.10", bundleID: "org.fixture.test", modified: .distantPast, link: false)
+        let item = CatalogItem(plugin, override: CatalogOverride(vendor: "厂商", kind: .effect))
+        let fields = [name, plugin.path, "VST3", "2.10", plugin.bundleID, "厂商", "效果器", "effect", "fx", "效果"]
+        func reference(_ text: String) -> String {
+            text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
+        }
+        for query in ["miX", "Echo", "效果", "混响", "resume", "Ré", "２.１０", "🎹", "Ω", "efFECT", "missing", "VST3\u{1f}厂商"] {
+            let found = fields.contains { reference($0).contains(reference(query)) }
+            #expect(item.matches(query) == found)
+        }
+    }
+}
+
+@Test func vendorLookupPreservesWordBoundariesAndUnicodeAliases() {
+    #expect(VendorCatalog.declaredName("  N/A ") == nil)
+    #expect(VendorCatalog.declaredName("---123.45---") == nil)
+    #expect(VendorCatalog.declaredName("  My_Studio-23  ") == "My_Studio-23")
+    #expect(VendorCatalog.canonicalName("T.D.R. Co., Ltd.") == "Tokyo Dawn Labs")
+    #expect(VendorCatalog.canonicalName("112DB") == "112dB")
+    #expect(VendorCatalog.canonicalName("ＭＡＡＧ-AUDIO") == "Mäag Audio")
+    #expect(VendorCatalog.canonicalName("三体科技") == "Three-Body Technology")
+    #expect(VendorCatalog.nearestParent(in: ["T.D.R. Plug-ins (64-bit)", "Output VST3"][...])?.name == "Tokyo Dawn Labs")
+}
+
 @Test func scanningUsesTheCreationDateOfEachPluginEntry() throws {
     let fixture = try Fixture()
     let bundle = try fixture.plugin()

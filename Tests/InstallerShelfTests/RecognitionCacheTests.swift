@@ -3,6 +3,39 @@ import InstallerShelfCore
 import InstallerShelfWorkflow
 import Testing
 
+@MainActor @Test func rowCacheKeepsSameNamedFilesSeparateAcrossRefreshAndMove() async throws {
+    let fixture = try ShelfFixture()
+    let name = "合成 #1 %25.zip"
+    try fixture.zip(name, entries: ["Echo.clap/Contents/MacOS/Echo": "fixture"])
+    let initial = try #require(try await fixture.store.snapshot().downloads.first)
+    try #require(try await fixture.store.archive([initial]).count == 1)
+    try fixture.zip(name, entries: ["Samples/Loop.wav": "loop"])
+    try fixture.file("Suite/Setup.pkg")
+
+    let model = ShelfModel(store: fixture.store)
+    try #require(await model.readSnapshot())
+    let inbox = try #require(model.snapshot?.downloads.first { $0.name == name })
+    let archive = try #require(model.snapshot?.archived.first)
+    let folder = try #require(model.snapshot?.downloads.first { $0.kind == .folder })
+    #expect(model.itemURL(folder, on: .inbox).hasDirectoryPath)
+    #expect(!model.itemURL(inbox, on: .inbox).hasDirectoryPath)
+    #expect(model.itemURL(archive, on: .archive).lastPathComponent == name)
+    await model.checkAudio(inbox, on: .inbox)
+    await model.checkAudio(archive, on: .archive)
+    model.setChecked(true, for: inbox)
+    try #require(await model.readSnapshot(preservingAudio: true))
+    #expect(model.audioResult(inbox, on: .inbox).verdict == .notFound)
+    #expect(model.audioResult(archive, on: .archive).formats == ["CLAP"])
+    #expect(model.isChecked(inbox))
+    try #require(try await fixture.store.archive([inbox]).count == 1)
+    try #require(await model.readSnapshot(preservingAudio: true))
+    let moved = try #require(model.snapshot?.archived.first { $0.identity == inbox.identity })
+    #expect(moved.name != name && moved.origin?.originalName == name)
+    #expect(model.audioResult(moved, on: .archive) == AudioPluginInspection.initial(for: moved))
+    #expect(model.audioResult(archive, on: .archive).formats == ["CLAP"])
+    #expect(!model.isChecked(inbox))
+}
+
 @MainActor @Test func recognitionReusesOnlyCompleteUnchangedRegularFiles() async throws {
     let fixture = try ShelfFixture()
     let url = try fixture.zip("Stable.zip", entries: ["Tone.clap/Contents/MacOS/Tone": "fixture"])

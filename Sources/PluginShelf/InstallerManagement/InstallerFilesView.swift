@@ -309,7 +309,8 @@ struct InstallerFilesView: View {
         return HStack(spacing: 8) {
             Text("\(resultCount) 项结果").shelfType(.label).foregroundStyle(colors.muted)
             if checked > 0 {
-                ShelfBadge(title: "已勾选 \(checked)", fill: colors.roseContainer, ink: colors.onRoseContainer)
+                ShelfBadge(title: "已勾选 \(checked)", fill: colors.primaryContainer, ink: colors.onPrimaryContainer)
+                    .layoutPriority(1)
             }
             Spacer(minLength: 0)
             if page == .inbox {
@@ -439,7 +440,8 @@ private struct InstallerFileInspector: View {
             if let item {
                 ScrollView {
                     details(item)
-                        .padding(15)
+                        .padding(.horizontal, compact ? 12 : 16)
+                        .padding(.vertical, 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
@@ -450,64 +452,46 @@ private struct InstallerFileInspector: View {
 
     private func details(_ item: InstallerItem) -> some View {
         let style = colors.kind(item.kind)
-        return VStack(alignment: .leading, spacing: compact ? 9 : 13) {
-            HStack(alignment: .top, spacing: 10) {
-                ShelfSymbol(name: item.kind.symbol, fill: style.fill, ink: style.ink, size: compact ? 34 : 39)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(item.name).shelfType(compact ? .title : .prominentTitle).foregroundStyle(colors.ink)
-                        .lineLimit(3).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                    Text(item.kind == .compressed && item.format != "ISO" ? "\(item.format) 压缩包" : item.kind.title)
-                        .shelfType(.body).foregroundStyle(colors.muted)
-                }
-            }
-            if !compact || item.isRetained || item.needsReview {
-                HStack(spacing: 5) {
-                    if !compact {
-                        ShelfBadge(title: item.format, fill: colors.panel, ink: colors.muted)
-                    }
-                    if item.isRetained {
-                        ShelfBadge(title: "已保留", fill: colors.primaryContainer, ink: colors.onPrimaryContainer)
-                    } else if item.needsReview {
-                        ShelfBadge(title: "待确认", fill: colors.roseContainer, ink: colors.onRoseContainer)
-                    }
-                }
+        let kind = item.kind == .compressed && item.format != "ISO" ? "压缩包" : item.kind.title
+        let subtitle = item.format.isEmpty ? kind : "\(kind) · \(item.format)"
+        return VStack(alignment: .leading, spacing: compact ? 8 : 10) {
+            ShelfInspectorIdentity(name: item.name, subtitle: subtitle, symbol: item.kind.symbol,
+                                   fill: style.fill, ink: style.ink, compact: compact)
+            if item.isRetained {
+                ShelfBadge(title: "已保留", fill: colors.primaryContainer, ink: colors.onPrimaryContainer)
+            } else if item.needsReview {
+                ShelfBadge(title: "待确认", fill: colors.roseContainer, ink: colors.onRoseContainer)
             }
             audioDetails(item)
-            VStack(alignment: .leading, spacing: 9) {
-                if page == .inbox { attribute("识别依据", item.matchText) }
-                if let origin = item.origin {
-                    attribute("归档日期", origin.date.formatted(date: .numeric, time: .omitted))
-                    if origin.originalName != item.name { attribute("原名称", origin.originalName) }
-                }
-                if item.bytes != nil { attribute("大小", item.displaySize) }
-                attribute("修改日期", item.displayDate)
-            }
-            .padding(11)
-            .modifier(ShelfCard(radius: ShelfMetrics.insetRadius))
-
-            Text(path(item))
-                .shelfType(.data).foregroundStyle(colors.muted)
-                .lineLimit(3).truncationMode(.middle)
-                .textSelection(.enabled)
-                .help(model.itemURL(item, on: page).path)
-
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 5) {
-                    Button { model.reveal(item, on: page) } label: { actionLabel("Finder", symbol: "folder") }
-                        .help("在 Finder 中显示").accessibilityLabel("在 Finder 中显示")
-                    Button { model.copyPath(item, on: page) } label: { actionLabel("复制路径", symbol: "document.on.document") }
+                if page == .inbox { ShelfInspectorField("识别依据", item.matchText) }
+                if let origin = item.origin {
+                    ShelfInspectorField("归档日期", origin.date.formatted(date: .numeric, time: .omitted))
+                    if origin.originalName != item.name { ShelfInspectorField("原名称", origin.originalName) }
                 }
-                .buttonStyle(ShelfButtonStyle(.outlined, compact: true))
+                if item.bytes != nil { ShelfInspectorField("大小", item.displaySize) }
+                ShelfInspectorField("修改日期", item.displayDate)
+            }
+            ShelfInspectorReference(symbol: "folder", title: "安装包路径", value: path(item),
+                                    fullValue: model.itemURL(item, on: page).path)
+
+            VStack(spacing: 8) {
+                ShelfInspectorFileActions(compact: compact, reveal: { model.reveal(item, on: page) },
+                                          copy: { model.copyPath(item, on: page) })
                 if page == .inbox {
-                    Button(item.isRetained ? "重新纳入" : model.retainAction, systemImage: item.isRetained ? "pin.slash" : "pin") {
+                    Button {
                         model.toggleRetained(item)
+                    } label: {
+                        ShelfInspectorActionLabel(title: item.isRetained ? "重新纳入" : model.retainAction,
+                                                  symbol: item.isRetained ? "pin.slash" : "pin", compact: false)
                     }
                     .buttonStyle(ShelfButtonStyle(.tonal, compact: true))
                     .disabled(model.busy != nil || model.snapshot?.journalWarning != nil)
                 } else if let origin = item.origin {
-                    Button(model.restoreAction, systemImage: "arrow.uturn.backward") {
+                    Button {
                         model.restore(batchID: origin.batchID, entryID: origin.entryID)
+                    } label: {
+                        ShelfInspectorActionLabel(title: model.restoreAction, symbol: "arrow.uturn.backward", compact: false)
                     }
                     .buttonStyle(ShelfButtonStyle(.tonal, compact: true))
                     .disabled(model.busy != nil || model.snapshot?.journalWarning != nil)
@@ -519,16 +503,23 @@ private struct InstallerFileInspector: View {
     private func audioDetails(_ item: InstallerItem) -> some View {
         let audio = model.audioResult(item, on: page)
         let checking = model.isCheckingAudio(item, on: page)
+        let header = HStack(spacing: 6) {
+            Image(systemName: "waveform").foregroundStyle(colors.primary).accessibilityHidden(true)
+            Text(checking ? "正在检查音频插件…" : audio.verdict.rawValue)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .shelfType(compact ? .label : .control).foregroundStyle(colors.ink)
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "waveform")
-                Text(checking ? "正在检查音频插件…" : audio.verdict.rawValue)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            .shelfType(.control).foregroundStyle(colors.ink)
-            if !audio.formats.isEmpty {
-                ShelfBadge(title: audio.formats.joined(separator: " · "),
-                           fill: colors.secondaryContainer, ink: colors.onSecondaryContainer)
+            if audio.formats.isEmpty {
+                header
+            } else {
+                let formats = ShelfBadge(title: audio.formats.joined(separator: " · "),
+                                         fill: colors.secondaryContainer, ink: colors.onSecondaryContainer)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { header; formats }.fixedSize()
+                    VStack(alignment: .leading, spacing: 6) { header; formats }
+                }
             }
             if !checking {
                 ForEach(Array(audio.evidence.enumerated()), id: \.offset) { _, line in
@@ -545,49 +536,30 @@ private struct InstallerFileInspector: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(11)
+        .padding(10)
         .modifier(ShelfCard(radius: ShelfMetrics.insetRadius))
         .task(id: AudioRequest(item: item.id, page: page, generation: model.audioGeneration)) {
             await model.checkAudio(item, on: page)
         }
     }
 
-    @ViewBuilder
-    private func actionLabel(_ title: String, symbol: String) -> some View {
-        if compact { Text(title) }
-        else { Label(title, systemImage: symbol) }
-    }
-
     private func path(_ item: InstallerItem) -> String {
         let parent = page == .archive ? model.folderName + " / " + model.locations.archive.lastPathComponent : model.folderName
         return parent + " / " + item.name
     }
-
-    private func attribute(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(label).foregroundStyle(colors.muted).fixedSize()
-            Spacer(minLength: 0)
-            Text(value).foregroundStyle(colors.ink).multilineTextAlignment(.trailing)
-                .textSelection(.enabled).lineLimit(3)
-        }
-        .shelfType(.label)
-    }
 }
 
 struct InstallerInspectorPanel<Content: View>: View {
-    @Environment(\.shelfColors) private var colors
     let title: String
     let symbol: String
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Label(title, systemImage: symbol)
-                .shelfType(.label).foregroundStyle(colors.ink)
-                .accessibilityAddTraits(.isHeader)
+            ShelfInspectorHeading(title: title, symbol: symbol)
                 .padding(.horizontal, 16)
-                .frame(height: 42)
-            Rectangle().fill(colors.divider).frame(height: ShelfMetrics.borderWidth).accessibilityHidden(true)
+                .frame(height: 44)
+            ShelfInspectorDivider().padding(.horizontal, 16)
             content()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

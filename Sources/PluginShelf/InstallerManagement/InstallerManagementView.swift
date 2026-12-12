@@ -118,6 +118,5 @@ struct InstallerFolderButtons: View {
                 .help(model.archiveExists ? "在 Finder 中打开安装包归档" : "首次归档时创建文件夹")
                 .disabled(!model.archiveExists)
         }
-        .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
     }
 }

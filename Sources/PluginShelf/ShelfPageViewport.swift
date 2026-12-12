@@ -218,6 +218,7 @@ struct ShelfPageViewport: NSViewRepresentable {
         }
 
         private func layoutActivePage(_ host: NSHostingView<ShelfHostedPage>, in nativeFrame: NSRect) {
+            guard host.frame != nativeFrame else { return }
             if !reduceMotion, window?.inLiveResize == false, host.rootView.direction == .leftToRight,
                let split = sidebarSplit, split.isVertical, split.arrangedSubviews.count == 2,
                let item = sidebarItem, !item.isCollapsed,
@@ -236,7 +237,7 @@ struct ShelfPageViewport: NSViewRepresentable {
                     return
                 }
             }
-            if host.frame != nativeFrame { host.frame = nativeFrame }
+            host.frame = nativeFrame
         }
 
         override func viewDidMoveToWindow() {
@@ -296,7 +297,7 @@ struct ShelfPageViewport: NSViewRepresentable {
             } else {
                 let animation = CABasicAnimation()
                 animation.duration = ShelfSidebarToggle.duration
-                animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                animation.timingFunction = ShelfMotion.standardTiming
                 sidebarItem.animations["collapsed"] = animation
             }
         }

@@ -7,6 +7,7 @@ struct ShelfTableColumn<Row> {
     let minWidth: CGFloat
     let width: CGFloat
     let sort: KeyPathComparator<Row>
+    var hidden = false
     let content: (Row) -> ShelfTableCellContent
 }
 
@@ -54,16 +55,18 @@ enum ShelfTableAction {
     case separator
 }
 
-struct ShelfNativeTable<Row: Identifiable & Equatable>: NSViewRepresentable where Row.ID == String {
+struct ShelfNativeTable<Rows: RandomAccessCollection & Equatable>: NSViewRepresentable
+where Rows.Index == Int, Rows.Element: Identifiable & Equatable, Rows.Element.ID == String {
+    typealias Row = Rows.Element
     @Environment(\.isEnabled) private var enabled
     @Environment(\.shelfReduceMotion) private var reduceMotion
-    let rows: [Row]
+    let rows: Rows
     @Binding var selection: Set<String>
     @Binding var sort: KeyPathComparator<Row>
     let columns: [ShelfTableColumn<Row>]
     let colors: ShelfColors
     let protectedPaths: Set<String>
-    var rowPositions: [String: Int]? = nil
+    var rowPositions: (() -> [String: Int])? = nil
     var contentRevision: ObjectIdentifier? = nil
     let menuItems: (Set<String>, Row?) -> [ShelfTableAction]
     let open: (Set<String>) -> Void
@@ -83,8 +86,8 @@ struct ShelfNativeTable<Row: Identifiable & Equatable>: NSViewRepresentable wher
         table.backgroundColor = .clear
         table.usesAlternatingRowBackgroundColors = false
         table.gridStyleMask = .solidHorizontalGridLineMask
-        table.columnAutoresizingStyle = .noColumnAutoresizing
-        table.rowHeight = 33
+        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        table.rowHeight = 35
         table.intercellSpacing = NSSize(width: 5, height: 1)
         table.allowsMultipleSelection = true
         table.allowsEmptySelection = true
@@ -98,6 +101,7 @@ struct ShelfNativeTable<Row: Identifiable & Equatable>: NSViewRepresentable wher
             return coordinator?.menu(for: row, table: table)
         }
         scroll.documentView = table
+        ShelfTableHeader.apply(to: table)
         return scroll
     }
 
@@ -148,17 +152,14 @@ struct ShelfNativeTable<Row: Identifiable & Equatable>: NSViewRepresentable wher
         }
 
         func update(_ next: ShelfNativeTable, in table: NSTableView) {
-            let rowsChanged = source.rows != next.rows || rowIndices.isEmpty && !next.rows.isEmpty
+            let rowsChanged = source.rows != next.rows || table.tableColumns.isEmpty
             let colorsChanged = source.colors != next.colors || table.tableColumns.isEmpty
             let contentChanged = source.protectedPaths != next.protectedPaths || source.contentRevision != next.contentRevision
             let motionChanged = source.reduceMotion != next.reduceMotion
             source = next
             applying = true
             defer { applying = false }
-            if rowsChanged {
-                rowIndices = next.rowPositions ?? Dictionary(next.rows.enumerated().lazy.map { ($0.element.id, $0.offset) },
-                                                              uniquingKeysWith: { first, _ in first })
-            }
+            if rowsChanged { rowIndices = [:] }
             if colorsChanged {
                 rowFill = NSColor(next.colors.rowSelection).cgColor
                 textInk = TableInk(colors: next.colors)
@@ -186,6 +187,10 @@ struct ShelfNativeTable<Row: Identifiable & Equatable>: NSViewRepresentable wher
 
             let wanted = next.selection
             if reloaded || contentChanged || appliedSelection != wanted {
+                if !wanted.isEmpty && rowIndices.isEmpty {
+                    rowIndices = next.rowPositions?() ?? Dictionary(next.rows.enumerated().lazy.map { ($0.element.id, $0.offset) },
+                                                                   uniquingKeysWith: { first, _ in first })
+                }
                 // AppKit coalesces ordered indexes without shifting partial ranges for each insertion.
                 let current = IndexSet(wanted.compactMap { rowIndices[$0] }.sorted())
                 if table.selectedRowIndexes != current { table.selectRowIndexes(current, byExtendingSelection: false) }
@@ -206,6 +211,7 @@ struct ShelfNativeTable<Row: Identifiable & Equatable>: NSViewRepresentable wher
 
         private func updateColumns(_ table: NSTableView) -> Bool {
             let rebuilt = !columnIDs.elementsEqual(source.columns.lazy.map(\.id))
+            var needsFit = rebuilt
             if rebuilt {
                 for column in table.tableColumns { table.removeTableColumn(column) }
                 columnIDs = source.columns.map(\.id)
@@ -216,18 +222,30 @@ struct ShelfNativeTable<Row: Identifiable & Equatable>: NSViewRepresentable wher
                     native.title = column.title
                     native.minWidth = column.minWidth
                     native.width = column.width
+                    native.isHidden = column.hidden
+                    let flexible = column.id == "name" || column.id == "vendor" || source.columns.count == 1
+                    native.resizingMask = flexible ? [.autoresizingMask, .userResizingMask] : [.userResizingMask]
                     native.sortDescriptorPrototype = NSSortDescriptor(key: column.id, ascending: column.sort.order == .forward)
                     table.addTableColumn(native)
                 }
             } else {
                 for native in table.tableColumns {
                     guard let index = columnPositions[native.identifier.rawValue] else { continue }
-                    let width = source.columns[index].width
+                    let column = source.columns[index]
+                    if native.isHidden != column.hidden {
+                        native.isHidden = column.hidden
+                        needsFit = true
+                    }
+                    let width = column.width
                     if columnWidths[native.identifier.rawValue] != width {
                         native.width = width
                         columnWidths[native.identifier.rawValue] = width
+                        needsFit = true
                     }
                 }
+            }
+            if needsFit, !source.columns.isEmpty, let scroll = table.enclosingScrollView, scroll.contentSize.width > 0 {
+                table.sizeToFit()
             }
             return rebuilt
         }
@@ -240,6 +258,14 @@ struct ShelfNativeTable<Row: Identifiable & Equatable>: NSViewRepresentable wher
             view.identifier = id
             view.configure(fill: rowFill, reduceMotion: source.reduceMotion)
             return view
+        }
+
+        func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
+            (rowView as? HighlightRow)?.setDisplayed(true)
+        }
+
+        func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {
+            (rowView as? HighlightRow)?.setDisplayed(false)
         }
 
         func tableView(_ table: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
@@ -311,6 +337,7 @@ struct ShelfNativeTable<Row: Identifiable & Equatable>: NSViewRepresentable wher
 private final class HighlightRow: NSTableRowView {
     private var fill: CGColor?
     private var reduceMotion = false
+    private var displayed = false
     private var highlight = ShelfRowHighlight()
 
     override var interiorBackgroundStyle: NSView.BackgroundStyle { isSelected ? .emphasized : .normal }
@@ -346,14 +373,18 @@ private final class HighlightRow: NSTableRowView {
     }
 
     override func prepareForReuse() {
+        setDisplayed(false)
         super.prepareForReuse()
-        highlight.remove()
+    }
+
+    func setDisplayed(_ value: Bool) {
+        displayed = value
+        if value { updateHighlight() } else { highlight.remove() }
     }
 
     func configure(fill: CGColor, reduceMotion: Bool) {
         self.fill = fill
         setReduceMotion(reduceMotion)
-        updateHighlight()
     }
 
     func setReduceMotion(_ value: Bool) {
@@ -362,6 +393,8 @@ private final class HighlightRow: NSTableRowView {
     }
 
     private func updateHighlight(animate: Bool = false) {
+        // AppKit may reset the previous selection while preparing a recycled row.
+        guard displayed else { return }
         guard window != nil, selectionHighlightStyle != .none, let fill else { highlight.remove(); return }
         let animate = animate && !isHiddenOrHasHiddenAncestor
         if isSelected {
@@ -517,11 +550,21 @@ private final class TextCell: NSTableCellView {
         return label
     }
 
+    // Keep the symbol legible on its own tonal background, including in an emphasized table row.
+    private final class BadgeSymbolCell: NSImageCell {
+        override var backgroundStyle: NSView.BackgroundStyle {
+            get { .normal }
+            set { super.backgroundStyle = .normal }
+        }
+    }
+
     private func addBadge() -> NSImageView {
         let container = NSView()
         let image = NSImageView()
+        image.cell = BadgeSymbolCell()
         container.wantsLayer = true
-        container.layer?.cornerRadius = 7
+        container.layer?.cornerRadius = 8
+        container.layer?.cornerCurve = .continuous
         container.setAccessibilityElement(false)
         image.imageScaling = .scaleProportionallyDown
         container.addSubview(image)

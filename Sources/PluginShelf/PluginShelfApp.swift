@@ -299,8 +299,9 @@ private struct ShelfWindow: View, Equatable {
                     .shelfType(.prominentTitle)
                     .foregroundStyle(colors.ink).lineLimit(1).minimumScaleFactor(0.76)
             }
-            .padding(.horizontal, 17)
+            .padding(.horizontal, 18)
             .padding(.top, 18)
+            .padding(.bottom, 5)
 
             ShelfSidebarNavigation(selected: m.page) { m.page = $0 }
 
@@ -317,22 +318,41 @@ private struct ShelfWindow: View, Equatable {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 6) {
+            Rectangle().fill(colors.controlOutline.opacity(0.6))
+                .frame(height: 1)
+                .padding(.horizontal, 20)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
                 if m.page == .installers {
                     InstallerFolderButtons()
                 } else {
                     Button("保护与忽略规则", systemImage: "lock.shield") { rules = true }
-                        .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
-                    Toggle("批量授权移动", isOn: $finder)
-                        .toggleStyle(.checkbox).controlSize(.small)
-                        .shelfType(.label).foregroundStyle(colors.muted)
-                        .padding(.horizontal, 11)
-                        .help("停用或恢复时，遇到权限不足的文件，整批只申请一次管理员授权。")
+                    Toggle(isOn: $finder) {
+                        Text("批量授权移动").padding(.leading, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .toggleStyle(.checkbox).controlSize(.small)
+                    .shelfType(.label).foregroundStyle(colors.muted)
+                    .padding(.horizontal, 11)
+                    .frame(minHeight: ShelfMetrics.compactHeight)
+                    .help("停用或恢复时，遇到权限不足的文件，整批只申请一次管理员授权。")
                 }
             }
-            .padding(.horizontal, 9)
-            .padding(.bottom, 14)
+            .labelStyle(SidebarFooterLabelStyle())
+            .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
+            .padding(.horizontal, 12)
+            .padding(.bottom, 16)
         }
     }
 
+}
+
+private struct SidebarFooterLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.icon.frame(width: 14)
+            configuration.title
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 }

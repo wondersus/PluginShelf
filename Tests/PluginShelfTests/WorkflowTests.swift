@@ -117,6 +117,10 @@ private func renderLibraryPreviews(from model: Model, defaults: UserDefaults, di
         try await render(MainView().environment(preview), defaults: defaults, in: directory.appendingPathComponent("compact.png"),
                          width: 890, height: 560)
 
+        preview.format = .vst3
+        try await render(MainView().environment(preview), defaults: defaults, in: directory.appendingPathComponent("compact-filtered.png"),
+                         dark: true, width: 890, height: 560)
+        preview.format = nil
         try await render(MainView().environment(preview), defaults: defaults, in: directory.appendingPathComponent("library-1000.png"),
                          dark: true, width: 1000, height: 640)
         try await render(MainView().environment(preview), defaults: defaults, in: directory.appendingPathComponent("library-contrast.png"),

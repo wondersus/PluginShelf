@@ -26,9 +26,10 @@ fi
 bins=()
 for arch in "${architectures[@]}"; do
     triple="$arch-apple-macosx$MACOSX_DEPLOYMENT_TARGET"
+    # The app has no loadable clients. Allow dead stripping across its static modules.
     # Keep the SDK used for linking distinct from the deployment target.
     build_flags=(--scratch-path "$scratch_path" --triple "$triple"
-        -Xswiftc -Osize
+        -Xswiftc -Osize -Xlinker -no_exported_symbols
         -Xlinker -platform_version -Xlinker macos -Xlinker "$MACOSX_DEPLOYMENT_TARGET" -Xlinker "$sdk_version")
     scripts/swift-project.sh build -c release "${build_flags[@]}" --product PluginShelf
     bin_dir=$(scripts/swift-project.sh build -c release "${build_flags[@]}" --show-bin-path)
@@ -42,7 +43,7 @@ cp Resources/InstallerShelf-LICENSE.txt "$bundle/Contents/Resources/InstallerShe
 cp Resources/PluginShelf.icns "$bundle/Contents/Resources/PluginShelf.icns"
 codesign --force --sign "${SIGN_IDENTITY:--}" --options runtime --entitlements Resources/Automation.entitlements "$bundle"
 codesign --verify --strict --all-architectures "$bundle"
-ditto -c -k --keepParent "$bundle" "$build_dir/$archive"
+ditto -c -k --keepParent --norsrc --zlibCompressionLevel 9 "$bundle" "$build_dir/$archive"
 # Stage the public ZIP under its versioned name and keep the existing CI name.
 if [[ -n "$versioned_archive" ]]; then
     cp "$build_dir/$archive" "$build_dir/$versioned_archive"

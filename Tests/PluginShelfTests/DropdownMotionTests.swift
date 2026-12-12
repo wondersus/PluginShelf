@@ -123,6 +123,41 @@ func dropdownLongListStaysOnScreenWithReducedMotion() async throws {
     print("SHELF_DROPDOWN rows=\(state.vendors.count) reduce-motion=true dispatch-to-panel-ms \(openTimes)")
 }
 
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_NATIVE_UI"] == "1"))
+func dropdownCheckedValueRemainsVisibleWhenKeyboardFocusMoves() async throws {
+    for dark in [false, true] {
+        let state = DropdownFixtureState()
+        state.reduceMotion = true
+        let window = try makeDropdownWindow(state: state, dark: dark)
+        defer { window.close() }
+        let host = try #require(window.contentView)
+        try clickDropdownPoint(DropdownFixture.kindPoint(in: host), in: window)
+        let panel = try await waitForDropdown("展开类型菜单") { dropdownPanel(in: window, rows: state.kindMenuRows) }
+        let root = try #require(panel.contentView)
+        let table = try #require(dropdownTable(in: root))
+        root.layoutSubtreeIfNeeded()
+        let panelLayer = try #require(root.layer)
+        let first = try #require(table.rowView(atRow: 0, makeIfNecessary: true))
+        let focus = try #require(first.layer?.sublayers?.first { $0.cornerRadius > 0 && $0.backgroundColor != nil })
+        let frame = first.convert(focus.frame, to: root)
+        let topInset = root.isFlipped ? frame.minY : root.bounds.maxY - frame.maxY
+        #expect(panelLayer.cornerCurve == .circular && focus.cornerCurve == panelLayer.cornerCurve)
+        #expect(frame.minX + focus.cornerRadius == panelLayer.cornerRadius)
+        #expect(topInset + focus.cornerRadius == panelLayer.cornerRadius)
+        try pressDropdownKey(125, "\u{f701}", in: window)
+        #expect(table.selectedRow == 1 && state.kind == 0)
+        let image = try NativeRowBitmap(root: root)
+        let colors = ShelfColors(dark: dark, contrast: false, showBorders: false)
+        #expect(image.hasRowFill(NSColor(colors.primaryContainer), at: 0, in: table))
+        #expect(!image.hasRowFill(NSColor(colors.primaryContainer), at: 1, in: table))
+        try pressDropdownKey(119, "\u{f72b}", in: window)
+        try pressDropdownKey(124, "\u{f703}", in: window)
+        #expect(table.numberOfRows == state.presets.count + 1)
+        #expect(table.enclosingScrollView?.layer?.animation(forKey: "shelfDropdownLevel") == nil)
+        try pressDropdownKey(53, "\u{1b}", in: window)
+    }
+}
+
 @MainActor
 private final class DropdownFixtureState: ObservableObject {
     @Published var vendor = 0

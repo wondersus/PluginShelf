@@ -2,11 +2,13 @@ import AppKit
 import SwiftUI
 
 enum ShelfMotion {
-    static let spatial = Animation.smooth(duration: 0.18, extraBounce: 0)
-    static let effects = Animation.easeOut(duration: 0.12)
-    static let selection = Animation.easeOut(duration: 0.16)
-    static let inspector = Animation.easeOut(duration: 0.16)
-    static let inspectorTransition: AnyTransition = .offset(x: 6, y: 0).combined(with: .opacity)
+    @MainActor static let standardTiming = CAMediaTimingFunction(controlPoints: 0.2, 0, 0, 1)
+    static let press = Animation.timingCurve(0.2, 0, 0, 1, duration: 0.09)
+    static let effects = Animation.timingCurve(0.2, 0, 0, 1, duration: 0.12)
+    static let selectionDuration: TimeInterval = 0.18
+    static let spatial = Animation.spring(duration: 0.22, bounce: 0.08)
+    static let inspector = Animation.timingCurve(0.05, 0.7, 0.1, 1, duration: 0.2)
+    static let inspectorTransition: AnyTransition = .offset(x: 10, y: 0).combined(with: .opacity)
     static let rowDuration: TimeInterval = 0.14
     static let pageArrivalKey = "pageArrival"
 
@@ -18,7 +20,7 @@ enum ShelfMotion {
         fade.toValue = 0
         fade.duration = 0.12
         fade.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil)
-        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        fade.timingFunction = standardTiming
         layer.add(fade, forKey: pageArrivalKey)
     }
 }
@@ -34,14 +36,6 @@ extension EnvironmentValues {
     }
 
     var shelfReduceMotion: Bool { shelfMotionOverride ?? accessibilityReduceMotion }
-}
-
-struct ShelfSelectionBounds: PreferenceKey {
-    static var defaultValue: Anchor<CGRect>? { nil }
-
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-        if let next = nextValue() { value = next }
-    }
 }
 
 /// Animate the inspector independently of the adjacent native table's layout.

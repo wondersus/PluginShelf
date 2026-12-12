@@ -164,6 +164,12 @@ func performanceCatalog() throws {
         model.catalogOrder = [CatalogOrder.vendor, .newest, .name, .version, .format][round % 5]
         return model.visibleCatalog.count
     }
+    PerformanceProbe.sample("catalog.favorite-refresh.3600", count: 11) { round in
+        let id = rows[round * 13].id
+        model.favorites = [id]
+        return model.catalogResults.selected([id]).filter(\.favorite).count
+    }
+    model.favorites = []
     model.inventory.plugins = Array(model.inventory.plugins.prefix(300))
     PerformanceProbe.sample("catalog.typing.300") { round in
         model.query = queries[round % queries.count]
@@ -242,6 +248,12 @@ func performanceInstallers() async throws {
 
     PerformanceProbe.sample("installers.name-evidence.1500", count: 11) { _ in
         items.filter { AudioPluginInspection.initial(for: $0).verdict == .possible }.count
+    }
+    PerformanceProbe.sample("installers.row-inspections.1500", count: 11) { _ in
+        items.reduce(into: 0) { count, item in
+            let result = model.audioResult(item, on: .inbox)
+            if !model.isCheckingAudio(item, on: .inbox), result.verdict == .possible { count += 1 }
+        }
     }
     PerformanceProbe.sample("installers.selection-refresh.1500") { round in
         model.selectedItemID = items[round % items.count].id

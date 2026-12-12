@@ -206,7 +206,8 @@ func selectedRowsFadeOnTheVisibleLayerAndClearOnReuse() async throws {
         _ = try await waitForFade(table, row: 1, toward: 1)
         table.scrollRowToVisible(32)
         try await Task.sleep(for: .milliseconds(25))
-        #expect(fade(table, row: 32) == nil, "A recycled row must not inherit the old fade.")
+        let reusedFade = fade(table, row: 32)
+        #expect(reusedFade == nil, "\(table.tableColumns[0].title) 复用行不应保留上一行的动画，目标透明度 \(String(describing: reusedFade?.toValue))")
         table.scrollRowToVisible(0)
     }
 
@@ -302,6 +303,113 @@ private struct SelectionFixture: View {
             .scrollContentBackground(.hidden)
         }
         .background(colors.panel)
+        .environment(\.shelfMotionOverride, state.reduceMotion)
+    }
+}
+
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_NATIVE_UI"] == "1"))
+func formatChoicesRetargetOneHighlightAndRespectReducedMotion() async throws {
+    _ = NSApplication.shared
+    let state = MotionState()
+    let host = NSHostingView(rootView: ChoiceFixture(state: state))
+    let window = motionWindow(containing: host, size: NSSize(width: 540, height: 86))
+    defer { window.close() }
+    try await Task.sleep(for: .milliseconds(140))
+
+    func track(in view: NSView) -> ShelfChoiceTrack.Track? {
+        (view as? ShelfChoiceTrack.Track) ?? view.subviews.lazy.compactMap(track).first
+    }
+
+    let strip = try #require(track(in: host))
+    let indicator = strip.selection
+    let key = ShelfChoiceTrack.Track.animationKey
+    let start = try #require(indicator.path?.boundingBoxOfPath)
+    let size = strip.frame.size
+    #expect(strip.hitTest(.zero) == nil && indicator.animation(forKey: key) == nil)
+    #expect(start.width > 60 && abs(start.minX) <= 1)
+
+    state.step = 6
+    var intermediate: CGFloat?
+    for _ in 0..<15 {
+        try await Task.sleep(for: .milliseconds(8))
+        if let frame = indicator.presentation()?.path?.boundingBoxOfPath,
+           frame.minX > start.maxX, frame.maxX < size.width - 25 {
+            intermediate = frame.midX
+            break
+        }
+    }
+    let turningPoint = try #require(intermediate)
+    let far = try #require(indicator.path?.boundingBoxOfPath)
+    #expect(abs(far.maxX - size.width) < 1 && far.width < start.width)
+    state.step = 1
+    try await Task.sleep(for: .milliseconds(30))
+    #expect(indicator.animationKeys() == [key])
+    let redirected = try #require(indicator.presentation()?.path?.boundingBoxOfPath)
+    #expect(redirected.midX < far.midX && redirected.midX > start.midX)
+    #expect(turningPoint > start.maxX && strip.frame.size == size)
+
+    state.reduceMotion = true
+    try await Task.sleep(for: .milliseconds(60))
+    #expect(indicator.animation(forKey: key) == nil)
+    let short = try #require(indicator.path?.boundingBoxOfPath)
+    #expect(short.width < start.width && short.minX > start.maxX)
+    state.step = 0
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(indicator.animation(forKey: key) == nil && indicator.path?.boundingBoxOfPath == start)
+}
+
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_NATIVE_UI"] == "1"))
+func formatChoiceHoverChangesOnlyTheFillOfTheExistingOutline() throws {
+    _ = NSApplication.shared
+    let colors = ShelfColors(dark: true, contrast: false, showBorders: false)
+    let titles = ["全部格式", "AU", "VST2", "VST3", "AAX", "CLAP", "RTAS"]
+    let widths: [CGFloat] = [82, 50, 64, 64, 57, 66, 66]
+    func slots(hover: Int? = nil) -> [ShelfChoiceTrack.Slot] {
+        var x: CGFloat = 0
+        return titles.indices.map { index in
+            let rect = CGRect(x: x, y: 0, width: widths[index], height: 34)
+            x = rect.maxX + 2
+            return .init(title: titles[index], rect: rect, selected: index == 0,
+                         pressed: false, highlight: index == hover ? 0.08 : 0)
+        }
+    }
+    let items = slots()
+    let size = CGSize(width: try #require(items.last).rect.maxX, height: 34)
+    let track = ShelfChoiceTrack.Track(frame: CGRect(origin: .zero, size: size))
+    let window = motionWindow(containing: track, size: size)
+    defer { window.close() }
+    track.update(items, colors: colors, reduceMotion: false)
+    let layers = try #require(track.layer?.sublayers)
+    for index in [0, 1, 3, 6] {
+        let surface = try #require(index == 0 ? track.selection : layers.compactMap { $0 as? CAShapeLayer }.first {
+            $0.path?.boundingBoxOfPath == items[index].rect
+        })
+        let outline = try #require(surface.path)
+        let normal = surface.fillColor
+        let hovered = slots(hover: index)
+        track.update(hovered, colors: colors, reduceMotion: false)
+        #expect(surface.fillColor != normal && surface.path == outline)
+        #expect(surface.animationKeys() == ["fillColor"])
+        track.update(hovered, colors: colors, reduceMotion: true)
+        #expect(surface.animationKeys()?.isEmpty != false)
+        if index == 3, let directory = ProcessInfo.processInfo.environment["PLUGIN_SHELF_PREVIEW_DIRECTORY"] {
+            let image = try NativeRowBitmap(root: track).bitmap
+            let png = try #require(image.representation(using: .png, properties: [:]))
+            try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("format-hover.png"))
+        }
+        track.update(items, colors: colors, reduceMotion: true)
+        #expect(surface.fillColor == normal && surface.path == outline)
+    }
+}
+
+private struct ChoiceFixture: View {
+    @Bindable var state: MotionState
+
+    var body: some View {
+        ShelfChoices(selection: $state.step, label: "格式", choices: [
+            ("全部格式", 0), ("AU", 1), ("VST2", 2), ("VST3", 3), ("AAX", 4), ("CLAP", 5), ("RTAS", 6)
+        ])
+        .fixedSize()
         .environment(\.shelfMotionOverride, state.reduceMotion)
     }
 }

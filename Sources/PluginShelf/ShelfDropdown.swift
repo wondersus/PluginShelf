@@ -43,9 +43,9 @@ enum ShelfMenuItem {
 
     fileprivate var height: CGFloat {
         switch self {
-        case .heading: 27
+        case .heading: 28
         case .divider: 9
-        default: 34
+        default: 36
         }
     }
 }
@@ -73,7 +73,7 @@ struct ShelfMenu: View {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 8, weight: .semibold))
                             .rotationEffect(.degrees(expanded ? 180 : 0))
-                            .animation(reduceMotion ? nil : Animation.easeOut(duration: 0.13), value: expanded)
+                            .animation(reduceMotion ? nil : ShelfMotion.spatial, value: expanded)
                             .accessibilityHidden(true)
                     }
                 }
@@ -128,12 +128,42 @@ private struct ShelfDropdownAnchor: NSViewRepresentable {
     }
 }
 
+// One native color set per open menu, including the focus layer of every reused row.
+private struct ShelfDropdownPalette {
+    let ink, selected, muted, disabled, primary, error, divider, checkedFill: NSColor
+    let focus, checkedFocus: CGColor
+    let showBorders: Bool
+
+    init(_ colors: ShelfColors) {
+        ink = NSColor(colors.ink)
+        selected = NSColor(colors.onPrimaryContainer)
+        muted = NSColor(colors.muted)
+        disabled = muted.withAlphaComponent(0.62)
+        primary = NSColor(colors.primary)
+        error = NSColor(colors.error)
+        divider = NSColor(colors.divider)
+        checkedFill = NSColor(colors.primaryContainer)
+        let opacity: CGFloat = colors.contrast ? 0.15 : 0.09
+        focus = ink.withAlphaComponent(opacity).cgColor
+        checkedFocus = selected.withAlphaComponent(opacity).cgColor
+        showBorders = colors.showBorders
+    }
+}
+
 @MainActor
 private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     private static var active: ShelfDropdown?
-    private static let margin: CGFloat = 5
+    private static let margin: CGFloat = 6
+    private static let radius: CGFloat = 16
+    static let rowInset = ShelfRowHighlight.verticalInset
+    static let rowRadius = radius - margin - rowInset
     private static let maxHeight: CGFloat = 408
     private static let animationKey = "shelfDropdown"
+    private static let levelKey = "shelfDropdownLevel"
+    private static let fadeIn = CAMediaTimingFunction(name: .easeOut)
+    private static let fadeOut = CAMediaTimingFunction(name: .easeIn)
+    private static let expand = CAMediaTimingFunction(controlPoints: 0.05, 0.7, 0.1, 1)
+    private static let collapse = CAMediaTimingFunction(controlPoints: 0.3, 0, 0.8, 0.15)
 
     private weak var anchor: NSView?
     private weak var parent: NSWindow?
@@ -145,11 +175,11 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
     private let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("option"))
     private var items: [ShelfMenuItem]
     private var levels: [([ShelfMenuItem], Int)] = []
-    private var colors: ShelfColors
+    private var palette: ShelfDropdownPalette
     private var reduceMotion: Bool
     private let onPresentation: (Bool) -> Void
     private var isOpen = false
-    private var opensAbove = false
+    private var pivot = NSPoint.zero
     private var generation = 0
     private var monitor: Any?
     private var observers: [NSObjectProtocol] = []
@@ -184,7 +214,7 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         self.anchor = anchor
         self.parent = parent
         self.items = items
-        self.colors = colors
+        palette = ShelfDropdownPalette(colors)
         self.reduceMotion = reduceMotion
         self.onPresentation = onPresentation
         super.init()
@@ -198,12 +228,13 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         panel.acceptsMouseMovedEvents = true
         panel.contentView = surface
         surface.wantsLayer = true
-        surface.layer?.cornerRadius = 12
+        surface.layer?.cornerRadius = Self.radius
+        surface.layer?.cornerCurve = .circular
         surface.layer?.masksToBounds = true
         surface.setAccessibilityElement(true)
         surface.setAccessibilityRole(.menu)
         surface.setAccessibilityLabel(title)
-        updateColors(colors)
+        applySurface(colors)
 
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -237,17 +268,28 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         let gap: CGFloat = 4
         let below = max(0, button.minY - gap - visible.minY)
         let above = max(0, visible.maxY - button.maxY - gap)
-        let contentHeight = items.reduce(Self.margin * 2) { $0 + $1.height }
+        var contentHeight = Self.margin * 2
+        var widestTitle = ""
+        var longest = 0
+        for item in items {
+            contentHeight += item.height
+            let title = item.title
+            let length = title.utf16.count
+            if length > longest {
+                widestTitle = title
+                longest = length
+            }
+        }
         let desired = min(Self.maxHeight, contentHeight)
-        opensAbove = below < desired && above > below
+        let opensAbove = below < desired && above > below
         let height = min(desired, max(1, opensAbove ? above : below))
-        let widestTitle = items.max { $0.title.utf16.count < $1.title.utf16.count }?.title ?? ""
         let measured = (widestTitle as NSString).size(withAttributes: [.font: ShelfTableCellStyle.body.font]).width
         let width = min(visible.width, max(button.width, min(394, max(178, ceil(measured) + 74))))
         let x = min(max(button.minX, visible.minX), visible.maxX - width)
         let requestedY = opensAbove ? button.maxY + gap : button.minY - gap - height
         let y = min(max(requestedY, visible.minY), visible.maxY - height)
         panel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: false)
+        pivot = NSPoint(x: min(width, max(0, button.midX - x)), y: opensAbove ? 0 : height)
         scroll.frame = surface.bounds.insetBy(dx: Self.margin, dy: Self.margin)
         column.width = scroll.contentSize.width
         table.reloadData()
@@ -268,27 +310,34 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         animate(opening: true, startingClosed: !reversing)
     }
 
-    func updateColors(_ colors: ShelfColors) {
-        self.colors = colors
+    private func applySurface(_ colors: ShelfColors) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         surface.layer?.backgroundColor = NSColor(colors.containerHigh).cgColor
         surface.layer?.borderColor = NSColor(colors.controlOutline).cgColor
         surface.layer?.borderWidth = colors.controlBorderWidth
         CATransaction.commit()
+    }
+
+    func updateColors(_ colors: ShelfColors) {
+        palette = ShelfDropdownPalette(colors)
+        applySurface(colors)
         table.enumerateAvailableRowViews { row, index in
             guard self.items.indices.contains(index) else { return }
-            (row as? ShelfDropdownRow)?.fill = NSColor(colors.rowSelection)
-            row.needsDisplay = true
+            (row as? ShelfDropdownRow)?.configure(self.items[index], palette: self.palette, reduceMotion: self.reduceMotion)
             if let cell = self.table.view(atColumn: 0, row: index, makeIfNecessary: false) as? ShelfDropdownCell {
-                cell.configure(self.items[index], colors: colors)
+                cell.configure(self.items[index], palette: self.palette)
             }
         }
     }
 
     func updateMotion(_ reduceMotion: Bool) {
         self.reduceMotion = reduceMotion
+        table.enumerateAvailableRowViews { row, _ in
+            (row as? ShelfDropdownRow)?.setReduceMotion(reduceMotion)
+        }
         guard reduceMotion else { return }
+        scroll.layer?.removeAnimation(forKey: Self.levelKey)
         if isOpen { animate(opening: true, startingClosed: false) }
         else { finishDismissal() }
     }
@@ -309,6 +358,7 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         observers.removeAll()
         if Self.active === self { Self.active = nil }
         surface.layer?.removeAnimation(forKey: Self.animationKey)
+        scroll.layer?.removeAnimation(forKey: Self.levelKey)
         parent?.removeChildWindow(panel)
         panel.close()
     }
@@ -317,11 +367,15 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         guard let layer = surface.layer else { if !opening { finishDismissal() }; return }
         generation += 1
         let ticket = generation
-        let start = startingClosed ? nil : layer.presentation()
         let previous = startingClosed ? nil : layer.animation(forKey: Self.animationKey) as? CAAnimationGroup
+        let start = previous == nil ? nil : layer.presentation()
         let opacity: Float = opening ? 1 : 0
-        let offset = (opensAbove ? -1.0 : 1.0) * layer.bounds.height * 0.018
-        let collapsed = CATransform3DTranslate(CATransform3DMakeScale(0.965, 0.965, 1), 0, offset, 0)
+        // Keep the edge facing the trigger fixed, even when the panel is clamped to the screen.
+        let size = layer.bounds.size
+        let shrink = min(0.06, 14 / max(1, size.width, size.height))
+        var collapsed = CATransform3DMakeScale(1 - shrink, 1 - shrink, 1)
+        collapsed.m41 = (pivot.x - layer.anchorPoint.x * size.width) * shrink
+        collapsed.m42 = (pivot.y - layer.anchorPoint.y * size.height) * shrink
         let transform = opening ? CATransform3DIdentity : collapsed
         let previousOpacity = (previous?.animations?.first as? CABasicAnimation)?.fromValue as? Float
         let previousTransform = (previous?.animations?.last as? CABasicAnimation)?.fromValue as? NSValue
@@ -337,21 +391,21 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         guard !reduceMotion else { if !opening { finishDismissal() }; return }
 
         // A single surface animates without relayout or captured snapshots.
-        let duration = opening ? 0.16 : 0.09
+        let duration = opening ? 0.18 : 0.10
         let fade = CABasicAnimation(keyPath: #keyPath(CALayer.opacity))
         fade.fromValue = initialOpacity
         fade.toValue = opacity
-        fade.duration = opening ? 0.10 : duration
+        fade.duration = opening ? 0.105 : duration
+        fade.timingFunction = opening ? Self.fadeIn : Self.fadeOut
         fade.fillMode = .forwards
         let grow = CABasicAnimation(keyPath: #keyPath(CALayer.transform))
         grow.fromValue = NSValue(caTransform3D: initialTransform)
         grow.toValue = NSValue(caTransform3D: transform)
         grow.duration = duration
+        grow.timingFunction = opening ? Self.expand : Self.collapse
         let group = CAAnimationGroup()
         group.animations = [fade, grow]
         group.duration = duration
-        group.timingFunction = opening ? CAMediaTimingFunction(controlPoints: 0, 0, 0.2, 1)
-                                       : CAMediaTimingFunction(controlPoints: 0.3, 0, 1, 1)
         CATransaction.begin()
         if !opening {
             CATransaction.setCompletionBlock { [weak self] in
@@ -393,7 +447,7 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         case .mouseMoved:
             if event.window === panel {
                 let row = table.row(at: table.convert(event.locationInWindow, from: nil))
-                if items.indices.contains(row), items[row].enabled, row != table.selectedRow { highlight(row, scroll: false) }
+                if items.indices.contains(row), items[row].enabled { highlight(row, scroll: false) }
             }
         case .keyDown:
             if handleKey(event) { return nil }
@@ -443,8 +497,11 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
     }
 
     private func highlight(_ row: Int?, scroll: Bool = true) {
-        guard let row else { table.deselectAll(nil); return }
-        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        guard let row else {
+            if table.selectedRow != -1 { table.deselectAll(nil) }
+            return
+        }
+        if row != table.selectedRow { table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
         if scroll { table.scrollRowToVisible(row) }
     }
 
@@ -476,14 +533,21 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         highlight(focused ?? items.dropFirst().indices.first { items[$0].selected }
                   ?? items.dropFirst().indices.first { items[$0].enabled } ?? 0)
         panel.invalidateShadow()
-        if !reduceMotion, let layer = surface.layer {
-            let fade = CABasicAnimation(keyPath: #keyPath(CALayer.opacity))
-            fade.fromValue = min(layer.presentation()?.opacity ?? 1, 0.78)
-            fade.toValue = 1
-            fade.duration = 0.12
-            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            layer.add(fade, forKey: Self.animationKey)
-        }
+        guard !reduceMotion, let layer = scroll.layer else { return }
+        let current = layer.animation(forKey: Self.levelKey) == nil ? nil : layer.presentation()
+        let fade = CABasicAnimation(keyPath: #keyPath(CALayer.opacity))
+        fade.fromValue = current?.opacity ?? 0.64
+        fade.toValue = 1
+        let slide = CABasicAnimation(keyPath: "transform.translation.x")
+        slide.fromValue = current?.transform.m41 ?? (focused == nil ? 6 : -6)
+        slide.toValue = 0
+        let arrival = CAAnimationGroup()
+        arrival.duration = 0.14
+        fade.duration = arrival.duration
+        slide.duration = arrival.duration
+        arrival.animations = [fade, slide]
+        arrival.timingFunction = ShelfMotion.standardTiming
+        layer.add(arrival, forKey: Self.levelKey)
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { items.count }
@@ -494,7 +558,7 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         let identifier = NSUserInterfaceItemIdentifier("menu state")
         let view = tableView.makeView(withIdentifier: identifier, owner: nil) as? ShelfDropdownRow ?? ShelfDropdownRow()
         view.identifier = identifier
-        view.fill = NSColor(colors.rowSelection)
+        view.configure(items[row], palette: palette, reduceMotion: reduceMotion)
         return view
     }
 
@@ -502,7 +566,7 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         let identifier = NSUserInterfaceItemIdentifier("menu item")
         let cell = tableView.makeView(withIdentifier: identifier, owner: nil) as? ShelfDropdownCell ?? ShelfDropdownCell()
         cell.identifier = identifier
-        cell.configure(items[row], colors: colors)
+        cell.configure(items[row], palette: palette)
         cell.perform = { [weak self, weak cell] in
             guard let self, let cell else { return }
             self.choose(self.table.row(for: cell))
@@ -512,81 +576,184 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
 }
 
 private final class ShelfDropdownRow: NSTableRowView {
-    var fill: NSColor = .clear
+    private var checkedFill: NSColor?
+    private var focusFill: CGColor?
+    private var focusOutline: NSColor?
+    private var focus = ShelfRowHighlight()
+    private var reduceMotion = false
+
+    func configure(_ item: ShelfMenuItem, palette: ShelfDropdownPalette, reduceMotion: Bool) {
+        checkedFill = item.selected ? palette.checkedFill : nil
+        focusFill = item.selected ? palette.checkedFocus : palette.focus
+        focusOutline = palette.showBorders ? (item.selected ? palette.selected : palette.ink) : nil
+        setReduceMotion(reduceMotion)
+        updateFocus()
+        needsDisplay = true
+    }
+
+    func setReduceMotion(_ value: Bool) {
+        reduceMotion = value
+        if value { focus.settle() }
+    }
+
+    override func prepareForReuse() {
+        focus.remove()
+        focusFill = nil
+        checkedFill = nil
+        focusOutline = nil
+        super.prepareForReuse()
+    }
+
+    override var isSelected: Bool {
+        didSet { if isSelected != oldValue { updateFocus(animate: !reduceMotion) } }
+    }
+
+    override func layout() {
+        super.layout()
+        if isSelected { updateFocus() }
+    }
+
+    private func updateFocus(animate: Bool = false) {
+        guard let focusFill else { return }
+        if isSelected {
+            focus.show(in: self, fill: focusFill, inset: ShelfDropdown.rowInset,
+                       cornerRadius: ShelfDropdown.rowRadius, animate: animate)
+        } else {
+            focus.hide(animate: animate)
+        }
+    }
+
+    private func outline(strokeWidth: CGFloat = 0) -> NSBezierPath {
+        let inset = ShelfDropdown.rowInset + strokeWidth / 2
+        let radius = ShelfDropdown.rowRadius - strokeWidth / 2
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset), xRadius: radius, yRadius: radius)
+        path.lineWidth = strokeWidth
+        return path
+    }
+
+    // The checked value stays visible while AppKit moves the pointer or keyboard focus.
+    override func drawBackground(in dirtyRect: NSRect) {
+        super.drawBackground(in: dirtyRect)
+        guard let checkedFill else { return }
+        checkedFill.setFill()
+        outline().fill()
+    }
 
     override func drawSelection(in dirtyRect: NSRect) {
-        fill.setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7).fill()
+        guard let focusOutline else { return }
+        focusOutline.setStroke()
+        outline(strokeWidth: ShelfMetrics.focusedBorderWidth).stroke()
     }
 }
 
 private final class ShelfDropdownCell: NSTableCellView {
+    private static let icon = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+    private static let chevron = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
     private let titleLabel = NSTextField(labelWithString: "")
-    private let detailLabel = NSTextField(labelWithString: "")
-    private let leading = NSImageView()
-    private let trailing = NSImageView()
-    private let rule = NSBox()
+    private var detailLabel: NSTextField?
+    private var leading: NSImageView?
+    private var trailing: NSImageView?
+    private var rule: NSBox?
     var perform: (() -> Void)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         titleLabel.maximumNumberOfLines = 1
         titleLabel.lineBreakMode = .byTruncatingTail
-        detailLabel.maximumNumberOfLines = 1
-        detailLabel.lineBreakMode = .byTruncatingTail
-        rule.boxType = .custom
-        rule.borderWidth = 0
-        [titleLabel, detailLabel, leading, trailing, rule].forEach {
-            $0.setAccessibilityElement(false)
-            addSubview($0)
-        }
+        titleLabel.setAccessibilityElement(false)
+        addSubview(titleLabel)
     }
 
     required init?(coder: NSCoder) { nil }
 
-    func configure(_ item: ShelfMenuItem, colors: ShelfColors) {
+    private func attach<T: NSView>(_ child: T) -> T {
+        child.setAccessibilityElement(false)
+        addSubview(child)
+        return child
+    }
+
+    private func icon(_ current: NSImageView?, symbol: String?, style: NSImage.SymbolConfiguration,
+                      tint: NSColor) -> NSImageView? {
+        guard let symbol else {
+            current?.isHidden = true
+            return current
+        }
+        let view = current ?? attach(NSImageView())
+        view.symbolConfiguration = style
+        view.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        view.contentTintColor = tint
+        view.isHidden = view.image == nil
+        return view
+    }
+
+    func configure(_ item: ShelfMenuItem, palette: ShelfDropdownPalette) {
         var leadingSymbol: String?
         var trailingSymbol: String?
         var detail = ""
-        let ink: Color
+        var divider = false
+        var role: NSAccessibility.Role = .menuItem
+        let ink: NSColor
         let font: NSFont
         switch item {
         case let .action(_, symbol, selected, enabled, destructive, _):
             leadingSymbol = symbol
-            trailingSymbol = selected ? "checkmark" : nil
-            ink = !enabled ? colors.muted.opacity(0.62) : destructive ? colors.error : colors.ink
-            font = ShelfTableCellStyle.body.font
+            trailingSymbol = selected ? "checkmark.circle.fill" : nil
+            let text = selected ? palette.selected : palette.ink
+            ink = !enabled ? palette.disabled : destructive ? palette.error : text
+            font = selected ? ShelfTableCellStyle.name.font : ShelfTableCellStyle.body.font
         case let .submenu(_, value, _):
             detail = value ?? ""
             trailingSymbol = "chevron.right"
-            ink = colors.ink
+            ink = palette.ink
             font = ShelfTableCellStyle.body.font
         case .back:
             leadingSymbol = "chevron.left"
-            ink = colors.primary
+            ink = palette.primary
             font = ShelfTableCellStyle.label.font
-        case .heading, .divider:
-            ink = colors.muted
+        case .heading:
+            role = .staticText
+            ink = palette.primary
+            font = ShelfTableCellStyle.label.font
+        case .divider:
+            divider = true
+            ink = palette.muted
             font = ShelfTableCellStyle.label.font
         }
-        let divider = item.height == 9
-        rule.isHidden = !divider
-        rule.fillColor = NSColor(colors.divider)
+        if divider {
+            if rule == nil {
+                let line = NSBox()
+                line.boxType = .custom
+                line.borderWidth = 0
+                rule = attach(line)
+            }
+            rule?.fillColor = palette.divider
+        }
+        rule?.isHidden = !divider
         titleLabel.isHidden = divider
-        titleLabel.stringValue = item.title
-        titleLabel.font = font
-        titleLabel.textColor = NSColor(ink)
-        detailLabel.stringValue = detail
-        detailLabel.isHidden = detail.isEmpty
-        detailLabel.font = ShelfTableCellStyle.subtitleFont
-        detailLabel.textColor = NSColor(colors.muted)
-        leading.image = leadingSymbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
-        leading.contentTintColor = NSColor(ink)
-        trailing.image = trailingSymbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
-        trailing.contentTintColor = NSColor(item.selected ? colors.primary : colors.muted)
+        if !divider {
+            if titleLabel.stringValue != item.title { titleLabel.stringValue = item.title }
+            if titleLabel.font != font { titleLabel.font = font }
+            titleLabel.textColor = ink
+        }
+        if !detail.isEmpty {
+            if detailLabel == nil {
+                let label = NSTextField(labelWithString: "")
+                label.maximumNumberOfLines = 1
+                label.lineBreakMode = .byTruncatingTail
+                label.font = ShelfTableCellStyle.subtitleFont
+                detailLabel = attach(label)
+            }
+            detailLabel?.stringValue = detail
+            detailLabel?.textColor = palette.muted
+        }
+        detailLabel?.isHidden = detail.isEmpty
+        leading = icon(leading, symbol: leadingSymbol, style: leadingSymbol == "chevron.left" ? Self.chevron : Self.icon,
+                       tint: ink)
+        trailing = icon(trailing, symbol: trailingSymbol, style: item.selected ? Self.icon : Self.chevron,
+                        tint: item.selected ? ink : palette.muted)
         toolTip = item.title.isEmpty ? nil : item.title
         setAccessibilityElement(!divider)
-        setAccessibilityRole(item.height == 27 ? .staticText : .menuItem)
+        setAccessibilityRole(role)
         setAccessibilityLabel(item.title)
         setAccessibilityEnabled(item.enabled)
         setAccessibilitySelected(item.selected)
@@ -597,17 +764,29 @@ private final class ShelfDropdownCell: NSTableCellView {
     override func layout() {
         super.layout()
         let middle = bounds.midY
-        let left: CGFloat = leading.image == nil ? 12 : 37
-        let right = max(left, bounds.width - (trailing.image == nil ? 12 : 33))
-        let detailWidth = detailLabel.isHidden ? 0 : min((right - left) * 0.45, detailLabel.intrinsicContentSize.width)
-        leading.frame = NSRect(x: 12, y: middle - 8, width: 16, height: 16)
-        trailing.frame = NSRect(x: bounds.width - 27, y: middle - 7, width: 14, height: 14)
+        if let rule, !rule.isHidden {
+            rule.frame = NSRect(x: 12, y: floor(middle), width: max(0, bounds.width - 24), height: 1)
+            return
+        }
+        var left: CGFloat = 12
+        var right = bounds.width - 12
+        if let leading, !leading.isHidden {
+            leading.frame = NSRect(x: 11, y: middle - 9, width: 18, height: 18)
+            left = 38
+        }
+        if let trailing, !trailing.isHidden {
+            trailing.frame = NSRect(x: bounds.width - 29, y: middle - 9, width: 18, height: 18)
+            right = bounds.width - 36
+        }
+        if let detailLabel, !detailLabel.isHidden {
+            let size = detailLabel.intrinsicContentSize
+            let width = min(max(0, right - left) * 0.45, size.width)
+            detailLabel.frame = NSRect(x: right - width, y: middle - size.height / 2, width: width, height: size.height)
+            if width > 0 { right -= width + 8 }
+        }
         let titleHeight = titleLabel.intrinsicContentSize.height
         titleLabel.frame = NSRect(x: left, y: middle - titleHeight / 2,
-                                  width: max(0, right - left - (detailWidth > 0 ? detailWidth + 8 : 0)), height: titleHeight)
-        let detailHeight = detailLabel.intrinsicContentSize.height
-        detailLabel.frame = NSRect(x: right - detailWidth, y: middle - detailHeight / 2, width: detailWidth, height: detailHeight)
-        rule.frame = NSRect(x: 8, y: middle, width: max(0, bounds.width - 16), height: 1)
+                                  width: max(0, right - left), height: titleHeight)
     }
 
     override func accessibilityPerformPress() -> Bool {

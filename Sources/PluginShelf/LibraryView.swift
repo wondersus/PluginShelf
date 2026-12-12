@@ -17,14 +17,13 @@ struct LibraryView: View {
     var body: some View {
         let catalog = m.catalogIndex
         let results = m.catalogResults
-        let rows = results.rows
         let tokens = filterTokens(in: catalog)
         let selected = results.selected(m.selected)
         VStack(alignment: .leading, spacing: ShelfMetrics.gap) {
             commandBar(catalog, stacked: layout.stackedFilters)
             if !tokens.isEmpty { activeFilters(tokens) }
             CatalogColumns(showsInspector: showInspector) {
-                catalogTable(results, catalog: catalog, compact: layout.compactTable)
+                catalogTable(results, catalog: catalog, compact: layout.compactTable, narrow: layout.narrowTable)
                     .frame(minWidth: 0, maxWidth: .infinity)
                 ShelfInspectorPresentation(isVisible: showInspector) {
                     inspector(selected, catalog: catalog)
@@ -32,13 +31,14 @@ struct LibraryView: View {
                 }
             }
             .frame(maxHeight: .infinity)
-            footer(rows, selected: selected)
+            footer(results, selected: selected)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: LayoutMode.self) { geometry in
             let width = geometry.size.width
             let inspectorSpace = showInspector ? CatalogColumns.inspectorWidth(in: width) + ShelfMetrics.gap : 0
-            return LayoutMode(stackedFilters: width < 700, compactTable: width - inspectorSpace < 716)
+            let tableWidth = width - inspectorSpace
+            return LayoutMode(stackedFilters: width < 700, compactTable: tableWidth < 716, narrowTable: showInspector && tableWidth < 510)
         } action: { layout = $0 }
         .sheet(item: $editItem) { item in ClassificationSheet(item: item).environment(m) }
         .sheet(item: $familyItem) { item in
@@ -57,6 +57,7 @@ struct LibraryView: View {
     private struct LayoutMode: Equatable {
         var stackedFilters = false
         var compactTable = false
+        var narrowTable = false
     }
 
     private struct CatalogColumns: SwiftUI.Layout {
@@ -91,7 +92,10 @@ struct LibraryView: View {
                              : AnyLayout(HStackLayout(spacing: 8))
         return VStack(alignment: .leading, spacing: 9) {
             layout {
-                searchField.frame(minWidth: 160)
+                HStack(spacing: 8) {
+                    searchField.frame(minWidth: 160)
+                    if stacked && m.hasCatalogFilters { clearFiltersButton }
+                }
                 filterMenus(catalog.vendors)
             }
             HStack(spacing: 8) {
@@ -109,12 +113,14 @@ struct LibraryView: View {
                 }
                 .fixedSize()
                 .accessibilityLabel("排序").accessibilityValue(m.catalogOrder.rawValue)
-                if m.hasCatalogFilters {
-                    Button("清除筛选") { m.clearSearch() }
-                        .buttonStyle(ShelfButtonStyle(.quiet, compact: true)).fixedSize()
-                }
+                if !stacked && m.hasCatalogFilters { clearFiltersButton }
             }
         }
+    }
+
+    private var clearFiltersButton: some View {
+        Button("清除筛选") { m.clearSearch() }
+            .buttonStyle(ShelfButtonStyle(.quiet, compact: true)).fixedSize()
     }
 
     private var searchField: some View {
@@ -233,17 +239,20 @@ struct LibraryView: View {
         }.scrollIndicators(.hidden)
     }
 
-    private func catalogTable(_ results: CatalogResults, catalog: CatalogIndex, compact: Bool) -> some View {
+    private func catalogTable(_ results: CatalogResults, catalog: CatalogIndex, compact: Bool, narrow: Bool) -> some View {
         @Bindable var m = m
-        let rows = results.rows
         let columns: [ShelfTableColumn<CatalogItem>] = [
             ShelfTableColumn(id: "name", title: "插件", minWidth: 124, width: compact ? 145 : 212,
                              sort: CatalogOrder.name.comparator) { item in
                 let kind = colors.kind(item.kind)
-                let symbol = m.locked(item.id) ? "lock.fill" : item.favorite ? "star.fill" : item.plugin.link ? "link" : kind.symbol
+                let locked = m.locked(item.id)
+                let symbol = locked ? "lock.fill" : item.favorite ? "star.fill" : item.plugin.link ? "link" : kind.symbol
+                let favorite = item.favorite && !locked
                 let variant = catalog.familyCount(item.familyKey) > 1 ? item.variant : nil
                 return ShelfTableCellContent(title: item.plugin.name, subtitle: variant, tooltip: item.plugin.name,
-                                             style: .name, icon: ShelfTableIcon(name: symbol, fill: kind.fill, ink: kind.ink))
+                                             style: .name, icon: ShelfTableIcon(name: symbol,
+                                                fill: favorite ? colors.secondaryContainer : kind.fill,
+                                                ink: favorite ? colors.onSecondaryContainer : kind.ink))
             },
             ShelfTableColumn(id: "vendor", title: "厂商", minWidth: 65, width: compact ? 82 : 112,
                              sort: CatalogOrder.vendor.comparator) { item in
@@ -259,22 +268,22 @@ struct LibraryView: View {
                 ShelfTableCellContent(title: item.plugin.format.rawValue, secondary: true)
             },
             ShelfTableColumn(id: "version", title: "版本", minWidth: 55, width: compact ? 59 : 69,
-                             sort: CatalogOrder.version.comparator) { item in
+                             sort: CatalogOrder.version.comparator, hidden: narrow) { item in
                 ShelfTableCellContent(title: item.plugin.version, tooltip: item.plugin.version, style: .numeric)
             },
             ShelfTableColumn(id: "date", title: "日期", minWidth: 74, width: 83,
-                             sort: CatalogOrder.newest.comparator) { item in
+                             sort: CatalogOrder.newest.comparator, hidden: narrow) { item in
                 ShelfTableCellContent(title: item.date?.formatted(date: .numeric, time: .omitted) ?? "—",
                                       tooltip: item.dateSource, style: .numeric, secondary: true)
             }
         ]
-        return ShelfNativeTable(rows: rows, selection: $m.selected, sort: $m.catalogSort, columns: columns,
-                                colors: colors, protectedPaths: m.filters, rowPositions: results.positions,
+        return ShelfNativeTable(rows: results, selection: $m.selected, sort: $m.catalogSort, columns: columns,
+                                colors: colors, protectedPaths: m.filters, rowPositions: { results.positions },
                                 contentRevision: ObjectIdentifier(catalog), menuItems: catalogActions) { ids in
             m.reveal(Array(ids))
         }
         .overlay {
-            if rows.isEmpty {
+            if results.isEmpty {
                 if !m.inventoryReady {
                     ProgressView("正在读取插件目录").padding(16)
                 } else {
@@ -314,12 +323,12 @@ struct LibraryView: View {
         return actions
     }
 
-    private func footer(_ rows: [CatalogItem], selected: [CatalogItem]) -> some View {
+    private func footer(_ rows: CatalogResults, selected: [CatalogItem]) -> some View {
         let allSelected = selected.count == rows.count
         return HStack(spacing: 8) {
             Text("\(rows.count) 项结果").shelfType(.label).foregroundStyle(colors.muted)
             if !selected.isEmpty {
-                ShelfBadge(title: "已选 \(selected.count)", fill: colors.roseContainer, ink: colors.onRoseContainer)
+                ShelfBadge(title: "已选 \(selected.count)", fill: colors.primaryContainer, ink: colors.onPrimaryContainer)
             }
             Spacer(minLength: 4)
             if !rows.isEmpty {

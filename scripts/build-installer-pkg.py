@@ -40,6 +40,7 @@ def main():
         component = work / "PluginShelfComponent.pkg"
         run("pkgbuild", "--root", payload, "--component-plist", components, "--identifier",
             info["CFBundleIdentifier"] + ".installer", "--version", version,
+            "--min-os-version", info["LSMinimumSystemVersion"], "--compression", "latest",
             "--install-location", "/Applications/PluginShelf", component)
         requirements = work / "requirements.plist"
         requirements.write_bytes(plistlib.dumps({"os": [info["LSMinimumSystemVersion"]], "arch": ["arm64", "x86_64"]}))
