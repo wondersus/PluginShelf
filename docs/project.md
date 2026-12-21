@@ -1,14 +1,18 @@
 # PluginShelf 项目指南
 
+[开发手册](handbook/README.md) · [维护任务导航](handbook/maintenance.md) · [项目索引 JSON](handbook/index.json)
+
 PluginShelf 的后续开发、问题追踪和发行统一在 `wondersus/PluginShelf`。开发起点为 lzc 的 1.0.0 构建 30，提交 `024f5ce89be8f1f543aaca5a19d50bdbfff84177`。当前开发分支是 `codex/pluginshelf-development`，独立版本从 1.0.1（构建 31）开始，当前公开发行版本为 1.6.1（构建 50）。Git 历史保留上游作者、`v1.0.0` 和历史标签。 [当前仓库](https://github.com/wondersus/PluginShelf) · [上游历史](https://github.com/simonli41/PluginShelf) · [构建 30 验收](build-30-sidebar-and-memory.md) · [构建 31 验收](build-31-independent.md)
 
-## 迁移与回滚
+## 历史迁移与回滚
 
-- 本机开发位置是 `~/Desktop/Coding/PluginShelf`。上游工作目录连同 `.git`、未提交改动和未跟踪文件备份于 `~/Library/Application Support/PluginShelf Project Backups/Upstream`。
+以下记录描述最初迁移时的本地备份、Git 引用和远端配置。公开仓库的普通克隆只需在包含 `Package.swift` 的目录工作，无需迁移压缩包或旧工作目录。历史构建文档按当时的版本阅读，见[版本演进](handbook/history.md)。
+
+- 主工作目录沿用 `PluginShelf`。原上游目录连同 Git 数据、未提交改动和未跟踪文件单独备份，备份不随公开仓库分发。
 - 迁移 ZIP 的 562 个清单文件均通过 SHA-256 校验。主仓库由完整 bundle 恢复，已跑 `git fsck --full`。`refs/migration/builds/28` 至 `/30` 保存开发基线。旧草稿可从 `refs/migration/stash/001` 查阅。
 - `upstream` 记录迁移包中的原 GitHub 地址，推送地址为 `file:///dev/null`。`origin` 指向独立维护的 `wondersus/PluginShelf`。后续提交使用对应的 GitHub 身份，本地验收标签为 `pluginshelf-build-<编号>`，公开发行标签采用 `v<版本号>`。 [独立仓库](https://github.com/wondersus/PluginShelf)
 - 迁移 ZIP 的 `Archives` 保留历史安装包、性能样本和验收记录。`References` 保留独立 InstallerShelf 和早期识别集成实现，当前 SwiftPM 构建直接使用 `Sources/` 中的代码。
-- 需要回滚候选源码时，从 `refs/migration/builds/30` 开独立检出。对已暂存、归档的真实文件，使用拥有相应日志的应用版本恢复。
+- 需要复核迁移基线时，在保留迁移引用的仓库中从 `refs/migration/builds/30` 开独立检出，普通克隆可使用上面的构建 30 提交。回退代码不会撤销已执行的文件操作。
 
 ## 运行数据
 
@@ -20,7 +24,9 @@ PluginShelf 的后续开发、问题追踪和发行统一在 `wondersus/PluginSh
 | 安装包日志和管理目录记录 | 同一应用数据目录下的 `Installers/` |
 | 实际归档文件 | 下载或自选目录下的 `.安装包归档（PluginShelf）/`，上游版扫描会跳过这个隐藏目录 |
 
-两个版本的设置、操作记录和归档各自保存。用当时执行停用或归档的版本恢复文件，恢复后两个版本都可以重新发现它们。两个 App 扫描相同的实际插件、收据和下载文件。
+上游和独立版各自保存设置、操作记录和归档，但扫描同一批实际插件、收据和下载文件。请从持有相应记录的版本恢复文件，避免同时操作同一目录。
+
+「插件库 → 停用或删除…」默认选择「停用并保留」，文件仍占用磁盘空间。恢复原位遇到同名文件时先处理冲突。安装包归档使用另一套整理记录。两类文件一旦成功移至废纸篓，都由 Finder 管理，无法通过应用内的恢复或撤销取回。详见[操作与排障](handbook/workflows.md)和[文件事务](handbook/vault.md)。
 
 更新到构建 34 时，本机已有的独立版设置迁入新的偏好域。数据和归档目录在同一宗卷上改名即可保留文件身份。再次选择曾经管理的文件夹时，应用可通过整理记录识别唯一匹配的旧归档并恢复其中的项目。
 
@@ -40,8 +46,15 @@ SwiftPM 使用本地目标和系统库。版本由 `Resources/Info.plist` 管理
 ## 开发、验收和发布
 
 1. 从当前开发分支起任务，说明用户入口和可观察验收。业务逻辑、原生交互、打包变动按实际影响跑回归。涉及文件移动时用合成夹具验证重名、身份变化、取消和恢复。
-2. 性能修改在同环境比较前后提交。用结果校验值确认工作量一致，记录中位数、P95、测试规模、SDK 和原生窗口条件。记录在本次版本验收文档，原始日志放 `dist/verification`。
-3. 发布从独立远端的 `main` 手动触发。输入与 Info.plist 一致的版本，流水线构建并验证通用 App、ZIP 和 PKG，上传带提交 SHA 的草稿，重新下载核对摘要。正式发布前复核适用系统、签名和公证状态。上游 1.0.0 的发布记录用于追溯。
+2. 性能修改在同环境比较前后提交。用结果校验值确认工作量一致，记录中位数、P95、测试规模、SDK 和原生窗口条件。记录在本次版本验收文档，原始日志放 `dist/verification`。样本设计见[性能实验](handbook/performance.md)。
+3. 确认候选提交、`Resources/Info.plist`、更新日志和发行说明对应。根据产物来源选择下面一条路径。
+
+| 构建位置 | 如何交付 |
+| --- | --- |
+| 本机，适用于 [1.6.1 构建 50](release-1.6.1.md) | 从候选源码构建并验证通用 App、ZIP 和 PKG，保存 `SHA256SUMS.txt`。候选提交推到独立仓库 `main` 后，使用 [publish-release.sh](../scripts/publish-release.sh) 将本机产物上传到草稿，并重新下载核验。 |
+| GitHub 运行器 | 从 `main` 手动触发 [release.yml](../.github/workflows/release.yml)，输入与 Info.plist 一致的版本。运行器从所选提交构建新包、执行校验，再通过同一脚本准备草稿。 |
+
+公开草稿前核对目标仓库、提交、标签、下载文件、最低系统和签名、公证状态。[macos.yml](../.github/workflows/macos.yml) 在分支推送时会另外构建兼容性样本。要验证公开下载的那份包，手动指定发行标签和本地保留的摘要清单自身的 SHA-256。详见[测试、发布与回滚](handbook/testing.md)。
 
 [命令与复测](../CONTRIBUTING.md) · [更新日志](../CHANGELOG.md)
 
@@ -51,5 +64,5 @@ SwiftPM 使用本地目标和系统库。版本由 `Resources/Info.plist` 管理
 | --- | --- | --- |
 | 高 | SDK 27 与 macOS 15 的发行验收 | 各系统跑图形及功能回归，并验证同一份通用包和各架构自检。 |
 | 高 | 延续中断、权限和恢复的测试覆盖 | 用合成文件和专用卷跑多批次重名、外部移动、写入权限变化及重启恢复。 |
-| 中 | 插件库大规模查询和索引重建 | 固定夹具记录 3,600 行与更大库的查询、首屏、内存；查询字段、顺序和选择身份与构建 30 结果一致。 |
+| 中 | 插件库大规模查询和索引重建 | 固定夹具记录 3,600 行与更大库的查询、首屏和内存，核对查询字段、顺序和选择身份与构建 30 结果一致。 |
 | 中 | 持续导航和安装包识别 | 测 890 点窄窗、正常窗、减弱动态效果、混合归档目录。记录窗口边缘对齐、显示回调 P95 和长时间物理内存。 |

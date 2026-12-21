@@ -1,0 +1,3394 @@
+{
+  "schema": 1,
+  "chapters": [
+    {
+      "number": "01",
+      "title": "操作流程与数据位置",
+      "path": "docs/handbook/workflows.md"
+    },
+    {
+      "number": "02",
+      "title": "架构与状态",
+      "path": "docs/handbook/architecture.md"
+    },
+    {
+      "number": "03",
+      "title": "插件库算法",
+      "path": "docs/handbook/catalog.md"
+    },
+    {
+      "number": "04",
+      "title": "文件事务与恢复",
+      "path": "docs/handbook/vault.md"
+    },
+    {
+      "number": "05",
+      "title": "安装包算法",
+      "path": "docs/handbook/installers.md"
+    },
+    {
+      "number": "06",
+      "title": "原生界面工程",
+      "path": "docs/handbook/interface.md"
+    },
+    {
+      "number": "07",
+      "title": "性能实验室",
+      "path": "docs/handbook/performance.md"
+    },
+    {
+      "number": "08",
+      "title": "测试与发行",
+      "path": "docs/handbook/testing.md"
+    },
+    {
+      "number": "09",
+      "title": "版本演进",
+      "path": "docs/handbook/history.md"
+    },
+    {
+      "number": "10",
+      "title": "维护任务与检索路线",
+      "path": "docs/handbook/maintenance.md"
+    }
+  ],
+  "routes": [
+    {
+      "task": "第一次使用，怎样停用插件、检查旧工程再恢复原位",
+      "chapter": "01",
+      "entrypoints": [
+        "Sources/PluginShelf/LibraryView.swift",
+        "Sources/PluginShelf/Model.swift",
+        "Sources/RackCore/Vault.swift"
+      ],
+      "tests": [
+        "Tests/PluginShelfTests/WorkflowTests.swift"
+      ]
+    },
+    {
+      "task": "应用从哪里启动，谁持有页面状态和异步结果",
+      "chapter": "02",
+      "entrypoints": [
+        "Sources/PluginShelf/PluginShelfApp.swift",
+        "Sources/PluginShelf/Model.swift",
+        "Sources/InstallerShelfWorkflow/ShelfModel.swift"
+      ],
+      "tests": [
+        "Tests/PluginShelfTests/NavigationDataTests.swift"
+      ]
+    },
+    {
+      "task": "扫描漏掉插件，厂商或类型识别有误",
+      "chapter": "03",
+      "entrypoints": [
+        "Sources/RackCore/Library.swift",
+        "Sources/RackCore/Catalog.swift",
+        "Sources/RackCore/VendorCatalog.swift",
+        "Sources/RackCore/VendorAliases.swift"
+      ],
+      "tests": [
+        "Tests/PluginShelfTests/CatalogEvidenceTests.swift",
+        "Tests/RackCoreTests/ShelfTests.swift"
+      ]
+    },
+    {
+      "task": "搜索、排序、收藏或清单对比的结果不对",
+      "chapter": "03",
+      "entrypoints": [
+        "Sources/PluginShelf/CatalogModel.swift",
+        "Sources/RackCore/Library.swift",
+        "Sources/RackCore/Catalog.swift"
+      ],
+      "tests": [
+        "Tests/PluginShelfTests/SortTests.swift",
+        "Tests/RackCoreTests/LibraryPerformanceTests.swift",
+        "Tests/RackCoreTests/ShelfTests.swift"
+      ]
+    },
+    {
+      "task": "安装收据与共用偏好文件如何核对",
+      "chapter": "03",
+      "entrypoints": [
+        "Sources/RackCore/Receipts.swift",
+        "Sources/RackCore/ReceiptRemoval.swift"
+      ],
+      "tests": [
+        "Tests/RackCoreTests/ReceiptListingTests.swift",
+        "Tests/RackCoreTests/ShelfTests.swift"
+      ]
+    },
+    {
+      "task": "已停用插件移至废纸篓被拒绝，或恢复时原位有同名文件",
+      "chapter": "04",
+      "entrypoints": [
+        "Sources/RackCore/Vault.swift",
+        "Sources/RackCore/Preview.swift",
+        "Sources/PluginShelf/Model.swift"
+      ],
+      "tests": [
+        "Tests/RackCoreTests/ShelfTests.swift",
+        "Tests/PluginShelfTests/WorkflowTests.swift"
+      ]
+    },
+    {
+      "task": "批量授权移动取消或中断后如何恢复",
+      "chapter": "04",
+      "entrypoints": [
+        "Sources/RackCore/BatchMoveAuthorization.swift",
+        "Sources/RackCore/BatchMoveWorker.swift",
+        "Sources/RackCore/Vault.swift"
+      ],
+      "tests": [
+        "Tests/RackCoreTests/BatchAuthorizationTests.swift"
+      ]
+    },
+    {
+      "task": "目录整理时为什么保留配套文件",
+      "chapter": "04",
+      "entrypoints": [
+        "Sources/RackCore/Organizer.swift",
+        "Sources/RackCore/Catalog.swift"
+      ],
+      "tests": [
+        "Tests/RackCoreTests/ShelfTests.swift"
+      ]
+    },
+    {
+      "task": "音频宿主仍能发现插件，如何排查 AU 和 AUv3",
+      "chapter": "04",
+      "entrypoints": [
+        "Sources/RackCore/HostVisibility.swift",
+        "Sources/RackCore/HostAudioExtensions.swift"
+      ],
+      "tests": [
+        "Tests/RackCoreTests/HostVisibilityTests.swift",
+        "Tests/PluginShelfTests/HostVisibilityNavigationTests.swift"
+      ]
+    },
+    {
+      "task": "安装包识别误判、排除筛选或重复识别缓存",
+      "chapter": "05",
+      "entrypoints": [
+        "Sources/InstallerShelfCore/AudioPluginInspector.swift",
+        "Sources/InstallerShelfCore/AudioPluginInspection.swift",
+        "Sources/InstallerShelfWorkflow/ShelfModel.swift"
+      ],
+      "tests": [
+        "Tests/InstallerShelfTests/AudioPluginTests.swift",
+        "Tests/InstallerShelfTests/RecognitionCacheTests.swift"
+      ]
+    },
+    {
+      "task": "检查嵌套压缩包、ZIP64 和 PKG 载荷",
+      "chapter": "05",
+      "entrypoints": [
+        "Sources/InstallerShelfCore/ZipInstaller.swift",
+        "Sources/InstallerShelfCore/PackageArchiveMetadata.swift",
+        "Sources/InstallerShelfCore/NativeArchiveInstaller.swift"
+      ],
+      "tests": [
+        "Tests/InstallerShelfTests/InstallerArchiveRecognitionTests.swift",
+        "Tests/InstallerShelfTests/ZipInstallerTests.swift"
+      ]
+    },
+    {
+      "task": "更换管理目录，归档、撤销或删除安装包",
+      "chapter": "05",
+      "entrypoints": [
+        "Sources/InstallerShelfCore/ManagedInstallerFolder.swift",
+        "Sources/InstallerShelfCore/ShelfStore.swift",
+        "Sources/InstallerShelfWorkflow/ShelfModel.swift"
+      ],
+      "tests": [
+        "Tests/InstallerShelfTests/ManagedFolderTests.swift",
+        "Tests/InstallerShelfTests/ShelfStoreTests.swift"
+      ]
+    },
+    {
+      "task": "侧栏点击、开合、焦点和切页卡顿",
+      "chapter": "06",
+      "entrypoints": [
+        "Sources/PluginShelf/ShelfSidebarNavigation.swift",
+        "Sources/PluginShelf/ShelfSidebarToggle.swift",
+        "Sources/PluginShelf/ShelfPageViewport.swift"
+      ],
+      "tests": [
+        "Tests/PluginShelfTests/SidebarSelectionTests.swift",
+        "Tests/PluginShelfTests/MotionTests.swift",
+        "Tests/PluginShelfTests/NavigationDataTests.swift"
+      ]
+    },
+    {
+      "task": "明暗主题、下拉菜单和分段悬停动画",
+      "chapter": "06",
+      "entrypoints": [
+        "Sources/PluginShelf/ShelfDesign.swift",
+        "Sources/PluginShelf/ShelfDropdown.swift",
+        "Sources/PluginShelf/ShelfChoiceTrack.swift",
+        "Sources/PluginShelf/ShelfMotion.swift"
+      ],
+      "tests": [
+        "Tests/PluginShelfTests/AppearanceIntegrationTests.swift",
+        "Tests/PluginShelfTests/DropdownMotionTests.swift",
+        "Tests/PluginShelfTests/MotionTests.swift"
+      ]
+    },
+    {
+      "task": "表格选中高亮、行分割线和快捷键冲突",
+      "chapter": "06",
+      "entrypoints": [
+        "Sources/PluginShelf/ShelfNativeTable.swift",
+        "Sources/PluginShelf/ShelfRowSelection.swift",
+        "Sources/PluginShelf/PluginShelfApp.swift"
+      ],
+      "tests": [
+        "Tests/PluginShelfTests/FileRowRenderingTests.swift",
+        "Tests/PluginShelfTests/KeyboardTests.swift",
+        "Tests/PluginShelfTests/InstallerKeyboardTests.swift"
+      ]
+    },
+    {
+      "task": "复现耗时、内存和包体对照",
+      "chapter": "07",
+      "entrypoints": [
+        "scripts/benchmark.py",
+        "scripts/navigation-benchmark.py",
+        "scripts/native-soak.py",
+        "scripts/verify-build.py"
+      ],
+      "tests": [
+        "Tests/PluginShelfTests/PerformanceTests.swift",
+        "Tests/PluginShelfTests/RecognitionPerformanceTests.swift"
+      ]
+    },
+    {
+      "task": "怎样运行回归、打包并验证两个系统的发行产物",
+      "chapter": "08",
+      "entrypoints": [
+        "scripts/swift-project.sh",
+        "scripts/build-app.sh",
+        "scripts/build-installer-pkg.py",
+        "scripts/verify-build.py",
+        ".github/workflows/macos.yml",
+        ".github/workflows/release.yml"
+      ],
+      "tests": [
+        "Tests/PluginShelfTests/WorkflowTests.swift"
+      ]
+    },
+    {
+      "task": "定位旧版本、分叉和优化回归",
+      "chapter": "09",
+      "entrypoints": [
+        "CHANGELOG.md",
+        "Resources/Info.plist"
+      ],
+      "tests": []
+    },
+    {
+      "task": "接手维护、查找代码并更新机器可读索引",
+      "chapter": "10",
+      "entrypoints": [
+        "scripts/handbook-index.py",
+        "CONTRIBUTING.md",
+        "Package.swift"
+      ],
+      "tests": []
+    }
+  ],
+  "files": [
+    {
+      "path": ".github/ISSUE_TEMPLATE/bug.yml",
+      "kind": "template"
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE/feature.yml",
+      "kind": "template"
+    },
+    {
+      "path": ".github/workflows/macos.yml",
+      "kind": "workflow"
+    },
+    {
+      "path": ".github/workflows/release.yml",
+      "kind": "workflow"
+    },
+    {
+      "path": ".gitignore",
+      "kind": "project"
+    },
+    {
+      "path": "AGENTS.md",
+      "kind": "doc"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "kind": "doc"
+    },
+    {
+      "path": "CONTRIBUTING.md",
+      "kind": "doc"
+    },
+    {
+      "path": "Package.swift",
+      "kind": "project",
+      "types": [],
+      "tests": []
+    },
+    {
+      "path": "README.en.md",
+      "kind": "doc"
+    },
+    {
+      "path": "README.md",
+      "kind": "doc"
+    },
+    {
+      "path": "Resources/Automation.entitlements",
+      "kind": "resource"
+    },
+    {
+      "path": "Resources/Info.plist",
+      "kind": "resource"
+    },
+    {
+      "path": "Resources/InstallerShelf-LICENSE.txt",
+      "kind": "resource"
+    },
+    {
+      "path": "Resources/PluginShelf.icns",
+      "kind": "resource"
+    },
+    {
+      "path": "Sources/CArchive/SystemArchive.h",
+      "kind": "source"
+    },
+    {
+      "path": "Sources/CArchive/module.modulemap",
+      "kind": "source"
+    },
+    {
+      "path": "Sources/InstallerShelfCore/ArchiveInstaller.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "CompressedInstallerFormat",
+          "kind": "enum",
+          "line": 3
+        },
+        {
+          "name": "ArchiveInstallerMatch",
+          "kind": "struct",
+          "line": 16
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/InstallerShelfCore/AudioPluginInspection.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "AudioPluginVerdict",
+          "kind": "enum",
+          "line": 3
+        },
+        {
+          "name": "AudioPluginInspection",
+          "kind": "struct",
+          "line": 10
+        },
+        {
+          "name": "AudioEvidence",
+          "kind": "struct",
+          "line": 33
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/InstallerShelfCore/AudioPluginInspector.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "AudioPluginInspector",
+          "kind": "actor",
+          "line": 5
+        },
+        {
+          "name": "AudioContentScan",
+          "kind": "class",
+          "line": 35
+        },
+        {
+          "name": "Member",
+          "kind": "typealias",
+          "line": 237
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/InstallerShelfCore/Disk.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "DiskInfo",
+          "kind": "struct",
+          "line": 4
+        },
+        {
+          "name": "DiskDirectory",
+          "kind": "class",
+          "line": 44
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/InstallerShelfCore/InspectionCommand.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "InspectionCommand",
+          "kind": "enum",
+          "line": 5
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/InstallerShelfCore/InstallerScanner.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "InstallerScanner",
+          "kind": "enum",
+          "line": 3
+        },
+        {
+          "name": "ArchiveKey",
+          "kind": "struct",
+          "line": 60
+        },
+        {
+          "name": "FolderMatch",
+          "kind": "struct",
+          "line": 104
+        },
+        {
+          "name": "PendingDownloads",
+          "kind": "struct",
+          "line": 159
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/InstallerShelfCore/ManagedInstallerFolder.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ManagedInstallerFolder",
+          "kind": "struct",
+          "line": 5
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/InstallerShelfCore/NativeArchiveInstaller.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "NativeArchiveInstaller",
+          "kind": "enum",
+          "line": 5
+        },
+        {
+          "name": "ArchiveInput",
+          "kind": "class",
+          "line": 102
+        },
+        {
+          "name": "RARArchiveHeader",
+          "kind": "enum",
+          "line": 198
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/InstallerShelfCore/PackageArchiveMetadata.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "PackageArchiveMetadata",
+          "kind": "struct",
+          "line": 6
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/InstallerShelfCore/PluginNameCatalog.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "PluginNameCatalog",
+          "kind": "enum",
+          "line": 4
+        },
+        {
+          "name": "Match",
+          "kind": "struct",
+          "line": 5
+        },
+        {
+          "name": "Brand",
+          "kind": "struct",
+          "line": 10
+        },
+        {
+          "name": "Product",
+          "kind": "struct",
+          "line": 79
+        },
+        {
+          "name": "ProductHit",
+          "kind": "struct",
+          "line": 95
+        },
+        {
+          "name": "Clues",
+          "kind": "struct",
+          "line": 114
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/InstallerShelfCore/ShelfStore.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ShelfStore",
+          "kind": "actor",
+          "line": 4
+        },
+        {
+          "name": "OpenArchive",
+          "kind": "struct",
+          "line": 285
+        },
+        {
+          "name": "Journal",
+          "kind": "struct",
+          "line": 362
+        },
+        {
+          "name": "State",
+          "kind": "struct",
+          "line": 363
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/InstallerShelfCore/ShelfTypes.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "InstallerKind",
+          "kind": "enum",
+          "line": 3
+        },
+        {
+          "name": "MatchReason",
+          "kind": "enum",
+          "line": 7
+        },
+        {
+          "name": "ShelfLocations",
+          "kind": "struct",
+          "line": 22
+        },
+        {
+          "name": "ArchiveNamespace",
+          "kind": "enum",
+          "line": 23
+        },
+        {
+          "name": "FileIdentity",
+          "kind": "struct",
+          "line": 62
+        },
+        {
+          "name": "InstallerItem",
+          "kind": "struct",
+          "line": 69
+        },
+        {
+          "name": "ArchiveOrigin",
+          "kind": "struct",
+          "line": 103
+        },
+        {
+          "name": "ArchiveBatch",
+          "kind": "struct",
+          "line": 110
+        },
+        {
+          "name": "InstallerTrashSource",
+          "kind": "enum",
+          "line": 116
+        },
+        {
+          "name": "ArchiveEntry",
+          "kind": "struct",
+          "line": 120
+        },
+        {
+          "name": "Status",
+          "kind": "enum",
+          "line": 132
+        },
+        {
+          "name": "TrashOrigin",
+          "kind": "enum",
+          "line": 136
+        },
+        {
+          "name": "ArchiveAvailability",
+          "kind": "enum",
+          "line": 141
+        },
+        {
+          "name": "ShelfSnapshot",
+          "kind": "struct",
+          "line": 145
+        },
+        {
+          "name": "OperationIssue",
+          "kind": "struct",
+          "line": 172
+        },
+        {
+          "name": "OperationReport",
+          "kind": "struct",
+          "line": 183
+        },
+        {
+          "name": "ShelfError",
+          "kind": "enum",
+          "line": 189
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/InstallerShelfCore/ZipInstaller.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ZipInstaller",
+          "kind": "struct",
+          "line": 3
+        },
+        {
+          "name": "Directory",
+          "kind": "struct",
+          "line": 4
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/InstallerShelfWorkflow/PluginRecognitionReport.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "PluginRecognitionReport",
+          "kind": "class",
+          "line": 6
+        },
+        {
+          "name": "Phase",
+          "kind": "enum",
+          "line": 7
+        },
+        {
+          "name": "Entry",
+          "kind": "struct",
+          "line": 11
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/InstallerShelfWorkflow/ShelfModel.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ShelfPage",
+          "kind": "enum",
+          "line": 5
+        },
+        {
+          "name": "ShelfScope",
+          "kind": "enum",
+          "line": 20
+        },
+        {
+          "name": "ShelfFormat",
+          "kind": "enum",
+          "line": 43
+        },
+        {
+          "name": "InstallerFileRow",
+          "kind": "struct",
+          "line": 76
+        },
+        {
+          "name": "ShelfOrder",
+          "kind": "enum",
+          "line": 83
+        },
+        {
+          "name": "ShelfNotice",
+          "kind": "struct",
+          "line": 101
+        },
+        {
+          "name": "InstallerTrashRequest",
+          "kind": "struct",
+          "line": 108
+        },
+        {
+          "name": "FileListOrder",
+          "kind": "struct",
+          "line": 116
+        },
+        {
+          "name": "VisibleFiles",
+          "kind": "struct",
+          "line": 126
+        },
+        {
+          "name": "ShelfModel",
+          "kind": "class",
+          "line": 154
+        },
+        {
+          "name": "AudioKey",
+          "kind": "struct",
+          "line": 204
+        },
+        {
+          "name": "NameClue",
+          "kind": "struct",
+          "line": 220
+        },
+        {
+          "name": "AudioRetention",
+          "kind": "enum",
+          "line": 783
+        },
+        {
+          "name": "Check",
+          "kind": "struct",
+          "line": 862
+        },
+        {
+          "name": "CachedAudioInspection",
+          "kind": "struct",
+          "line": 867
+        },
+        {
+          "name": "FileRevision",
+          "kind": "struct",
+          "line": 872
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/CatalogModel.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "CatalogPeriod",
+          "kind": "enum",
+          "line": 4
+        },
+        {
+          "name": "CatalogOrder",
+          "kind": "enum",
+          "line": 18
+        },
+        {
+          "name": "CatalogFilter",
+          "kind": "struct",
+          "line": 43
+        },
+        {
+          "name": "SavedSearch",
+          "kind": "struct",
+          "line": 52
+        },
+        {
+          "name": "CatalogRequest",
+          "kind": "struct",
+          "line": 154
+        },
+        {
+          "name": "CatalogResults",
+          "kind": "class",
+          "line": 168
+        },
+        {
+          "name": "CatalogIndex",
+          "kind": "class",
+          "line": 211
+        },
+        {
+          "name": "CatalogData",
+          "kind": "struct",
+          "line": 300
+        },
+        {
+          "name": "FamilyMembers",
+          "kind": "struct",
+          "line": 305
+        },
+        {
+          "name": "FormatEvidence",
+          "kind": "struct",
+          "line": 415
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/HostVisibilityView.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "HostVisibilityResult",
+          "kind": "struct",
+          "line": 5
+        },
+        {
+          "name": "HostVisibilityControls",
+          "kind": "struct",
+          "line": 98
+        },
+        {
+          "name": "HostVisibilitySheet",
+          "kind": "struct",
+          "line": 117
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/InstallerManagement/InstallerFeedback.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "InstallerFeedback",
+          "kind": "struct",
+          "line": 4
+        },
+        {
+          "name": "InstallerIssueSheet",
+          "kind": "struct",
+          "line": 36
+        },
+        {
+          "name": "InstallerTrashConfirmationSheet",
+          "kind": "struct",
+          "line": 68
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/InstallerManagement/InstallerFilesView.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "InstallerFilesView",
+          "kind": "struct",
+          "line": 6
+        },
+        {
+          "name": "InstallerFileKeyboard",
+          "kind": "struct",
+          "line": 364
+        },
+        {
+          "name": "Action",
+          "kind": "enum",
+          "line": 365
+        },
+        {
+          "name": "Anchor",
+          "kind": "class",
+          "line": 392
+        },
+        {
+          "name": "AudioRequest",
+          "kind": "struct",
+          "line": 425
+        },
+        {
+          "name": "InstallerFileInspector",
+          "kind": "struct",
+          "line": 431
+        },
+        {
+          "name": "InstallerInspectorPanel",
+          "kind": "struct",
+          "line": 552
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/InstallerManagement/InstallerHistoryView.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "InstallerHistoryView",
+          "kind": "struct",
+          "line": 5
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/InstallerManagement/InstallerManagementView.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "InstallerManagementView",
+          "kind": "struct",
+          "line": 5
+        },
+        {
+          "name": "InstallerFolderButtons",
+          "kind": "struct",
+          "line": 110
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/InstallerManagement/PluginRecognitionSheet.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "PluginRecognitionSheet",
+          "kind": "struct",
+          "line": 5
+        },
+        {
+          "name": "RecognitionProgress",
+          "kind": "struct",
+          "line": 135
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/LibraryInspector.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "LibraryInspector",
+          "kind": "struct",
+          "line": 4
+        },
+        {
+          "name": "ShelfInspectorHeading",
+          "kind": "struct",
+          "line": 156
+        },
+        {
+          "name": "ShelfInspectorDivider",
+          "kind": "struct",
+          "line": 172
+        },
+        {
+          "name": "ShelfInspectorIdentity",
+          "kind": "struct",
+          "line": 180
+        },
+        {
+          "name": "ShelfInspectorField",
+          "kind": "struct",
+          "line": 205
+        },
+        {
+          "name": "ShelfInspectorReference",
+          "kind": "struct",
+          "line": 227
+        },
+        {
+          "name": "ShelfInspectorActionLabel",
+          "kind": "struct",
+          "line": 246
+        },
+        {
+          "name": "ShelfInspectorFileActions",
+          "kind": "struct",
+          "line": 260
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/LibraryView.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "LibraryView",
+          "kind": "struct",
+          "line": 5
+        },
+        {
+          "name": "LayoutMode",
+          "kind": "struct",
+          "line": 57
+        },
+        {
+          "name": "CatalogColumns",
+          "kind": "struct",
+          "line": 63
+        },
+        {
+          "name": "FilterToken",
+          "kind": "struct",
+          "line": 199
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/ManagementViews.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ReceiptView",
+          "kind": "struct",
+          "line": 4
+        },
+        {
+          "name": "HistoryView",
+          "kind": "struct",
+          "line": 134
+        },
+        {
+          "name": "SnapshotView",
+          "kind": "struct",
+          "line": 309
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/Model.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "Page",
+          "kind": "enum",
+          "line": 8
+        },
+        {
+          "name": "Plan",
+          "kind": "struct",
+          "line": 17
+        },
+        {
+          "name": "Model",
+          "kind": "class",
+          "line": 26
+        },
+        {
+          "name": "ProgressCadence",
+          "kind": "struct",
+          "line": 475
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/PluginShelfApp.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "PluginShelfIdentity",
+          "kind": "enum",
+          "line": 7
+        },
+        {
+          "name": "Launcher",
+          "kind": "enum",
+          "line": 29
+        },
+        {
+          "name": "PluginShelfApp",
+          "kind": "struct",
+          "line": 50
+        },
+        {
+          "name": "ShelfPageActions",
+          "kind": "struct",
+          "line": 109
+        },
+        {
+          "name": "ShelfSidebarCommands",
+          "kind": "struct",
+          "line": 173
+        },
+        {
+          "name": "ShelfSidebarToggleKey",
+          "kind": "struct",
+          "line": 185
+        },
+        {
+          "name": "Value",
+          "kind": "typealias",
+          "line": 186
+        },
+        {
+          "name": "MainView",
+          "kind": "struct",
+          "line": 196
+        },
+        {
+          "name": "ShelfWindow",
+          "kind": "struct",
+          "line": 210
+        },
+        {
+          "name": "SidebarFooterLabelStyle",
+          "kind": "struct",
+          "line": 350
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/ShelfAppearance.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ShelfAppearance",
+          "kind": "enum",
+          "line": 4
+        },
+        {
+          "name": "ShelfAppearancePicker",
+          "kind": "struct",
+          "line": 43
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/ShelfChoiceTrack.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ShelfChoiceTrack",
+          "kind": "struct",
+          "line": 5
+        },
+        {
+          "name": "Slot",
+          "kind": "struct",
+          "line": 6
+        },
+        {
+          "name": "Track",
+          "kind": "class",
+          "line": 23
+        },
+        {
+          "name": "Segment",
+          "kind": "class",
+          "line": 33
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/ShelfDesign.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ShelfColors",
+          "kind": "struct",
+          "line": 5
+        },
+        {
+          "name": "ShelfMetrics",
+          "kind": "enum",
+          "line": 84
+        },
+        {
+          "name": "ShelfStateLayer",
+          "kind": "enum",
+          "line": 98
+        },
+        {
+          "name": "ShelfButtonStyle",
+          "kind": "struct",
+          "line": 106
+        },
+        {
+          "name": "Emphasis",
+          "kind": "enum",
+          "line": 107
+        },
+        {
+          "name": "Face",
+          "kind": "struct",
+          "line": 122
+        },
+        {
+          "name": "ShelfChoices",
+          "kind": "struct",
+          "line": 187
+        },
+        {
+          "name": "ChoiceBounds",
+          "kind": "struct",
+          "line": 221
+        },
+        {
+          "name": "Slot",
+          "kind": "struct",
+          "line": 222
+        },
+        {
+          "name": "ShelfChoiceStyle",
+          "kind": "struct",
+          "line": 237
+        },
+        {
+          "name": "ShelfAdaptiveChoices",
+          "kind": "struct",
+          "line": 263
+        },
+        {
+          "name": "ShelfSearchField",
+          "kind": "struct",
+          "line": 289
+        },
+        {
+          "name": "ShelfCard",
+          "kind": "struct",
+          "line": 367
+        },
+        {
+          "name": "ShelfHeading",
+          "kind": "struct",
+          "line": 386
+        },
+        {
+          "name": "ShelfSymbol",
+          "kind": "struct",
+          "line": 406
+        },
+        {
+          "name": "ShelfMark",
+          "kind": "struct",
+          "line": 422
+        },
+        {
+          "name": "ShelfBadge",
+          "kind": "struct",
+          "line": 444
+        },
+        {
+          "name": "ShelfRosette",
+          "kind": "struct",
+          "line": 457
+        },
+        {
+          "name": "ShelfEmptyState",
+          "kind": "struct",
+          "line": 476
+        },
+        {
+          "name": "ShelfSheet",
+          "kind": "struct",
+          "line": 502
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/ShelfDropdown.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ShelfMenuItem",
+          "kind": "enum",
+          "line": 5
+        },
+        {
+          "name": "ShelfMenu",
+          "kind": "struct",
+          "line": 53
+        },
+        {
+          "name": "ShelfDropdownAnchor",
+          "kind": "struct",
+          "line": 104
+        },
+        {
+          "name": "Handle",
+          "kind": "class",
+          "line": 105
+        },
+        {
+          "name": "AnchorView",
+          "kind": "class",
+          "line": 116
+        },
+        {
+          "name": "ShelfDropdownPalette",
+          "kind": "struct",
+          "line": 132
+        },
+        {
+          "name": "ShelfDropdown",
+          "kind": "class",
+          "line": 154
+        },
+        {
+          "name": "ShelfDropdownRow",
+          "kind": "class",
+          "line": 578
+        },
+        {
+          "name": "ShelfDropdownCell",
+          "kind": "class",
+          "line": 649
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/ShelfMotion.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ShelfMotion",
+          "kind": "enum",
+          "line": 4
+        },
+        {
+          "name": "ShelfMotionOverride",
+          "kind": "enum",
+          "line": 28
+        },
+        {
+          "name": "ShelfInspectorPresentation",
+          "kind": "struct",
+          "line": 42
+        },
+        {
+          "name": "ShelfArrival",
+          "kind": "struct",
+          "line": 65
+        },
+        {
+          "name": "Surface",
+          "kind": "class",
+          "line": 76
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/ShelfNativeTable.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ShelfTableColumn",
+          "kind": "struct",
+          "line": 4
+        },
+        {
+          "name": "ShelfTableCellContent",
+          "kind": "struct",
+          "line": 14
+        },
+        {
+          "name": "ShelfTableCellStyle",
+          "kind": "enum",
+          "line": 23
+        },
+        {
+          "name": "ShelfTableIcon",
+          "kind": "struct",
+          "line": 47
+        },
+        {
+          "name": "ShelfTableAction",
+          "kind": "enum",
+          "line": 53
+        },
+        {
+          "name": "ShelfNativeTable",
+          "kind": "struct",
+          "line": 58
+        },
+        {
+          "name": "Row",
+          "kind": "typealias",
+          "line": 60
+        },
+        {
+          "name": "MouseTable",
+          "kind": "class",
+          "line": 121
+        },
+        {
+          "name": "Coordinator",
+          "kind": "class",
+          "line": 136
+        },
+        {
+          "name": "HighlightRow",
+          "kind": "class",
+          "line": 337
+        },
+        {
+          "name": "TableInk",
+          "kind": "struct",
+          "line": 408
+        },
+        {
+          "name": "TextCell",
+          "kind": "class",
+          "line": 420
+        },
+        {
+          "name": "LabelMetrics",
+          "kind": "struct",
+          "line": 421
+        },
+        {
+          "name": "BadgeSymbolCell",
+          "kind": "class",
+          "line": 554
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/ShelfPageViewport.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ShelfPageViewport",
+          "kind": "struct",
+          "line": 6
+        },
+        {
+          "name": "Viewport",
+          "kind": "class",
+          "line": 30
+        },
+        {
+          "name": "ScrollRoute",
+          "kind": "struct",
+          "line": 52
+        },
+        {
+          "name": "ScrollPosition",
+          "kind": "struct",
+          "line": 57
+        },
+        {
+          "name": "FrameObservation",
+          "kind": "struct",
+          "line": 62
+        },
+        {
+          "name": "ShelfHostedPage",
+          "kind": "struct",
+          "line": 404
+        },
+        {
+          "name": "ShelfPageContent",
+          "kind": "struct",
+          "line": 431
+        },
+        {
+          "name": "InstallerPageHeading",
+          "kind": "struct",
+          "line": 493
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/ShelfRowSelection.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ShelfTableHeader",
+          "kind": "enum",
+          "line": 5
+        },
+        {
+          "name": "ShelfRowSelection",
+          "kind": "struct",
+          "line": 18
+        },
+        {
+          "name": "RowSelectionAnchor",
+          "kind": "struct",
+          "line": 29
+        },
+        {
+          "name": "Anchor",
+          "kind": "class",
+          "line": 43
+        },
+        {
+          "name": "ShelfRowHighlight",
+          "kind": "struct",
+          "line": 128
+        },
+        {
+          "name": "ShelfSelectionBackground",
+          "kind": "struct",
+          "line": 212
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/ShelfSheets.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "DeactivationSheet",
+          "kind": "struct",
+          "line": 4
+        },
+        {
+          "name": "OrganizationSheet",
+          "kind": "struct",
+          "line": 85
+        },
+        {
+          "name": "ClassificationSheet",
+          "kind": "struct",
+          "line": 122
+        },
+        {
+          "name": "FamilySheet",
+          "kind": "struct",
+          "line": 173
+        },
+        {
+          "name": "NameEntrySheet",
+          "kind": "struct",
+          "line": 217
+        },
+        {
+          "name": "TextReport",
+          "kind": "struct",
+          "line": 241
+        },
+        {
+          "name": "RulesView",
+          "kind": "struct",
+          "line": 271
+        },
+        {
+          "name": "ShelfFormField",
+          "kind": "struct",
+          "line": 311
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/ShelfSidebarNavigation.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ShelfSidebarNavigation",
+          "kind": "struct",
+          "line": 4
+        },
+        {
+          "name": "DestinationStyle",
+          "kind": "struct",
+          "line": 106
+        },
+        {
+          "name": "SidebarRowBounds",
+          "kind": "struct",
+          "line": 124
+        },
+        {
+          "name": "SidebarHighlight",
+          "kind": "struct",
+          "line": 132
+        },
+        {
+          "name": "SidebarHighlightView",
+          "kind": "class",
+          "line": 148
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/ShelfSidebarToggle.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ShelfSidebarToggle",
+          "kind": "class",
+          "line": 6
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/ShelfTableSort.swift",
+      "kind": "source",
+      "types": [],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/ShelfTypography.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ShelfTypeface",
+          "kind": "enum",
+          "line": 5
+        },
+        {
+          "name": "Weight",
+          "kind": "enum",
+          "line": 6
+        },
+        {
+          "name": "ShelfType",
+          "kind": "struct",
+          "line": 89
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/README.md",
+      "kind": "doc"
+    },
+    {
+      "path": "Sources/RackCore/BatchMoveAuthorization.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "AssistedMove",
+          "kind": "struct",
+          "line": 6
+        },
+        {
+          "name": "Directory",
+          "kind": "struct",
+          "line": 7
+        },
+        {
+          "name": "BatchFileAttributes",
+          "kind": "enum",
+          "line": 52
+        },
+        {
+          "name": "BatchMoveAuthorization",
+          "kind": "enum",
+          "line": 81
+        },
+        {
+          "name": "Results",
+          "kind": "typealias",
+          "line": 82
+        },
+        {
+          "name": "Runner",
+          "kind": "typealias",
+          "line": 83
+        },
+        {
+          "name": "Command",
+          "kind": "struct",
+          "line": 85
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/RackCore/BatchMoveWorker.swift",
+      "kind": "source",
+      "types": [],
+      "tests": []
+    },
+    {
+      "path": "Sources/RackCore/Catalog.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "PluginKind",
+          "kind": "enum",
+          "line": 3
+        },
+        {
+          "name": "CatalogMetadata",
+          "kind": "struct",
+          "line": 17
+        },
+        {
+          "name": "CatalogOverride",
+          "kind": "struct",
+          "line": 118
+        },
+        {
+          "name": "CatalogItem",
+          "kind": "struct",
+          "line": 128
+        },
+        {
+          "name": "CatalogQuery",
+          "kind": "struct",
+          "line": 192
+        },
+        {
+          "name": "Term",
+          "kind": "struct",
+          "line": 193
+        },
+        {
+          "name": "Target",
+          "kind": "enum",
+          "line": 194
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/RackCore/HostAudioExtensions.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "HostElection",
+          "kind": "enum",
+          "line": 4
+        },
+        {
+          "name": "HostAudioExtension",
+          "kind": "struct",
+          "line": 6
+        },
+        {
+          "name": "HostExtensionRecord",
+          "kind": "struct",
+          "line": 15
+        },
+        {
+          "name": "State",
+          "kind": "enum",
+          "line": 17
+        },
+        {
+          "name": "HostExtensionRegistry",
+          "kind": "struct",
+          "line": 23
+        },
+        {
+          "name": "Listing",
+          "kind": "typealias",
+          "line": 24
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/RackCore/HostVisibility.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "HostVisibilityPlan",
+          "kind": "struct",
+          "line": 3
+        },
+        {
+          "name": "HostSession",
+          "kind": "struct",
+          "line": 16
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/RackCore/Library.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ShelfError",
+          "kind": "struct",
+          "line": 4
+        },
+        {
+          "name": "Format",
+          "kind": "enum",
+          "line": 9
+        },
+        {
+          "name": "Identity",
+          "kind": "struct",
+          "line": 31
+        },
+        {
+          "name": "Plugin",
+          "kind": "struct",
+          "line": 58
+        },
+        {
+          "name": "Layout",
+          "kind": "struct",
+          "line": 71
+        },
+        {
+          "name": "FormatDirectory",
+          "kind": "struct",
+          "line": 133
+        },
+        {
+          "name": "Inventory",
+          "kind": "struct",
+          "line": 157
+        },
+        {
+          "name": "Snapshot",
+          "kind": "struct",
+          "line": 287
+        },
+        {
+          "name": "Change",
+          "kind": "struct",
+          "line": 288
+        },
+        {
+          "name": "Kind",
+          "kind": "enum",
+          "line": 289
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/RackCore/Organizer.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "OrganizationRule",
+          "kind": "enum",
+          "line": 3
+        },
+        {
+          "name": "OrganizationMove",
+          "kind": "struct",
+          "line": 8
+        },
+        {
+          "name": "OrganizationPlan",
+          "kind": "struct",
+          "line": 15
+        },
+        {
+          "name": "Organizer",
+          "kind": "struct",
+          "line": 21
+        },
+        {
+          "name": "Sibling",
+          "kind": "struct",
+          "line": 143
+        },
+        {
+          "name": "SiblingIndex",
+          "kind": "struct",
+          "line": 157
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/RackCore/Preview.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "Preview",
+          "kind": "struct",
+          "line": 4
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/RackCore/ReceiptRemoval.swift",
+      "kind": "source",
+      "types": [],
+      "tests": []
+    },
+    {
+      "path": "Sources/RackCore/Receipts.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "Receipt",
+          "kind": "struct",
+          "line": 4
+        },
+        {
+          "name": "Role",
+          "kind": "enum",
+          "line": 12
+        },
+        {
+          "name": "Candidate",
+          "kind": "struct",
+          "line": 15
+        },
+        {
+          "name": "PackageDetails",
+          "kind": "struct",
+          "line": 30
+        },
+        {
+          "name": "Receipts",
+          "kind": "struct",
+          "line": 37
+        },
+        {
+          "name": "ReceiptQueryResult",
+          "kind": "struct",
+          "line": 148
+        },
+        {
+          "name": "ReceiptListing",
+          "kind": "class",
+          "line": 287
+        },
+        {
+          "name": "Entry",
+          "kind": "struct",
+          "line": 288
+        },
+        {
+          "name": "Version",
+          "kind": "struct",
+          "line": 293
+        },
+        {
+          "name": "FileVersion",
+          "kind": "struct",
+          "line": 298
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/RackCore/Vault.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "Entry",
+          "kind": "struct",
+          "line": 4
+        },
+        {
+          "name": "State",
+          "kind": "enum",
+          "line": 24
+        },
+        {
+          "name": "Batch",
+          "kind": "struct",
+          "line": 28
+        },
+        {
+          "name": "Vault",
+          "kind": "struct",
+          "line": 35
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/RackCore/VendorAliases.swift",
+      "kind": "source",
+      "types": [],
+      "tests": []
+    },
+    {
+      "path": "Sources/RackCore/VendorCatalog.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "VendorSource",
+          "kind": "enum",
+          "line": 3
+        },
+        {
+          "name": "VendorCatalog",
+          "kind": "enum",
+          "line": 19
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Tests/InstallerShelfTests/AudioPluginTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "identifiesRenamedComponentAndDistributionPackagesByPayloadAndNestedZIP",
+          "line": 43
+        },
+        {
+          "name": "nativePackageReaderBoundsDeclaredTableSize",
+          "line": 77
+        },
+        {
+          "name": "archiveAndBundleMetadataSeparatesAudioExtensionsFromOtherPlugInsAndSamples",
+          "line": 89
+        },
+        {
+          "name": "incompleteManifestsAndDocumentationCannotConfirmPlugIns",
+          "line": 121
+        },
+        {
+          "name": "readsNestedCompressedPayloadsWithoutPromotingCorruptContainers",
+          "line": 152
+        },
+        {
+          "name": "untypedPackageFallbackDoesNotConfirmDirectoriesOrAliasesAsPlugIns",
+          "line": 170
+        },
+        {
+          "name": "unreadableOpaqueAndReplacedFilesNeverConfirmAudioFromNames",
+          "line": 193
+        },
+        {
+          "name": "inspectsOnlyRequestedDiskImagesAndDetachesOwnVolume",
+          "line": 209
+        },
+        {
+          "name": "refreshedWorkspaceReclassifiesReplacementsAndFiledItems",
+          "line": 253
+        },
+        {
+          "name": "dragInstallPlugInsAreVisibleAndKeepTheirArchiveOptIn",
+          "line": 274
+        },
+        {
+          "name": "offlineProductNamesAndKeywordsExplainUncertainInstallersWithoutPromotingAccessories",
+          "line": 311
+        },
+        {
+          "name": "oneClickScansBothLocationsWithFiltersKeepsChecksAndShowsDistinctEvidence",
+          "line": 348
+        },
+        {
+          "name": "audioPluginExclusionIntersectsFileFiltersAndRetainsItsReport",
+          "line": 393
+        },
+        {
+          "name": "audioPluginExclusionReusesAnActiveScanAndRefreshesReplacedFiles",
+          "line": 447
+        },
+        {
+          "name": "stoppedAndFailedDiscoveryCanBeRetriedAndAnUnavailableArchiveIsReported",
+          "line": 480
+        },
+        {
+          "name": "stoppingMidBatchPreservesOnlyCompletedItemsAndRescanFindsTheRest",
+          "line": 507
+        },
+        {
+          "name": "dismissingRecognitionKeepsTheSameRunUntilItsResultsAreSeen",
+          "line": 528
+        }
+      ]
+    },
+    {
+      "path": "Tests/InstallerShelfTests/InstallerArchiveRecognitionTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "zipReadsSmallMembersByTheirLiteralNames",
+          "line": 5
+        },
+        {
+          "name": "zip64ReadsActualMemberSizeFromTheCentralExtraField",
+          "line": 27
+        },
+        {
+          "name": "packageReadsUnicodeComponentMetadataInProcess",
+          "line": 68
+        }
+      ]
+    },
+    {
+      "path": "Tests/InstallerShelfTests/InstallerWorkflowTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "visibleChecksAndReviewDriveTheArchiveAction",
+          "line": 6
+        },
+        {
+          "name": "installerSortUsesBytesAndDatesAndKeepsCheckedIdentities",
+          "line": 72
+        }
+      ]
+    },
+    {
+      "path": "Tests/InstallerShelfTests/ManagedFolderTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "selectedRootsKeepTheirOwnHistoryAudioResultsAndRestoreTargetsAcrossRelaunch",
+          "line": 12
+        },
+        {
+          "name": "unavailableDirectoryAndInvalidSelectionAllowRecoveryWithoutScanningDownloads",
+          "line": 99
+        },
+        {
+          "name": "selectionFollowsRenamedFolderAndFindsItsJournalWhenSelectedAgain",
+          "line": 131
+        }
+      ]
+    },
+    {
+      "path": "Tests/InstallerShelfTests/NativeArchiveInstallerTests.swift",
+      "kind": "test",
+      "types": [
+        {
+          "name": "RARFixture",
+          "kind": "enum",
+          "line": 61
+        }
+      ],
+      "tests": [
+        {
+          "name": "recognizesInstallersInsideRARAndSevenZip",
+          "line": 5
+        },
+        {
+          "name": "archivingAndRestoringKeepsOriginalRARAndSevenZipBytes",
+          "line": 35
+        }
+      ]
+    },
+    {
+      "path": "Tests/InstallerShelfTests/PluginSelectionTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "audioCategoryFindsReviewItemsAndArchivesOnlyExplicitVisibleSelections",
+          "line": 12
+        },
+        {
+          "name": "reportSelectionSeparatesLocationsAndSuspectsAndRechecksFileIdentityBeforeMoving",
+          "line": 50
+        }
+      ]
+    },
+    {
+      "path": "Tests/InstallerShelfTests/RecognitionCacheTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "rowCacheKeepsSameNamedFilesSeparateAcrossRefreshAndMove",
+          "line": 6
+        },
+        {
+          "name": "recognitionReusesOnlyCompleteUnchangedRegularFiles",
+          "line": 39
+        }
+      ]
+    },
+    {
+      "path": "Tests/InstallerShelfTests/ShelfStoreTests.swift",
+      "kind": "test",
+      "types": [
+        {
+          "name": "ShelfFixture",
+          "kind": "class",
+          "line": 450
+        }
+      ],
+      "tests": [
+        {
+          "name": "discoversInstallersAndIntactFoldersConservatively",
+          "line": 5
+        },
+        {
+          "name": "archivesWholeFoldersAndKeepsBothVersionsOfSameName",
+          "line": 45
+        },
+        {
+          "name": "undoConflictLeavesBothItemsAndCanBeRetried",
+          "line": 76
+        },
+        {
+          "name": "keepPersistsAndArchivingRejectsStaleOrStillWritingItems",
+          "line": 101
+        },
+        {
+          "name": "archiveRefusesSymlinksAndUnreadableJournals",
+          "line": 125
+        },
+        {
+          "name": "journalRecoversMovesAndRestoresInterruptedBeforeFinalWrite",
+          "line": 146
+        },
+        {
+          "name": "trashFromDownloadsKeepsRetainedAndChangedFilesAndCreatesNoArchive",
+          "line": 165
+        },
+        {
+          "name": "trashFromArchivePreservesFailedItemsAndTheirRestoreRecords",
+          "line": 195
+        },
+        {
+          "name": "trashRechecksEachItemAfterThePreviousMove",
+          "line": 224
+        },
+        {
+          "name": "interruptedTrashNeverConfirmsAnItemJustBecauseItIsMissing",
+          "line": 249
+        },
+        {
+          "name": "systemTrashReceivesOnlyTheSelectedInstallerFixture",
+          "line": 270
+        },
+        {
+          "name": "twoInstancesCannotArchiveTheSameSourceTwice",
+          "line": 296
+        },
+        {
+          "name": "separateArchiveNamespacesKeepBothJournalsAndDownloadsConsistent",
+          "line": 309
+        },
+        {
+          "name": "recoveredIndependentArchiveUsesJournalIdentityAndLeavesUnrelatedFilesUntouched",
+          "line": 343
+        },
+        {
+          "name": "recoveredIndependentArchiveRejectsAmbiguityAndPromotesOnExplicitArchive",
+          "line": 379
+        },
+        {
+          "name": "restoreEligibilityTracksFileIdentityInEachSnapshot",
+          "line": 422
+        },
+        {
+          "name": "cancelledScanOfAnEmptyDirectoryDoesNotPublishASnapshot",
+          "line": 440
+        }
+      ]
+    },
+    {
+      "path": "Tests/InstallerShelfTests/ZipInstallerTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "zipDirectoryIdentifiesInstallersWithoutPromotingOrdinaryArchives",
+          "line": 5
+        },
+        {
+          "name": "zipDirectoryFindsTheRecordAcrossCommentLengths",
+          "line": 34
+        },
+        {
+          "name": "zip64CanFindACentralDirectoryPastFourGiB",
+          "line": 48
+        },
+        {
+          "name": "archivingAndRestoringZipKeepsTheOriginalBytes",
+          "line": 59
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/AppearanceIntegrationTests.swift",
+      "kind": "test",
+      "types": [
+        {
+          "name": "AppearanceTests",
+          "kind": "struct",
+          "line": 7
+        },
+        {
+          "name": "AppearanceFixture",
+          "kind": "class",
+          "line": 66
+        },
+        {
+          "name": "AppearanceRoot",
+          "kind": "struct",
+          "line": 72
+        },
+        {
+          "name": "PaletteProbe",
+          "kind": "struct",
+          "line": 80
+        }
+      ],
+      "tests": [
+        {
+          "name": "appearanceOverridesNativeThemeAndReturnsToSystem",
+          "line": 8
+        },
+        {
+          "name": "openWindowAndSheetTrackNativeAppearanceAfterReturningToSystem",
+          "line": 21
+        },
+        {
+          "name": "shelfPalettePreservesReadingContrast",
+          "line": 89
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/CatalogEvidenceTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "catalogKindInferenceRequiresConsistentEvidenceFromOtherFormats",
+          "line": 6
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/DropdownMotionTests.swift",
+      "kind": "test",
+      "types": [
+        {
+          "name": "DropdownFixtureState",
+          "kind": "class",
+          "line": 162
+        },
+        {
+          "name": "DropdownFixture",
+          "kind": "struct",
+          "line": 179
+        }
+      ],
+      "tests": [
+        {
+          "name": "dropdownMenusRespondToKeyboardAndSwitchWithoutLeavingExtraPanels",
+          "line": 7
+        },
+        {
+          "name": "dropdownLongListStaysOnScreenWithReducedMotion",
+          "line": 86
+        },
+        {
+          "name": "dropdownCheckedValueRemainsVisibleWhenKeyboardFocusMoves",
+          "line": 127
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/FileRowRenderingTests.swift",
+      "kind": "test",
+      "types": [
+        {
+          "name": "Row",
+          "kind": "struct",
+          "line": 226
+        },
+        {
+          "name": "LibraryDividerFixture",
+          "kind": "struct",
+          "line": 320
+        },
+        {
+          "name": "Row",
+          "kind": "struct",
+          "line": 321
+        },
+        {
+          "name": "NativeRowBitmap",
+          "kind": "struct",
+          "line": 406
+        }
+      ],
+      "tests": [
+        {
+          "name": "fileRowsKeepVisibleSelectionAndCenteredText",
+          "line": 11
+        },
+        {
+          "name": "fileTitleWithVariantKeepsBothLinesInsideTheRow",
+          "line": 224
+        },
+        {
+          "name": "libraryDividersStayAwayFromBothEdgesOfSelectedRows",
+          "line": 269
+        },
+        {
+          "name": "filteredLibraryRefreshesTheVariantWhenAnotherFormatJoinsItsFamily",
+          "line": 340
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/HostVisibilityNavigationTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "hostVisibilityFromFilteredLibraryAndRestoreAfterRelaunch",
+          "line": 9
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/InstallerKeyboardTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "installerFileListKeyCommandsRespectFocusAndEligibility",
+          "line": 9
+        },
+        {
+          "name": "installerFileCopyPublishesAFileURLToAnIsolatedPasteboard",
+          "line": 149
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/InstallerManagementTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "installerPageUsesExistingBatchesAndRestoresAfterAConflict",
+          "line": 9
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/InstallerNavigationTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "installerNavigationAndActionsInSameWindow",
+          "line": 11
+        },
+        {
+          "name": "installerExclusionButtonFiltersConfirmedPackagesBesideRecognitionResults",
+          "line": 288
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/KeyboardTests.swift",
+      "kind": "test",
+      "types": [
+        {
+          "name": "KeyboardFixture",
+          "kind": "class",
+          "line": 56
+        },
+        {
+          "name": "Row",
+          "kind": "struct",
+          "line": 62
+        },
+        {
+          "name": "KeyboardFixtureView",
+          "kind": "struct",
+          "line": 65
+        }
+      ],
+      "tests": [
+        {
+          "name": "keyboardCommandsRespectSearchEditorAndNativeTableFocus",
+          "line": 8
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/MotionTests.swift",
+      "kind": "test",
+      "types": [
+        {
+          "name": "MotionState",
+          "kind": "class",
+          "line": 249
+        },
+        {
+          "name": "SidebarMotionFixture",
+          "kind": "struct",
+          "line": 257
+        },
+        {
+          "name": "ArrivalFixture",
+          "kind": "struct",
+          "line": 267
+        },
+        {
+          "name": "SelectionFixture",
+          "kind": "struct",
+          "line": 282
+        },
+        {
+          "name": "Row",
+          "kind": "struct",
+          "line": 283
+        },
+        {
+          "name": "ChoiceFixture",
+          "kind": "struct",
+          "line": 405
+        }
+      ],
+      "tests": [
+        {
+          "name": "pageArrivalUsesOneCompositorFadeAndStopsForReducedMotion",
+          "line": 7
+        },
+        {
+          "name": "sidebarHighlightSlidesAsOneShapeAndSnapsWithReducedMotion",
+          "line": 51
+        },
+        {
+          "name": "selectedRowsFadeOnTheVisibleLayerAndClearOnReuse",
+          "line": 139
+        },
+        {
+          "name": "formatChoicesRetargetOneHighlightAndRespectReducedMotion",
+          "line": 311
+        },
+        {
+          "name": "formatChoiceHoverChangesOnlyTheFillOfTheExistingOutline",
+          "line": 362
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/NavigationDataTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "snapshotPreparationPublishesOnlyTheCurrentComparison",
+          "line": 11
+        },
+        {
+          "name": "receiptDiscoveryPublishesAReadyCatalogWithReceiptDates",
+          "line": 38
+        },
+        {
+          "name": "catalogSelectionFollowsTheCurrentFilterAndSort",
+          "line": 71
+        },
+        {
+          "name": "batchProtectionKeepsAncestorDescendantAndLiteralPathSemantics",
+          "line": 89
+        },
+        {
+          "name": "libraryKeepsSelectionAndScrollPositionAfterIdlePageEviction",
+          "line": 111
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/PerformanceTests.swift",
+      "kind": "test",
+      "types": [
+        {
+          "name": "PerformanceProbe",
+          "kind": "enum",
+          "line": 11
+        },
+        {
+          "name": "PerformanceFixture",
+          "kind": "class",
+          "line": 54
+        }
+      ],
+      "tests": [
+        {
+          "name": "performanceCatalog",
+          "line": 142
+        },
+        {
+          "name": "performanceSnapshotComparison",
+          "line": 201
+        },
+        {
+          "name": "performanceDisk",
+          "line": 215
+        },
+        {
+          "name": "performanceInstallers",
+          "line": 241
+        },
+        {
+          "name": "performanceRecognition",
+          "line": 274
+        },
+        {
+          "name": "performanceWindow",
+          "line": 310
+        },
+        {
+          "name": "performanceWindowInstallers",
+          "line": 345
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/RecognitionPerformanceTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "performanceRecognitionWithPackageAndZIPPayloads",
+          "line": 8
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/SidebarSelectionTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "sidebarBackgroundTracksAllDestinationsAndProgrammaticNavigation",
+          "line": 11
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/SortTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "cachedSortAndFavoriteChangesPreserveVisibleRowsAndOldSnapshots",
+          "line": 6
+        },
+        {
+          "name": "catalogSortIsNaturalAndSavedSearchesKeepTheirDirection",
+          "line": 65
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/WorkflowTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "prefersInstalledSmartisanFaces",
+          "line": 9
+        },
+        {
+          "name": "libraryPreviewStageRestoreThroughModel",
+          "line": 33
+        }
+      ]
+    },
+    {
+      "path": "Tests/RackCoreTests/BatchAuthorizationTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "oneAdminRequestPerStageAndRestoreAcrossDirectories",
+          "line": 26
+        },
+        {
+          "name": "cancellationIsNotRetriedAndWritableFilesNeedNoAuthorization",
+          "line": 56
+        },
+        {
+          "name": "batchWorkerRechecksReplacementsParentLinksConflictsAndEmptyFolders",
+          "line": 80
+        },
+        {
+          "name": "editedRequestNeverMovesAnItem",
+          "line": 119
+        },
+        {
+          "name": "systemCanCompileTheBatchAuthorizationPrompt",
+          "line": 140
+        },
+        {
+          "name": "systemAuthorizationPanelMovesThreeDisposableFiles",
+          "line": 148
+        },
+        {
+          "name": "interruptedAuthorizedBatchAndCancelledRestoreReconcileActualFiles",
+          "line": 162
+        }
+      ]
+    },
+    {
+      "path": "Tests/RackCoreTests/HostVisibilityTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "hostVisibilityHidesBothScopesAndCustomPathsAndRestoresOnlyItsOwnBatch",
+          "line": 6
+        },
+        {
+          "name": "hostVisibilityRetriesInOneSessionAndKeepsReinstallCollisions",
+          "line": 46
+        },
+        {
+          "name": "hostVisibilityPreservesAudioExtensionElectionsAndReportsHostRegistration",
+          "line": 72
+        },
+        {
+          "name": "hostVisibilityParsesOnlyVerifiedAudioExtensionsAndRejectsInvalidRoots",
+          "line": 96
+        },
+        {
+          "name": "hostVisibilityExternalVolumeCanDisconnectAndRestoreInPlace",
+          "line": 134
+        },
+        {
+          "name": "hostVisibilityCoreAudioRegistrarSeesInstalledHiddenAndRestoredAU",
+          "line": 163
+        },
+        {
+          "name": "hostVisibilityFollowsStandardFolderLinkAndPreservesProtectionThroughAlias",
+          "line": 333
+        },
+        {
+          "name": "hostVisibilityLivePreviewOnlyReadsInstalledPlugins",
+          "line": 351
+        }
+      ]
+    },
+    {
+      "path": "Tests/RackCoreTests/LibraryPerformanceTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "catalogFastSearchKeepsFoldedMatchesAndFieldBoundaries",
+          "line": 5
+        },
+        {
+          "name": "vendorLookupPreservesWordBoundariesAndUnicodeAliases",
+          "line": 21
+        },
+        {
+          "name": "scanningUsesTheCreationDateOfEachPluginEntry",
+          "line": 32
+        },
+        {
+          "name": "compiledFormatAndTypeTermsPreservePartialMatchesAndExclusions",
+          "line": 59
+        },
+        {
+          "name": "receiptDetailKeepsSharedPreferencesAndDoesNotFollowLinkedMetadata",
+          "line": 72
+        }
+      ]
+    },
+    {
+      "path": "Tests/RackCoreTests/ReceiptListingTests.swift",
+      "kind": "test",
+      "types": [
+        {
+          "name": "FixtureReceiptQueries",
+          "kind": "class",
+          "line": 52
+        }
+      ],
+      "tests": [
+        {
+          "name": "receiptDiscoverySupportsALibraryAtTheVolumeRoot",
+          "line": 5
+        },
+        {
+          "name": "receiptListingRevalidatesReinstallsRemovalsAndLayouts",
+          "line": 14
+        }
+      ]
+    },
+    {
+      "path": "Tests/RackCoreTests/ReceiptPerformanceTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "performanceLiveReceiptDiscovery",
+          "line": 7
+        }
+      ]
+    },
+    {
+      "path": "Tests/RackCoreTests/ShelfTests.swift",
+      "kind": "test",
+      "types": [
+        {
+          "name": "Fixture",
+          "kind": "class",
+          "line": 5
+        }
+      ],
+      "tests": [
+        {
+          "name": "sixFormatsScopesNestedFoldersAndBundleBoundaries",
+          "line": 31
+        },
+        {
+          "name": "reversibleBatchAndReinstallCollision",
+          "line": 46
+        },
+        {
+          "name": "crashBetweenMoveAndJournalUpdate",
+          "line": 63
+        },
+        {
+          "name": "sharedDescendantRejectsWholeBundleAndOtherItemsProceed",
+          "line": 74
+        },
+        {
+          "name": "unknownOwnershipAndReplacedSourceStayPut",
+          "line": 84
+        },
+        {
+          "name": "symlinksAreMovedAsLinksAndSymlinkAncestorsBlocked",
+          "line": 95
+        },
+        {
+          "name": "installPublishesOneCompleteBundleAndSnapshotTracksRemoval",
+          "line": 110
+        },
+        {
+          "name": "snapshotComparisonKeepsTheLastEntryForARepeatedPath",
+          "line": 122
+        },
+        {
+          "name": "receiptRelativePathsAndOutsideRoots",
+          "line": 136
+        },
+        {
+          "name": "readRealCatalogAndReceipts",
+          "line": 145
+        },
+        {
+          "name": "previewSizesAndSeparatesSharedItems",
+          "line": 159
+        },
+        {
+          "name": "emptyFolderAndExactPreferencesHaveNarrowBoundaries",
+          "line": 168
+        },
+        {
+          "name": "inspectInstalledPackageAndGateReceiptRemoval",
+          "line": 185
+        },
+        {
+          "name": "damagedManifestDoesNotHideHealthyHistory",
+          "line": 219
+        },
+        {
+          "name": "deniedPluginTrashMovesOnlyItsPrivateFolderAndPreservesTheJournal",
+          "line": 231
+        },
+        {
+          "name": "trashFallbackRefusesExtraFilesReplacementsAndOtherErrors",
+          "line": 257
+        },
+        {
+          "name": "trashCancellationStopsBeforeFallbackAndLeavesRemainingFilesRestorable",
+          "line": 290
+        },
+        {
+          "name": "systemTrashReceivesOnlyTheStagedFixture",
+          "line": 312
+        },
+        {
+          "name": "catalogReadsAUAndVSTMetadataAndGroupsAcquaVariants",
+          "line": 324
+        },
+        {
+          "name": "catalogRecognizesMixedClassesAndReadsOldSnapshots",
+          "line": 364
+        },
+        {
+          "name": "scanUsesNearestRecognizedFolderWithinEachFormatRoot",
+          "line": 381
+        },
+        {
+          "name": "vendorEvidencePrecedenceAndOlderMetadata",
+          "line": 408
+        },
+        {
+          "name": "organizedFilesStayScannableCannotBeTrashedFromJournalAndCanBeRestored",
+          "line": 448
+        },
+        {
+          "name": "organizerRetainsAcusticaAndReceiptManagedOrCompanionFiles",
+          "line": 471
+        },
+        {
+          "name": "organizerIndexesSiblingNamesAndRechecksThemBeforeMoving",
+          "line": 490
+        },
+        {
+          "name": "receiptCandidatesAndCustomHostRootsLeaveBothProjectsDataInPlace",
+          "line": 514
+        },
+        {
+          "name": "catalogMetadataKeepsBundleBoundariesWhenReadingInfo",
+          "line": 541
+        },
+        {
+          "name": "recoveryReconcilesMixedFilesAfterAnInterruptedCheckpoint",
+          "line": 552
+        },
+        {
+          "name": "catalogDateTermsPreserveInclusiveDayAndExclusiveAfterBoundary",
+          "line": 569
+        },
+        {
+          "name": "catalogTextMatchesIndividualSearchValuesAndPreservesUnicodeFolding",
+          "line": 583
+        }
+      ]
+    },
+    {
+      "path": "Tests/Support/ChoiceBenchmark.swift",
+      "kind": "probe",
+      "types": [
+        {
+          "name": "PickerState",
+          "kind": "class",
+          "line": 6
+        },
+        {
+          "name": "ChoiceStrip",
+          "kind": "struct",
+          "line": 7
+        },
+        {
+          "name": "Probe",
+          "kind": "struct",
+          "line": 18
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Tests/Support/LargeCatalog.swift",
+      "kind": "probe",
+      "types": [
+        {
+          "name": "LargeCatalog",
+          "kind": "enum",
+          "line": 5
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Tests/Support/NativeSoak.swift",
+      "kind": "probe",
+      "types": [
+        {
+          "name": "AppRunLoopProbe",
+          "kind": "struct",
+          "line": 12
+        },
+        {
+          "name": "ProbeDelegate",
+          "kind": "class",
+          "line": 23
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Tests/Support/NavigationBenchmark.swift",
+      "kind": "probe",
+      "types": [
+        {
+          "name": "NavigationBenchmark",
+          "kind": "enum",
+          "line": 14
+        },
+        {
+          "name": "NavigationProbe",
+          "kind": "class",
+          "line": 25
+        },
+        {
+          "name": "Action",
+          "kind": "struct",
+          "line": 26
+        },
+        {
+          "name": "Tick",
+          "kind": "struct",
+          "line": 35
+        },
+        {
+          "name": "MemorySample",
+          "kind": "struct",
+          "line": 41
+        },
+        {
+          "name": "PressureEvent",
+          "kind": "struct",
+          "line": 51
+        },
+        {
+          "name": "MemoryProfile",
+          "kind": "struct",
+          "line": 57
+        },
+        {
+          "name": "Result",
+          "kind": "struct",
+          "line": 252
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Tests/Support/SidebarRevealBenchmark.swift",
+      "kind": "probe",
+      "types": [
+        {
+          "name": "SidebarRevealBenchmark",
+          "kind": "enum",
+          "line": 11
+        },
+        {
+          "name": "SidebarRevealProbe",
+          "kind": "class",
+          "line": 31
+        },
+        {
+          "name": "Action",
+          "kind": "struct",
+          "line": 32
+        },
+        {
+          "name": "Tick",
+          "kind": "struct",
+          "line": 42
+        },
+        {
+          "name": "Reversal",
+          "kind": "struct",
+          "line": 58
+        },
+        {
+          "name": "Result",
+          "kind": "struct",
+          "line": 64
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "docs/0.5.0.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/1.0.0-release.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/README.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/build-22-optimization.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/build-23-row-selection.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/build-24-motion.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/build-25-navigation.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/build-26-resource-efficiency.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/build-28-sidebar-reveal.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/build-29-sidebar-and-memory.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/build-30-sidebar-and-memory.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/build-31-independent.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/build-32-motion.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/build-33-toolbar.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/build-34-identity.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/build-35-shortcuts-and-trash.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/build-36-installer-shortcuts.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/build-39-material.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/build-42-sidebar-navigation.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/handbook/README.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/handbook/architecture.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/handbook/catalog.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/handbook/data/after.json",
+      "kind": "data"
+    },
+    {
+      "path": "docs/handbook/data/before.json",
+      "kind": "data"
+    },
+    {
+      "path": "docs/handbook/data/build-50.json",
+      "kind": "data"
+    },
+    {
+      "path": "docs/handbook/data/choices.csv",
+      "kind": "data"
+    },
+    {
+      "path": "docs/handbook/history.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/handbook/index.json",
+      "kind": "data"
+    },
+    {
+      "path": "docs/handbook/installers.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/handbook/interface.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/handbook/maintenance.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/handbook/performance.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/handbook/testing.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/handbook/vault.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/handbook/workflows.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/installer-management.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/material-design.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/media/app-icon.png",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/media/installer-recognition.png",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/media/plugin-library.png",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/media/removal-preview.png",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/plugin-library.png",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/plugin-recovery-plan.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/project.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/release-1.0.0.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/release-1.2.4.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/release-1.4.0.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/release-1.5.0.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/release-1.6.0.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/release-1.6.1.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/visual-performance.md",
+      "kind": "doc"
+    },
+    {
+      "path": "scripts/benchmark.py",
+      "kind": "script"
+    },
+    {
+      "path": "scripts/build-app.sh",
+      "kind": "script"
+    },
+    {
+      "path": "scripts/build-installer-pkg.py",
+      "kind": "script"
+    },
+    {
+      "path": "scripts/handbook-index.py",
+      "kind": "script"
+    },
+    {
+      "path": "scripts/icon.swift",
+      "kind": "script",
+      "types": [
+        {
+          "name": "Icon",
+          "kind": "struct",
+          "line": 23
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "scripts/native-soak.py",
+      "kind": "script"
+    },
+    {
+      "path": "scripts/navigation-benchmark.py",
+      "kind": "script"
+    },
+    {
+      "path": "scripts/publish-release.sh",
+      "kind": "script"
+    },
+    {
+      "path": "scripts/run-probe.sh",
+      "kind": "script"
+    },
+    {
+      "path": "scripts/swift-project.sh",
+      "kind": "script"
+    },
+    {
+      "path": "scripts/verify-build.py",
+      "kind": "script"
+    }
+  ]
+}

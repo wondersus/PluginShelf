@@ -1,0 +1,120 @@
+{
+  "revision": "df960dbad45df67ad41838b3475a27024ad25925",
+  "platform": "macOS-27.3-arm64-arm-64bit",
+  "machine": "arm64",
+  "sdk": "26.5",
+  "navigation": {
+    "requested_hz": 60,
+    "median_refresh_interval_ms": 16.666666666424135,
+    "observation_window_ms": 250.0,
+    "windowWidth": 1280,
+    "windowHeight": 772,
+    "initialFootprintBytes": 117540112,
+    "finalFootprintBytes": 148850008,
+    "summary": {
+      "first": {
+        "actions": 5,
+        "ready_before_next_action": 5,
+        "dispatch_ms": {
+          "median": 4.293208333365328,
+          "p95": 27.954291666901554,
+          "max": 27.954291666901554
+        },
+        "ready_ms": {
+          "median": 138.36754166641185,
+          "p95": 378.3271666670771,
+          "max": 378.3271666670771
+        },
+        "callback_gap_ms": {
+          "median": 16.672374999870954,
+          "p95": 191.66979166675446,
+          "max": 308.3450833337338
+        },
+        "callback_intervals": 31,
+        "late_callback_intervals": 8,
+        "estimated_skipped_callback_opportunities": 56
+      },
+      "steady": {
+        "actions": 30,
+        "ready_before_next_action": 30,
+        "dispatch_ms": {
+          "median": 6.62624999995387,
+          "p95": 7.949291666591307,
+          "max": 8.623749999969732
+        },
+        "ready_ms": {
+          "median": 21.642895833338116,
+          "p95": 30.208791666154866,
+          "max": 31.865208333329065
+        },
+        "callback_gap_ms": {
+          "median": 16.667249999954947,
+          "p95": 24.982291666674428,
+          "max": 41.65516666671465
+        },
+        "callback_intervals": 463,
+        "late_callback_intervals": 22,
+        "estimated_skipped_callback_opportunities": 25
+      },
+      "rapid": {
+        "actions": 30,
+        "ready_before_next_action": 30,
+        "dispatch_ms": {
+          "median": 3.0384791666620004,
+          "p95": 6.544374999975844,
+          "max": 7.756583333502931
+        },
+        "ready_ms": {
+          "median": 16.472270833219227,
+          "p95": 27.010374999917985,
+          "max": 30.084791666922683
+        },
+        "callback_gap_ms": {
+          "median": 16.67014583335913,
+          "p95": 29.52687499964668,
+          "max": 41.686416666379955
+        },
+        "callback_intervals": 110,
+        "late_callback_intervals": 18,
+        "estimated_skipped_callback_opportunities": 19
+      }
+    }
+  },
+  "soak": {
+    "seconds": 30,
+    "cycles": 345,
+    "recoveries": 5,
+    "p95ActionMs": 66.626625,
+    "warmBytes": 98124952,
+    "peakBytes": 98124952,
+    "finalBytes": 98124952
+  },
+  "catalog": {
+    "fixtures": 30000,
+    "footprintBytes": {
+      "fixtures": 14959120,
+      "initial": 34275856,
+      "sorted": 37487120,
+      "searched": 37749264
+    },
+    "checksum": "10099563538710240135"
+  },
+  "choices": [
+    {
+      "interval_ms": 60,
+      "samples": 64,
+      "checksum": "164",
+      "cpu_ms": 364.735
+    },
+    {
+      "interval_ms": 200,
+      "samples": 32,
+      "checksum": "82",
+      "cpu_ms": 327.078
+    }
+  ],
+  "artifacts": {
+    "PluginShelf-1.6.1-universal.pkg": 2422763,
+    "PluginShelf-1.6.1-universal.zip": 3360604
+  }
+}

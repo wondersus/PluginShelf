@@ -2,9 +2,10 @@
   <img src="docs/media/app-icon.png" width="96" height="96" alt="">
 </p>
 <h1 align="center">PluginShelf</h1>
-<p align="center">在 Mac 上找到音频插件，看清安装包，随时回退</p>
+<p align="center">在 Mac 上管理音频插件，整理安装包</p>
 <p align="center">
   <a href="https://github.com/wondersus/PluginShelf/releases/latest"><strong>下载 macOS 版</strong></a>
+  · <a href="docs/handbook/README.md"><strong>使用与开发手册</strong></a>
   · <a href="CHANGELOG.md">更新日志</a>
   · <a href="README.en.md">English</a>
 </p>
@@ -14,22 +15,25 @@
 
 ## 它做什么
 
-音频插件的日常链路通常是：下载安装包 → 安装 → 记不清装了什么 → 临时想停用 → 最后想还原。
-PluginShelf 把这条链路上的信息收进一个原生 Mac 窗口，并让每一步都留有退路。
+同一个插件可能同时装了 AU 和 VST3 两种格式，下载目录里还留着安装包。用 PluginShelf 可以先核对格式和路径，只停用其中一份，再单独整理安装包。
 
 | 你想知道的事 | 入口 | 得到的结果 |
 | --- | --- | --- |
 | 现在装了哪些插件 | **插件库** | AU、VST2、VST3、AAX、CLAP、RTAS 的厂商、版本与文件路径，可搜索和按列排序 |
 | 下载目录里躺着什么 | **安装包** | 扫描下载目录或自选目录，列出候选安装包和判断依据，分为已确认、疑似、待判断、未发现 |
-| 这次安装动了哪些文件 | **安装收据** | macOS Installer 记录的文件清单，可与安装前的基准逐项比对 |
-| 先别让它加载 | **恢复区** | 把选中的插件移入恢复区并保留原路径，之后按原位置还原 |
-| 安装包怎么收拾 | **待整理 / 已归档 / 整理记录** | 归档、移入废纸篓，或按批撤销一次整理 |
+| 这次安装有哪些变化 | **安装收据 / 清单对比** | 在收据中查 macOS Installer 记录的文件，另用基准清单比对插件库变化 |
+| 想先停用或删除插件 | **插件库 → 停用或删除…** | 可移入恢复区保留，或核对后移至废纸篓 |
+| 安装包怎么收拾 | **待整理 / 已归档 / 整理记录** | 归档后可按项恢复或按批撤销归档，也可直接移至废纸篓 |
 
 ## 安装与上手
 
-1. 打开 [最新发行](https://github.com/wondersus/PluginShelf/releases/latest) 的 **Assets**，下载通用 PKG 完成安装；或下载通用 ZIP，在 Finder 中解压后打开 `PluginShelf.app`。同页提供 SHA-256 校验文件 `SHA256SUMS.txt`。
+1. 打开 [最新发行](https://github.com/wondersus/PluginShelf/releases/latest) 的 **Assets**，下载通用 PKG 安装，或用 Finder 解压通用 ZIP 后打开 `PluginShelf.app`。任选一种即可。同页提供校验文件 `SHA256SUMS.txt`。
 2. 打开「插件库」，按名称、厂商或格式筛选已安装的插件，选中一项即可查看版本和文件路径。
 3. 打开「安装包」，选择下载目录或自定目录，点击「一键识别插件安装包」。识别结果会列出插件格式与文件路径等判断依据。
+
+**第一次清理插件，建议先停用。** 退出音频宿主，在「插件库」选中插件，点右下角或右键菜单的「停用或删除…」。核对格式和路径后，保留默认的「停用并保留」。打开常用工程确认没有影响。需要时可在「恢复区」选择对应批次，点「恢复原位」。
+
+若选择「移至废纸篓」，成功移走的插件或安装包由 Finder 管理，无法再从 PluginShelf 还原。清空废纸篓前请核对旧工程。[操作步骤和故障排查](docs/handbook/workflows.md)
 
 ## 常用操作
 
@@ -37,7 +41,7 @@ PluginShelf 把这条链路上的信息收进一个原生 Mac 窗口，并让每
 | --- | --- |
 | **从列表里筛掉已确认的插件** | 在「安装包」点亮「排除音频插件」。它同时作用于待整理和已归档列表，再点一次即可恢复显示。 |
 | **整理安装包** | 在「待整理」勾选要移动的文件，可归档或移到废纸篓。在「已归档」按项恢复，或在「整理记录」撤销一批归档。 |
-| **暂时停用插件** | 在「插件库」预览后将选中的插件移入恢复区，随后可按原路径恢复。 |
+| **删除已停用的插件** | 在「恢复区」选中已停用项，点「移至废纸篓…」。如有失败，查看该项的提示和暂存文件。 |
 | **核对安装带来的变化** | 在「安装收据」查看 macOS Installer 记录的文件。在「清单对比」保存试装前的基准，筛查新增、移除和变更。 |
 
 ## 键盘快捷键
@@ -63,11 +67,13 @@ PluginShelf 把这条链路上的信息收进一个原生 Mac 窗口，并让每
 
 ## 源码与开发
 
+从 [开发手册](docs/handbook/README.md) 了解识别算法、文件恢复和界面实现。接手具体任务可按 [维护路线](docs/handbook/maintenance.md) 和 [机器可读索引](docs/handbook/index.json) 定位源码与测试。请使用包含手册的完整仓库获取配套资料。
+
 | 路径 | 内容 |
 | --- | --- |
 | [Sources](Sources/README.md) | SwiftUI/AppKit 窗口、插件库、安装包识别与归档 |
-| [Tests](Tests/) | Swift Testing 用例、原生窗口和性能探针 |
-| [scripts](scripts/) | 构建、包体验证、性能基准及发布脚本 |
+| [Tests](Tests/) | Swift Testing 用例、原生窗口和[性能实验](docs/handbook/performance.md) |
+| [scripts](scripts/) | 构建、包体验证、性能基准及[测试与发行流程](docs/handbook/testing.md) |
 | [docs](docs/README.md) | 项目结构、界面规范、运行数据和历史验收 |
 
 在仓库根目录运行，App 和通用 ZIP 输出到 `dist/`。

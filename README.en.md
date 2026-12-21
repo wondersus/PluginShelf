@@ -2,9 +2,10 @@
   <img src="docs/media/app-icon.png" width="96" height="96" alt="">
 </p>
 <h1 align="center">PluginShelf</h1>
-<p align="center">Find audio plug-ins on your Mac, see what installers really contain, and undo your changes</p>
+<p align="center">Find, disable, or remove audio plug-ins and organize installers on your Mac</p>
 <p align="center">
   <a href="https://github.com/wondersus/PluginShelf/releases/latest"><strong>Download for macOS</strong></a>
+  · <a href="docs/handbook/README.md"><strong>Handbook (中文)</strong></a>
   · <a href="CHANGELOG.md">Changelog</a>
   · <a href="README.md">简体中文</a>
 </p>
@@ -14,15 +15,14 @@
 
 ## What it does
 
-Working with audio plug-ins usually goes like this: download an installer, install it, forget what went in, want it out of the way for now, and finally want it back the way it was.
-PluginShelf keeps that whole chain inside one native Mac window, and leaves a way back at every step.
+You might have both the AU and VST3 versions of a plug-in installed, plus the original installer in Downloads. PluginShelf lets you check the paths, disable just the format you no longer use, and organize the installer separately.
 
 | What you need to know | Where to look | What you get |
 | --- | --- | --- |
 | Which plug-ins are installed | **Plug-in Library** (插件库) | Vendor, version, and file path for AU, VST2, VST3, AAX, CLAP, and RTAS plug-ins, with search and column sorting |
-| What is sitting in your downloads | **Installers** (安装包) | A scan of Downloads or any folder you pick, listing candidate installers with the evidence behind each verdict: confirmed, suspected, undecided, or none found |
-| Which files an install touched | **Install Receipts** (安装收据) | The file list macOS Installer recorded, comparable against a baseline you saved before installing |
-| A plug-in you want out of the way | **Recovery** (恢复区) | Selected plug-ins are moved into recovery with their original paths, ready to be restored later |
+| What is sitting in your downloads | **Installers** (安装包) | A scan of Downloads or another folder, with the evidence behind each classification |
+| What changed after an installation | **Install Receipts / Manifest Comparison** (安装收据 / 清单对比) | Review files tracked by macOS Installer and compare the current plug-in library with a saved baseline |
+| How to disable or remove a plug-in | **Plug-in Library → 停用或删除…** | Keep a plug-in in Recovery or move it to the Trash after reviewing the selection |
 | Installers you want to put away | **Inbox / Archive / History** (待整理 / 已归档 / 整理记录) | Archive installers, move them to the Trash, or undo an archive batch |
 
 ## Get started
@@ -31,20 +31,24 @@ PluginShelf keeps that whole chain inside one native Mac window, and leaves a wa
 2. Open **Plug-in Library** (插件库) to find installed AU, VST2, VST3, AAX, CLAP, and RTAS plug-ins by name, vendor, or format. Select a plug-in to see its version and file path.
 3. Open **Installers** (安装包), choose Downloads or another folder, and click **一键识别插件安装包**. The report lists the plug-in formats and file paths that inform each verdict.
 
+**Try disabling a plug-in first.** Quit your audio host, select the plug-in in **插件库**, and choose **停用或删除…** at the bottom right or in the context menu. Check the format and path, then confirm the default **停用并保留**. Open your usual projects to see whether they still work. To bring the plug-in back, select its batch in **恢复区** and click **恢复原位**.
+
+If you choose **移至废纸篓**, Finder takes over once a plug-in or installer reaches the Trash. PluginShelf can no longer restore it. Check older projects before emptying the Trash. [Walkthrough and troubleshooting in Chinese](docs/handbook/workflows.md)
+
 ## Common workflows
 
 | Task | Where to do it |
 | --- | --- |
 | **Hide confirmed plug-in installers** | Turn on **排除音频插件** in **Installers**. It applies to both the inbox and the archive. Click it again to show these installers. |
 | **Organize installers** | In **待整理**, select items to archive or move to the Trash. Restore individual items in **已归档** or undo an archive batch in **整理记录**. |
-| **Temporarily disable a plug-in** | In the library, preview the changes and move selected plug-ins to Recovery. You can restore them to their original locations later. |
+| **Remove a disabled plug-in** | Select it in **恢复区** and click **移至废纸篓…**. If the operation fails, review the message and inspect the staged file. |
 | **Review what an installation changed** | Check **安装收据** for files tracked by macOS Installer. Use **清单对比** to save a baseline and review plug-ins added, removed, or changed since then. |
 
 ## Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
-| `⌘1`–`⌘5` | Move through the sidebar: Plug-in Library, Install Receipts, Installers, Recovery, and Manifest Comparison |
+| `⌘1`–`⌘5` | Switch between Plug-in Library, Install Receipts, Installers, Recovery, and Manifest Comparison |
 | `⌥⌘1`–`⌥⌘3` | Switch between the Inbox, Archive, and History in the Installers page |
 | `⌘F` / `⌘R` | Search / refresh the current page |
 | `⇧⌘A` | Archive the checked installers in the current results |
@@ -63,11 +67,13 @@ The plug-in catalog, archive, and recovery records stay on your Mac and are neve
 
 ## Source and development
 
+The [Chinese handbook](docs/handbook/README.md) explains recognition, file recovery, and the native interface. Use the [maintenance guide](docs/handbook/maintenance.md) and [machine-readable index](docs/handbook/index.json) to locate code and tests. Get the full repository with the handbook to include the companion materials.
+
 | Path | Contents |
 | --- | --- |
 | [Sources](Sources/README.md) | SwiftUI and AppKit views, the plug-in library, installer inspection, and archive operations |
-| [Tests](Tests/) | Swift Testing coverage, native window fixtures, and performance probes |
-| [scripts](scripts/) | Builds, package verification, benchmarks, and publishing |
+| [Tests](Tests/) | Swift Testing coverage, native window fixtures, and [performance experiments](docs/handbook/performance.md) |
+| [scripts](scripts/) | Builds, package verification, benchmarks, and [release procedures](docs/handbook/testing.md) |
 | [docs](docs/README.md) | Project structure, design specification, data locations, and build records |
 
 Run these commands from the repository root. The build writes the app and universal ZIP to `dist/`.
