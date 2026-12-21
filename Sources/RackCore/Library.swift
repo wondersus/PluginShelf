@@ -37,12 +37,12 @@ public struct Identity: Codable, Equatable, Sendable {
     static func read(_ path: String) throws -> Self {
         Self(try status(at: path))
     }
-    fileprivate static func status(at path: String) throws -> stat {
+    static func status(at path: String) throws -> stat {
         var metadata = stat()
         guard lstat(path, &metadata) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         return metadata
     }
-    fileprivate init(_ metadata: stat) {
+    init(_ metadata: stat) {
         device = metadata.st_dev
         inode = metadata.st_ino
         seconds = metadata.st_mtimespec.tv_sec
@@ -104,7 +104,7 @@ public struct Layout: Sendable {
     public func root(_ format: Format, user: Bool) -> URL {
         libraries[user ? 0 : 1].appendingPathComponent(format.directory)
     }
-    func format(at path: String) -> Format? {
+    public func format(at path: String) -> Format? {
         guard let directory = pluginDirectory(for: path), directory.prefixes.contains(where: path.hasPrefix)
         else { return nil }
         return directory.format

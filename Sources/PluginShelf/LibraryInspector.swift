@@ -31,7 +31,20 @@ struct LibraryInspector: View {
             .padding(.leading, 16).padding(.trailing, 8).frame(height: 44)
             ShelfInspectorDivider().padding(.horizontal, 16)
             if selected.isEmpty {
-                ShelfEmptyState(title: "选择插件", symbol: "waveform", description: "在列表中选择一项以查看详情。")
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if m.inventoryReady && m.inventory.plugins.isEmpty {
+                            hint("plus", "安装插件", "用「安装…」添加已有的插件文件。")
+                            hint("shippingbox", "整理安装包", "下载的 DMG、PKG 和 ZIP 可在侧栏「安装包」中查看。")
+                        } else {
+                            hint("cursorarrow.click", "选择插件", "点选查看详情，⌘ 点选多项。")
+                            hint("archivebox", "暂时停用", "点「停用或删除」，选择「停用并保留」。可从恢复区还原。")
+                            hint("trash", "删除插件", "核对格式和路径后，选择「移至废纸篓」。")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                }
             } else {
                 GeometryReader { proxy in
                     ScrollView {
@@ -48,6 +61,15 @@ struct LibraryInspector: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .modifier(ShelfCard(toned: true))
+    }
+
+    private func hint(_ symbol: String, _ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Label(title, systemImage: symbol).shelfType(.label).foregroundStyle(colors.primary)
+            Text(detail).shelfType(.supporting).foregroundStyle(colors.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func single(_ item: CatalogItem, compact: Bool) -> some View {

@@ -227,6 +227,87 @@ func readRealCatalogAndReceipts() async throws {
     #expect(throws: (any Error).self) { try v.history() }
 }
 
+@Test(arguments: [false, true])
+func deniedPluginTrashMovesOnlyItsPrivateFolderAndPreservesTheJournal(assisted: Bool) throws {
+    let f = try Fixture()
+    let plugin = try f.plugin("Kontakt 5.vst", at: f.layout.root(.vst2, user: false))
+    let other = try f.plugin("Keep.vst3")
+    let batch = try Vault(f.layout).stage([Candidate(plugin.path), Candidate(other.path)])
+    let entry = batch.entries[0]
+    let source = Vault(f.layout).payload(batch.id, entry)
+    let destination = f.root.appendingPathComponent("Simulated Trash")
+    let vault = Vault(f.layout, recycle: { url in
+        if url.path == source.path { throw CocoaError(.fileWriteNoPermission) }
+        #expect(url.path == source.deletingLastPathComponent().path)
+        try FileManager.default.moveItem(at: url, to: destination)
+        return destination
+    }, authorize: { _ in Issue.record("移至废纸篓不应触发提权"); return [:] })
+    let replacement = try f.plugin("Kontakt 5.vst", at: f.layout.root(.vst2, user: false))
+    let result = try vault.finish(batch.id, entries: [entry.id], trash: true, finder: assisted)
+    #expect(result.entries.map(\.state) == [.trashed, .stored])
+    let record = try vault.history()[0].entries[0]
+    #expect(record.state == .trashed && record.note.isEmpty)
+    let path = try #require(record.trashPath)
+    #expect(path == destination.appendingPathComponent("Kontakt 5.vst").path)
+    #expect(try Identity.read(path) == entry.identity)
+    #expect(try Identity.read(replacement.path) != entry.identity)
+    #expect(try Identity.read(vault.payload(batch.id, batch.entries[1]).path) == batch.entries[1].identity)
+}
+
+@Test func trashFallbackRefusesExtraFilesReplacementsAndOtherErrors() throws {
+    let f = try Fixture()
+    let files = try ["Extra", "Replaced", "Cancelled", "Full", "Blocked"].map { try f.plugin($0 + ".vst3") }
+    let batch = try Vault(f.layout).stage(files.map { try Candidate($0.path) })
+    let paths = batch.entries.map { Vault(f.layout).payload(batch.id, $0) }
+    let hidden = paths[0].deletingLastPathComponent().appendingPathComponent(".keep")
+    try Data([1]).write(to: hidden)
+    let original = f.root.appendingPathComponent("Original")
+    let vault = Vault(f.layout, recycle: { url in
+        let fm = FileManager.default
+        switch url.lastPathComponent {
+        case "Extra.vst3": throw POSIXError(.EACCES)
+        case "Replaced.vst3":
+            try fm.moveItem(at: url, to: original)
+            try fm.createDirectory(at: url, withIntermediateDirectories: false)
+            throw POSIXError(.EPERM)
+        case "Cancelled.vst3": throw CocoaError(.userCancelled)
+        case "Full.vst3": throw POSIXError(.ENOSPC)
+        case "Blocked.vst3": throw CocoaError(.fileReadNoPermission)
+        default:
+            #expect(url.path == paths[4].deletingLastPathComponent().path)
+            throw POSIXError(.EPERM)
+        }
+    }, authorize: { _ in Issue.record("不应提权"); return [:] })
+    let result = try vault.finish(batch.id, entries: Set(batch.entries.map(\.id)), trash: true)
+    #expect(result.entries.allSatisfy { $0.state == .stored && !$0.note.isEmpty && $0.trashPath == nil })
+    #expect(result.entries[4].note.contains("查看暂存文件"))
+    #expect(try Data(contentsOf: hidden) == Data([1]))
+    #expect(try Identity.read(original.path) == batch.entries[1].identity)
+    #expect(try vault.history()[0].entries.map(\.state) == [.stored, .missing, .stored, .stored, .stored])
+    #expect(try vault.finish(batch.id, entries: [batch.entries[4].id], trash: false).entries[4].state == .restored)
+}
+
+@Test func trashCancellationStopsBeforeFallbackAndLeavesRemainingFilesRestorable() async throws {
+    let f = try Fixture()
+    let batch = try Vault(f.layout).stage(["First.vst3", "Second.vst3", "Last.vst3"].map { try Candidate(f.plugin($0).path) })
+    let moved = f.root.appendingPathComponent("First.vst3")
+    let vault = Vault(f.layout, recycle: { url in
+        if url.lastPathComponent == "First.vst3" {
+            try FileManager.default.moveItem(at: url, to: moved)
+            return moved
+        }
+        #expect(url.lastPathComponent == "Second.vst3")
+        withUnsafeCurrentTask { $0?.cancel() }
+        throw POSIXError(.EACCES)
+    }, authorize: { _ in Issue.record("不应提权"); return [:] })
+    let ids = Set(batch.entries.map(\.id))
+    let result = try await Task.detached { try vault.finish(batch.id, entries: ids, trash: true) }.value
+    #expect(result.entries.map(\.state) == [.trashed, .stored, .stored])
+    #expect(try vault.history()[0].entries[0].trashPath == moved.path)
+    let restored = try vault.finish(batch.id, entries: ids, trash: false)
+    #expect(restored.entries.map(\.state) == [.trashed, .restored, .restored])
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_TEST_TRASH"] == "1"))
 func systemTrashReceivesOnlyTheStagedFixture() throws {
     let f = try Fixture(), p = try f.plugin(UUID().uuidString + ".vst3"), v = Vault(f.layout)

@@ -320,15 +320,21 @@ struct LibraryView: View {
             .item("保护所选路径") { m.protect(Array(ids), add: true) },
             .item("取消保护") { m.protect(Array(ids), add: false) }
         ]
+        if ids.contains(where: { !m.locked($0) }) {
+            actions += [.separator, .item("停用或删除…") { m.previewLibrary(ids: ids) }]
+        }
         return actions
     }
 
     private func footer(_ rows: CatalogResults, selected: [CatalogItem]) -> some View {
         let allSelected = selected.count == rows.count
+        let canManage = selected.contains { !m.locked($0.id) }
         return HStack(spacing: 8) {
             Text("\(rows.count) 项结果").shelfType(.label).foregroundStyle(colors.muted)
             if !selected.isEmpty {
-                ShelfBadge(title: "已选 \(selected.count)", fill: colors.primaryContainer, ink: colors.onPrimaryContainer)
+                ShelfBadge(title: canManage ? "已选 \(selected.count)" : "已保护 \(selected.count)",
+                           fill: canManage ? colors.primaryContainer : colors.secondaryContainer,
+                           ink: canManage ? colors.onPrimaryContainer : colors.onSecondaryContainer)
             }
             Spacer(minLength: 4)
             if !rows.isEmpty {
@@ -342,9 +348,10 @@ struct LibraryView: View {
             Button("安装…", systemImage: "plus") { m.install() }
                 .buttonStyle(ShelfButtonStyle(.tonal, compact: true))
                 .help("安装本地插件（⌘O）")
-            Button("预览停用…", systemImage: "pause.circle") { m.previewLibrary() }
+            Button("停用或删除…", systemImage: "trash") { m.previewLibrary() }
                 .buttonStyle(ShelfButtonStyle(.filled))
-                .disabled(!selected.contains { !m.locked($0.id) })
+                .help("先核对所选插件，再选择移入恢复区或废纸篓。受保护的项目会保留。")
+                .disabled(!canManage)
         }
         .padding(.leading, 14).padding(.trailing, 7).padding(.vertical, 6)
         .modifier(ShelfCard(toned: true))

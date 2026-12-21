@@ -191,38 +191,66 @@ struct HistoryView: View {
                 }
                 .shelfList()
 
-                HStack(spacing: 8) {
-                    ShelfBadge(title: "已选 \(ids.intersection(batch.entries.map(\.id)).count) 项",
-                               fill: colors.primaryContainer, ink: colors.onPrimaryContainer)
-                    Button(allRestorableSelected ? "取消全选" : "全选可恢复项") {
-                        m.vaultSelectedEntries = allRestorableSelected ? [] : restorableIDs
+                if batch.hostSession == nil && restorableIDs.isEmpty {
+                    completedActions(batch)
+                } else {
+                    HStack(spacing: 8) {
+                        ShelfBadge(title: "已选 \(ids.intersection(batch.entries.map(\.id)).count) 项",
+                                   fill: colors.primaryContainer, ink: colors.onPrimaryContainer)
+                        Button(allRestorableSelected ? "取消全选" : "全选可恢复项") {
+                            m.vaultSelectedEntries = allRestorableSelected ? [] : restorableIDs
+                        }
+                        .buttonStyle(ShelfButtonStyle(.quiet))
+                        .disabled(restorableIDs.isEmpty)
+                        Spacer()
+                        if batch.hostSession == nil {
+                            Button("移至废纸篓…", systemImage: "trash") { confirm = true }
+                                .buttonStyle(ShelfButtonStyle(.outlined)).disabled(stored(batch).isEmpty)
+                        }
+                        if batch.hostRecoveryCount > 0, m.hostBatch?.id == batch.id {
+                            Button("恢复整批宿主可见", systemImage: "eye") { m.changeHostVisibility(restoring: true) }
+                                .buttonStyle(ShelfButtonStyle(.outlined))
+                        }
+                        Button("恢复原位", systemImage: "arrow.uturn.backward") {
+                            m.finish(batch, ids: selectedRestorableIDs, trash: false, finder: finder)
+                        }
+                        .buttonStyle(ShelfButtonStyle(.filled)).disabled(selectedRestorableIDs.isEmpty)
                     }
-                    .buttonStyle(ShelfButtonStyle(.quiet))
-                    .disabled(restorableIDs.isEmpty)
-                    Spacer()
-                    if batch.hostSession == nil {
-                        Button("移至废纸篓…", systemImage: "trash") { confirm = true }
-                            .buttonStyle(ShelfButtonStyle(.outlined)).disabled(stored(batch).isEmpty)
-                    }
-                    if batch.hostRecoveryCount > 0, m.hostBatch?.id == batch.id {
-                        Button("恢复整批宿主可见", systemImage: "eye") { m.changeHostVisibility(restoring: true) }
-                            .buttonStyle(ShelfButtonStyle(.outlined))
-                    }
-                    Button("恢复原位", systemImage: "arrow.uturn.backward") {
-                        m.finish(batch, ids: selectedRestorableIDs, trash: false, finder: finder)
-                    }
-                    .buttonStyle(ShelfButtonStyle(.filled)).disabled(selectedRestorableIDs.isEmpty)
+                    .padding(.leading, 14).padding(.trailing, 7).padding(.vertical, 6)
+                    .modifier(ShelfCard(toned: true))
                 }
-                .padding(.leading, 14).padding(.trailing, 7).padding(.vertical, 6)
-                .modifier(ShelfCard(toned: true))
             }
             .confirmationDialog("将选中的 \(stored(batch).count) 项移至 Finder 废纸篓？", isPresented: $confirm) {
                 Button("移至废纸篓", role: .destructive) { m.finish(batch, ids: stored(batch), trash: true, finder: false) }
-            } message: { Text("此后由 Finder 管理这些文件。清空废纸篓后才能释放磁盘空间。") }
+            } message: { Text("移入后无法从恢复区还原。部分插件会连同专属暂存文件夹一起移入废纸篓。") }
         } else {
-            ShelfEmptyState(title: "恢复区是空的", symbol: "archivebox", description: "停用和目录整理记录会按批次显示。")
+            ShelfEmptyState(title: "恢复区是空的", symbol: "archivebox", description: "在插件库选择「停用或删除…」并停用插件，就可以在这里恢复原位。")
                 .modifier(ShelfCard())
         }
+    }
+
+    private func completedActions(_ batch: Batch) -> some View {
+        let trashed = batch.entries.filter { $0.state == .trashed }
+        let paths = trashed.compactMap(\.trashPath)
+        let restored = batch.entries.count { $0.state == .restored }
+        return HStack(spacing: 8) {
+            if !trashed.isEmpty {
+                Label("已移至废纸篓 \(trashed.count) 项", systemImage: "trash")
+                    .shelfType(.label).foregroundStyle(colors.muted)
+            } else if restored > 0 {
+                Label("已恢复原位 \(restored) 项", systemImage: "checkmark.circle")
+                    .shelfType(.label).foregroundStyle(colors.muted)
+            }
+            Spacer()
+            if !paths.isEmpty {
+                Button("在废纸篓中显示") { m.reveal(paths) }
+                    .buttonStyle(ShelfButtonStyle(.outlined))
+            }
+            Button("返回插件库", systemImage: "arrow.left") { m.page = .library }
+                .buttonStyle(ShelfButtonStyle(.filled))
+        }
+        .padding(.leading, 14).padding(.trailing, 7).padding(.vertical, 6)
+        .modifier(ShelfCard(toned: true))
     }
 
     private func extensionStatus(_ state: HostExtensionRecord.State) -> String {

@@ -312,7 +312,7 @@ private struct ShelfWindow: View, Equatable {
                 }
                 .padding(.horizontal, 16)
                 .accessibilityElement(children: .combine)
-                if busy.hasPrefix("正在核对或移动") || busy.hasPrefix("正在批量授权移动") {
+                if busy.hasPrefix("正在核对或移动") || busy.hasPrefix("正在批量授权移动") || busy == "正在移至废纸篓" {
                     Button("停止后续项目") { m.cancelWork() }
                         .buttonStyle(ShelfButtonStyle(.tonal, compact: true)).padding(.horizontal, 10)
                 }
@@ -335,7 +335,7 @@ private struct ShelfWindow: View, Equatable {
                     .shelfType(.label).foregroundStyle(colors.muted)
                     .padding(.horizontal, 11)
                     .frame(minHeight: ShelfMetrics.compactHeight)
-                    .help("停用或恢复时，遇到权限不足的文件，整批只申请一次管理员授权。")
+                    .help("移入恢复区或恢复原位时，按需申请一次管理员授权。移至废纸篓由系统单独处理。")
                 }
             }
             .labelStyle(SidebarFooterLabelStyle())

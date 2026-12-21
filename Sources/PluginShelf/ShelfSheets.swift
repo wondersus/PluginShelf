@@ -6,26 +6,49 @@ struct DeactivationSheet: View {
     @Environment(\.shelfColors) private var colors
     @Environment(\.dismiss) private var dismiss
     let plan: Plan
-    let finder: Bool
+    @State private var authorizeMoves: Bool
     @State private var trashAfter = false
 
+    init(plan: Plan, finder: Bool) {
+        self.plan = plan
+        _authorizeMoves = State(initialValue: finder)
+    }
+
     var body: some View {
-        ShelfSheet(title: "停用预览", subtitle: summary) {
-            Text(plan.receipt ? "执行时逐项核对收据。共享或归属不明的项目将被保留。"
-                              : "关闭正在使用这些插件的音频宿主后再继续。")
+        ShelfSheet(title: plan.receipt ? "停用或删除安装文件" : "停用或删除插件", subtitle: summary) {
+            ShelfChoices(selection: $trashAfter, label: "处理方式",
+                         choices: [("停用并保留", false), ("移至废纸篓", true)])
+            Label(trashAfter ? "文件将移至废纸篓，无法从恢复区还原。清空废纸篓后才会释放空间。"
+                             : "文件将移入恢复区，仍占用磁盘空间。以后可以恢复原位或移至废纸篓。",
+                  systemImage: trashAfter ? "exclamationmark.triangle" : "archivebox")
+                .shelfType(.body)
+                .foregroundStyle(trashAfter ? colors.onErrorContainer : colors.onPrimaryContainer)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(11)
+                .background(trashAfter ? colors.errorContainer : colors.primaryContainer,
+                            in: RoundedRectangle(cornerRadius: ShelfMetrics.insetRadius))
+            Text(plan.receipt ? "请先退出音频宿主。共享或归属不明的文件会保留。"
+                              : "请先退出音频宿主。只处理下列文件，同名插件的其他格式不会自动移除。")
                 .shelfType(.body).foregroundStyle(colors.muted)
             List {
-                Section("将处理") {
+                Section("将处理 · \(plan.items.count) 项") {
                     ForEach(plan.items) { item in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(item.role.rawValue).shelfType(.label)
-                            Text(m.displayPath(item.path)).shelfType(.data).foregroundStyle(colors.muted)
-                                .help(item.path)
+                            let file = URL(fileURLWithPath: item.path)
+                            HStack {
+                                Text(file.lastPathComponent).shelfType(.label).lineLimit(1).truncationMode(.middle)
+                                Spacer()
+                                Text(m.layout.format(at: item.path)?.rawValue ?? item.role.rawValue)
+                                    .shelfType(.label).foregroundStyle(colors.primary)
+                            }
+                            Text(m.displayPath(file.deletingLastPathComponent().path))
+                                .shelfType(.data).foregroundStyle(colors.muted)
+                                .lineLimit(1).truncationMode(.middle).help(item.path)
                         }.padding(.vertical, 5).textSelection(.enabled)
                     }
                 }
                 if !plan.preview.retained.isEmpty {
-                    Section("将保留") {
+                    Section("将保留 · \(plan.preview.retained.count) 项") {
                         ForEach(plan.preview.retained, id: \.self) {
                             Text($0).shelfType(.supporting).foregroundStyle(colors.muted).textSelection(.enabled)
                         }
@@ -33,25 +56,19 @@ struct DeactivationSheet: View {
                 }
             }
             .shelfList()
-            .frame(minHeight: 150)
-            ShelfChoices(selection: $trashAfter, label: "处理方式",
-                         choices: [("停用，可恢复原位", false), ("卸载到废纸篓", true)])
-            Label(trashAfter ? "成功暂存的项目将直接交给 Finder 废纸篓。清空后才能释放磁盘空间。"
-                             : "暂存仍占用磁盘空间。可以在恢复区恢复原路径，或将暂存文件移至废纸篓。",
-                  systemImage: trashAfter ? "exclamationmark.triangle" : "info.circle")
-                .shelfType(.body)
-                .foregroundStyle(trashAfter ? colors.onErrorContainer : colors.onSecondaryContainer)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(11)
-                .background(trashAfter ? colors.errorContainer : colors.secondaryContainer,
-                            in: RoundedRectangle(cornerRadius: ShelfMetrics.insetRadius))
+            .frame(minHeight: 120)
             HStack {
+                if plan.items.contains(where: { !$0.path.hasPrefix(m.layout.libraries[0].path + "/") }) {
+                    Toggle("暂存时按需申请管理员授权", isOn: $authorizeMoves)
+                        .toggleStyle(.checkbox).shelfType(.label)
+                        .help("仅对本次操作生效。全机插件可能需要授权才能移入恢复区，删除前也会先暂存。")
+                }
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                     .buttonStyle(ShelfButtonStyle(.quiet))
-                Button(trashAfter ? "确认卸载到废纸篓" : "移入恢复区",
+                Button(trashAfter ? "将 \(plan.items.count) 项移至废纸篓" : "停用 \(plan.items.count) 项",
                        systemImage: trashAfter ? "trash" : "archivebox") {
-                    m.stage(plan, finder: finder, trashAfter: trashAfter)
+                    m.stage(plan, finder: authorizeMoves, trashAfter: trashAfter)
                 }
                 .buttonStyle(ShelfButtonStyle(trashAfter ? .destructive : .filled))
                 .disabled(plan.items.isEmpty)
@@ -257,7 +274,7 @@ struct RulesView: View {
 
     var body: some View {
         ShelfSheet(title: "保护与忽略规则",
-                   subtitle: "保护路径及其内容，或隐藏安装收据。保护规则会在预览停用时生效。") {
+                   subtitle: "受保护的路径及其内容会在停用或删除前自动排除。也可以在这里隐藏安装收据。") {
             List {
                 Section("保护路径 · \(m.filters.count)") {
                     ForEach(m.filters.sorted(), id: \.self) { path in

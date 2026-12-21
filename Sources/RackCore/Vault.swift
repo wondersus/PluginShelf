@@ -35,12 +35,19 @@ public struct Batch: Codable, Identifiable, Sendable {
 public struct Vault: Sendable {
     public let layout: Layout
     private let authorize: BatchMoveAuthorization.Runner
+    private let recycle: @Sendable (URL) throws -> URL?
     let registry: HostExtensionRegistry
     public init(_ layout: Layout) { self.init(layout, authorize: { try BatchMoveAuthorization.move($0) }) }
 
-    init(_ layout: Layout, registry: HostExtensionRegistry? = nil, authorize: @escaping BatchMoveAuthorization.Runner) {
+    init(_ layout: Layout, registry: HostExtensionRegistry? = nil,
+         recycle: @escaping @Sendable (URL) throws -> URL? = { source in
+             var result: NSURL?
+             try FileManager.default.trashItem(at: source, resultingItemURL: &result)
+             return result as URL?
+         }, authorize: @escaping BatchMoveAuthorization.Runner) {
         self.layout = layout
         self.authorize = authorize
+        self.recycle = recycle
         let systemLibraries = layout.libraries[1].path == "/Library"
             && layout.libraries[0].path == FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library").path
         self.registry = registry ?? (systemLibraries ? .system : .empty)
@@ -268,6 +275,9 @@ public struct Vault: Sendable {
                     guard try Identity.read(dest.path).sameObject(entry.identity) else { throw ShelfError("移动结果需人工核对") }
                     batch.entries[i].state = .stored
                 }
+            } catch let error as POSIXError where !finder && !entry.identity.isLink && Self.permissionDenied(error) {
+                batch.entries[i].state = .failed
+                batch.entries[i].note = "暂存权限不足。请勾选侧栏的「批量授权移动」，再从原页面重试。"
             } catch {
                 batch.entries[i].state = .failed; batch.entries[i].note = error.localizedDescription
             }
@@ -340,12 +350,56 @@ public struct Vault: Sendable {
         }
     }
 
+    private static func permissionDenied(_ error: Error) -> Bool {
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain {
+            if error.code == NSFileWriteNoPermissionError || error.code == NSFileReadNoPermissionError { return true }
+            if error.code == NSUserCancelledError { return false }
+            if let cause = error.userInfo[NSUnderlyingErrorKey] as? NSError, cause.domain == NSPOSIXErrorDomain {
+                return permissionDenied(cause)
+            }
+        }
+        return error.domain == NSPOSIXErrorDomain && (error.code == EACCES || error.code == EPERM)
+    }
+
+    private func trashStoredItem(_ source: URL, expected: Identity, item: Entry, batch: UUID) throws -> URL? {
+        do {
+            return try recycle(source)
+        } catch where Self.permissionDenied(error) && item.role == .plugin && (expected.isDirectory || expected.isFile) {
+            // A system-owned bundle may not allow a parent change. Its private vault folder can move intact.
+            try Task.checkCancellation()
+            let holder = folder(batch).appendingPathComponent(item.id.uuidString)
+            try plainAncestors(source)
+            let directory = try Identity.status(at: holder.path)
+            guard source.deletingLastPathComponent().path == holder.path,
+                  directory.st_mode & S_IFMT == S_IFDIR, directory.st_uid == geteuid(),
+                  directory.st_mode & 0o077 == 0,
+                  try fm.contentsOfDirectory(atPath: holder.path) == [source.lastPathComponent] else {
+                throw ShelfError("暂存目录或插件已变化，请在 Finder 中核对暂存文件。")
+            }
+            let current = try Identity.status(at: source.path)
+            guard Identity(current) == expected else { throw ShelfError("暂存项目身份已变化") }
+            guard current.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE | UF_APPEND | SF_APPEND) == 0 else {
+                throw ShelfError("插件已锁定，请在 Finder 中检查暂存文件。")
+            }
+            try Task.checkCancellation()
+            return try recycle(holder)?.appendingPathComponent(source.lastPathComponent)
+        }
+    }
+
     private func finishItems(_ batch: inout Batch, entries: Set<UUID>, trash: Bool, finder: Bool,
                              authorizationProgress: (Int) -> Void) throws {
         var pending: [AssistedMove] = []
         for i in batch.entries.indices where entries.contains(batch.entries[i].id) {
             let state = batch.entries[i].state
             guard state == .stored || (!trash && state == .organized) else { continue }
+            if trash && Task.isCancelled {
+                for j in i..<batch.entries.count where entries.contains(batch.entries[j].id) && batch.entries[j].state == .stored {
+                    batch.entries[j].note = "已停止，文件仍在恢复区。"
+                }
+                try save(batch)
+                break
+            }
             let item = batch.entries[i], source = payload(batch.id, item)
             do {
                 try Task.checkCancellation()
@@ -353,9 +407,7 @@ public struct Vault: Sendable {
                 let actual = try Identity.read(source.path)
                 guard item.matches(actual, at: source.path) else { throw ShelfError("暂存项目身份已变化") }
                 if trash {
-                    var trashURL: NSURL?
-                    try fm.trashItem(at: source, resultingItemURL: &trashURL)
-                    batch.entries[i].trashPath = trashURL?.path
+                    batch.entries[i].trashPath = try trashStoredItem(source, expected: actual, item: item, batch: batch.id)?.path
                     batch.entries[i].state = .trashed
                 } else {
                     let dest = URL(fileURLWithPath: item.original)
@@ -365,6 +417,12 @@ public struct Vault: Sendable {
                     }
                 }
                 batch.entries[i].note = ""
+            } catch where trash && Self.permissionDenied(error) {
+                batch.entries[i].note = "系统拒绝移至废纸篓。请右键选择「查看暂存文件」，在 Finder 中检查权限。"
+            } catch where !trash && !finder && !item.identity.isLink && Self.permissionDenied(error) {
+                batch.entries[i].note = "恢复权限不足。请勾选侧栏的「批量授权移动」，再点「恢复原位」。"
+            } catch is CancellationError {
+                batch.entries[i].note = "操作已取消"
             } catch { batch.entries[i].note = error.localizedDescription }
             // Only Finder knows the destination of a trash operation, so record it immediately.
             if trash { try save(batch) }

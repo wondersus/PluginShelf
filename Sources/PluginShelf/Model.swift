@@ -298,10 +298,15 @@ final class Model {
             } catch { if !Task.isCancelled { message = error.localizedDescription } }
         }
     }
-    func previewLibrary() {
+    func previewLibrary(ids: Set<String>? = nil) {
         do {
-            let items = try chosen.filter { !locked($0.path) }.map { try Candidate($0.path) }
-            makePlan(items, receipt: false)
+            var protected: [String] = []
+            var items: [Candidate] = []
+            for row in catalogResults.selected(ids ?? selected) {
+                if locked(row.id) { protected.append(row.id) }
+                else { items.append(try Candidate(row.id)) }
+            }
+            makePlan(items, receipt: false, protected: protected)
         } catch { message = "预览失败，请刷新插件库。\n" + error.localizedDescription }
     }
     func previewOrganization(_ rule: OrganizationRule) {
@@ -348,11 +353,12 @@ final class Model {
         let items = details.candidates.filter { packageSelection.contains($0.path) && !locked($0.path) }
         makePlan(items, receipt: true)
     }
-    private func makePlan(_ items: [Candidate], receipt: Bool) {
+    private func makePlan(_ items: [Candidate], receipt: Bool, protected: [String] = []) {
         guard !items.isEmpty else { return }
         run("正在核对预览与大小") {
             let worker = Task.detached { try preview(items) }
-            let result = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+            var result = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+            result.retained += protected.map { self.displayPath($0) + " · 受保护" }
             self.plan = Plan(preview: result, receipt: receipt)
         }
     }
@@ -377,7 +383,8 @@ final class Model {
             if trashAfter && !Task.isCancelled && !staged.isEmpty {
                 self.busy = "正在移至废纸篓"
                 let id = batch.id
-                batch = try await Task.detached { try Vault(layout).finish(id, entries: staged, trash: true) }.value
+                let disposal = Task.detached { try Vault(layout).finish(id, entries: staged, trash: true) }
+                batch = try await withTaskCancellationHandler { try await disposal.value } onCancel: { disposal.cancel() }
             }
             self.scanAfterOperation(batch)
         }
@@ -392,7 +399,7 @@ final class Model {
             for entry in result.entries where ids.contains(entry.id) && entry.state == .restored {
                 if let destination = entry.organizedPath { self.transferCatalogSettings(from: destination, to: entry.original) }
             }
-            self.scanAfterOperation(result)
+            self.scanAfterOperation(result, affected: ids)
         }
     }
     func batchAuthorizationProgress() -> @Sendable (Int) -> Void {
@@ -405,9 +412,21 @@ final class Model {
         }
     }
 
-    private func scanAfterOperation(_ batch: Batch) {
-        let issues = batch.entries.filter { !$0.note.isEmpty }
-        if !issues.isEmpty { message = "有 \(issues.count) 项需要核查。\n" + issues.prefix(3).map { $0.original + "\n" + $0.note }.joined(separator: "\n\n") }
+    private func scanAfterOperation(_ batch: Batch, affected: Set<UUID>? = nil) {
+        let issues = batch.entries.filter { !$0.note.isEmpty && (affected?.contains($0.id) ?? true) }
+        if let first = issues.first {
+            if issues.allSatisfy({ $0.note == first.note }) {
+                message = "\(issues.count) 项未完成。\n" + first.note
+            } else {
+                message = "有 \(issues.count) 项需要核查。\n" + issues.prefix(3).map {
+                    URL(fileURLWithPath: $0.original).lastPathComponent + " · " + $0.note
+                }.joined(separator: "\n")
+            }
+        }
+        if let index = history.firstIndex(where: { $0.id == batch.id }) { history[index] = batch }
+        else { history.insert(batch, at: 0) }
+        vaultSelectedBatch = batch.id
+        vaultSelectedEntries = Set(issues.filter { $0.state == .stored || $0.state == .organized }.map(\.id))
         page = .vault
         busy = nil; refresh()
     }

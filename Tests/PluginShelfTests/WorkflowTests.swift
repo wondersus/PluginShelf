@@ -75,15 +75,24 @@ private func settle(_ model: Model) async throws {
     model.selected = [plugin.path]
     model.protect([plugin.path], add: true); model.previewLibrary()
     #expect(model.plan == nil)
-    model.protect([plugin.path], add: false); model.previewLibrary(); try await settle(model)
+    model.protect([plugin.path], add: false)
+    model.format = nil
+    let protected = try #require(model.visible.first { $0.format == .au })
+    model.protect([protected.path], add: true)
+    model.previewLibrary(ids: [plugin.path, protected.path]); try await settle(model)
     let plan = try #require(model.plan)
-    #expect(plan.items.count == 1)
+    #expect(plan.items.map(\.path) == [plugin.path])
+    #expect(plan.preview.retained.count == 1 && plan.preview.retained.first?.contains("受保护") == true)
+    model.format = .vst3
     if let previews {
         try await render(DeactivationSheet(plan: plan, finder: false).environment(model), defaults: defaults,
                          in: previews.appendingPathComponent("deactivate.png"), width: 670, height: 508)
     }
+    model.vaultSelectedBatch = UUID()
+    model.vaultSelectedEntries = [UUID()]
     model.stage(plan, finder: false); try await settle(model)
     let batch = try #require(model.history.first)
+    #expect(model.vaultSelectedBatch == batch.id && model.vaultSelectedEntries.isEmpty)
     #expect(model.page == .vault && model.differences.count == 1)
     if let previews {
         try await render(MainView().environment(model), defaults: defaults, in: previews.appendingPathComponent("vault.png"))
@@ -112,6 +121,10 @@ private func renderLibraryPreviews(from model: Model, defaults: UserDefaults, di
         try await render(MainView().environment(preview), defaults: defaults, in: URL(fileURLWithPath: legacyPath))
     }
     if let directory {
+        preview.selected = []
+        try await render(MainView().environment(preview), defaults: defaults, in: directory.appendingPathComponent("first-use.png"),
+                         width: 890, height: 560)
+        preview.selected = [selected.id]
         try await render(MainView().environment(preview), defaults: defaults, in: directory.appendingPathComponent("library.png"))
         try await render(MainView().environment(preview), defaults: defaults, in: directory.appendingPathComponent("dark.png"), dark: true)
         try await render(MainView().environment(preview), defaults: defaults, in: directory.appendingPathComponent("compact.png"),
