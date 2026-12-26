@@ -63,7 +63,7 @@ struct ReceiptView: View {
                         ShelfSymbol(name: "shippingbox", fill: colors.secondaryContainer,
                                     ink: colors.onSecondaryContainer, size: 28)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(receipt.id).shelfType(.label).lineLimit(2).help(receipt.id)
+                            Text(receipt.id).shelfType(.label).lineLimit(1).truncationMode(.middle).help(receipt.id)
                             Text([receipt.version, receipt.date?.formatted(date: .numeric, time: .omitted),
                                   "\(receipt.plugins.count) 个插件"].compactMap { $0 }.filter { !$0.isEmpty }
                                 .joined(separator: " · "))
@@ -120,9 +120,8 @@ struct ReceiptView: View {
                     Button("预览 \(m.packageSelection.count) 项…", systemImage: "list.bullet.rectangle") { m.previewPackage() }
                         .buttonStyle(ShelfButtonStyle(.filled)).disabled(m.packageSelection.isEmpty)
                 }
+                .shelfActionBar()
             }
-            .padding(16)
-            .modifier(ShelfCard(toned: true))
         } else {
             ShelfEmptyState(title: "选择一张安装收据", symbol: "doc.text",
                             description: "右侧会显示安装包可处理的文件。")
@@ -216,8 +215,7 @@ struct HistoryView: View {
                         }
                         .buttonStyle(ShelfButtonStyle(.filled)).disabled(selectedRestorableIDs.isEmpty)
                     }
-                    .padding(.leading, 14).padding(.trailing, 7).padding(.vertical, 6)
-                    .modifier(ShelfCard(toned: true))
+                    .shelfActionBar()
                 }
             }
             .confirmationDialog("将选中的 \(stored(batch).count) 项移至 Finder 废纸篓？", isPresented: $confirm) {
@@ -249,8 +247,7 @@ struct HistoryView: View {
             Button("返回插件库", systemImage: "arrow.left") { m.page = .library }
                 .buttonStyle(ShelfButtonStyle(.filled))
         }
-        .padding(.leading, 14).padding(.trailing, 7).padding(.vertical, 6)
-        .modifier(ShelfCard(toned: true))
+        .shelfActionBar()
     }
 
     private func extensionStatus(_ state: HostExtensionRecord.State) -> String {

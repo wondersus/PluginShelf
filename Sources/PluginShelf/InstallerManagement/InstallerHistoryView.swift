@@ -40,8 +40,7 @@ struct InstallerHistoryView: View {
                     .help("将本批仍在归档中的项目恢复到「\(model.folderName)」")
                     .disabled(restorable == 0 || model.busy != nil || model.snapshot?.journalWarning != nil)
                 }
-                .padding(.leading, 14).padding(.trailing, 7).padding(.vertical, 6)
-                .modifier(ShelfCard(toned: true))
+                .shelfActionBar()
             }
         }
         .onChange(of: batches.map(\.id), initial: true) { _, ids in

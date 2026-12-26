@@ -436,7 +436,7 @@ private struct ShelfPageContent: View {
     @Binding var warnings: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: ShelfMetrics.gap) {
             if page == .installers {
                 InstallerPageHeading()
             } else {
@@ -469,7 +469,7 @@ private struct ShelfPageContent: View {
             }
         }
         .padding(.horizontal, ShelfMetrics.margin)
-        .padding(.vertical, 16)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(colors.surface)
         .tint(colors.primary)

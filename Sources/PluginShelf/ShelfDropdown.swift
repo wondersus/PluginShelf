@@ -170,6 +170,7 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
     private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
     private let surface = NSView()
+    private var glass: NSView?
     private let scroll = NSScrollView()
     private let table = NSTableView()
     private let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("option"))
@@ -234,14 +235,13 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         surface.setAccessibilityElement(true)
         surface.setAccessibilityRole(.menu)
         surface.setAccessibilityLabel(title)
-        applySurface(colors)
 
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.autoresizingMask = [.width, .height]
         scroll.documentView = table
-        surface.addSubview(scroll)
+        applySurface(colors)
 
         table.style = .plain
         table.headerView = nil
@@ -313,10 +313,33 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
     private func applySurface(_ colors: ShelfColors) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        surface.layer?.backgroundColor = NSColor(colors.containerHigh).cgColor
+        defer { CATransaction.commit() }
+        // This nonactivating panel has no system backdrop. Keep its table and
+        // scroll view alive when accessibility preferences change mid-menu.
+        #if canImport(SwiftUI, _version: 7.0)
+        if #available(macOS 26, *), !colors.solidChrome {
+            if glass == nil {
+                let effect = NSGlassEffectView(frame: surface.bounds)
+                effect.autoresizingMask = [.width, .height]
+                effect.cornerRadius = Self.radius
+                effect.style = .regular
+                let content = NSView(frame: effect.bounds)
+                effect.contentView = content
+                surface.addSubview(effect)
+                content.addSubview(scroll)
+                glass = effect
+            }
+            surface.layer?.backgroundColor = nil
+            surface.layer?.borderWidth = 0
+            return
+        }
+        #endif
+        if scroll.superview !== surface { surface.addSubview(scroll) }
+        glass?.removeFromSuperview()
+        glass = nil
+        surface.layer?.backgroundColor = NSColor(colors.panel).cgColor
         surface.layer?.borderColor = NSColor(colors.controlOutline).cgColor
         surface.layer?.borderWidth = colors.controlBorderWidth
-        CATransaction.commit()
     }
 
     func updateColors(_ colors: ShelfColors) {

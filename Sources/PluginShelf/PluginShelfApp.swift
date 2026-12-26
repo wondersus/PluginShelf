@@ -64,7 +64,7 @@ struct PluginShelfApp: App {
                 .task { if !model.inventoryReady { model.start() } }
         }
         .defaultSize(width: 1280, height: 760)
-        .windowToolbarStyle(.unified)
+        .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             let actions = ShelfPageActions(model: model, installers: installers)
             ShelfSidebarCommands()
@@ -239,7 +239,11 @@ private struct ShelfWindow: View, Equatable {
         let actions = ShelfPageActions(model: m, installers: installers)
         NavigationSplitView {
             sidebar
-                .background(colors.container, ignoresSafeAreaEdges: .vertical)
+                .background {
+                    if colors.solidChrome {
+                        Color(nsColor: .windowBackgroundColor).ignoresSafeArea(.container, edges: .vertical)
+                    }
+                }
                 .toolbar(removing: .sidebarToggle)
                 .navigationSplitViewColumnWidth(min: 164, ideal: 198, max: 246)
         } detail: {
@@ -254,6 +258,11 @@ private struct ShelfWindow: View, Equatable {
                 Button("切换侧边栏", systemImage: "sidebar.leading", action: sidebarToggle.toggle)
                     .help("切换侧边栏（⌃⌘S）")
             }
+            #if canImport(SwiftUI, _version: 7.0)
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.flexible, placement: .primaryAction)
+            }
+            #endif
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("搜索", systemImage: "magnifyingglass", action: actions.search)
                     .help(actions.searchTitle + "（⌘F）")
@@ -262,20 +271,23 @@ private struct ShelfWindow: View, Equatable {
                     .help(actions.refreshTitle + "（⌘R）")
                     .disabled(!actions.canRefresh(installerBusy: installerBusy))
             }
+            #if canImport(SwiftUI, _version: 7.0)
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+            }
+            #endif
             ToolbarItem(placement: .primaryAction) {
-                ShelfMenu(title: "外观", symbol: appearance.symbol, iconOnly: true) {
-                    ShelfAppearance.allCases.map { option in
-                        .action(option.title, symbol: option.symbol, selected: option == appearance,
-                                run: { appearance = option })
-                    }
+                Menu {
+                    ShelfAppearancePicker(selection: $appearance)
+                } label: {
+                    Label("外观", systemImage: appearance.symbol)
                 }
+                .menuIndicator(.hidden)
                 .help("外观 · " + appearance.title)
                 .accessibilityLabel("外观")
                 .accessibilityValue(appearance.title)
             }
         }
-        .toolbarBackground(colors.toolbarSurface, for: .windowToolbar)
-        .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
         .shelfType(.body)
         .tint(colors.primary)
         .onReceive(installers.$page.removeDuplicates()) { installerPage = $0 }
@@ -292,16 +304,15 @@ private struct ShelfWindow: View, Equatable {
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
                 ShelfMark()
                 Text(PluginShelfIdentity.displayName)
-                    .shelfType(.prominentTitle)
-                    .foregroundStyle(colors.ink).lineLimit(1).minimumScaleFactor(0.76)
+                    .font(.system(size: 16, weight: .semibold))
+                    .lineLimit(1).minimumScaleFactor(0.86)
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 18)
-            .padding(.bottom, 5)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
 
             ShelfSidebarNavigation(selected: m.page) { m.page = $0 }
 
@@ -318,9 +329,8 @@ private struct ShelfWindow: View, Equatable {
                 }
             }
 
-            Rectangle().fill(colors.controlOutline.opacity(0.6))
-                .frame(height: 1)
-                .padding(.horizontal, 20)
+            Divider()
+                .padding(.horizontal, 16)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 if m.page == .installers {
@@ -341,7 +351,7 @@ private struct ShelfWindow: View, Equatable {
             .labelStyle(SidebarFooterLabelStyle())
             .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
             .padding(.horizontal, 12)
-            .padding(.bottom, 16)
+            .padding(.bottom, 10)
         }
     }
 

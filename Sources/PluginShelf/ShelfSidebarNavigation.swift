@@ -15,7 +15,7 @@ struct ShelfSidebarNavigation: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 16) {
                 group("资源库", Self.library)
                 group("维护", Self.maintenance)
             }
@@ -43,8 +43,8 @@ struct ShelfSidebarNavigation: View {
     private func group(_ title: String, _ destinations: [Page]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .shelfType(.label)
-                .foregroundStyle(colors.muted)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
                 .padding(.horizontal, 15)
                 .padding(.bottom, 4)
                 .accessibilityAddTraits(.isHeader)
@@ -63,16 +63,17 @@ struct ShelfSidebarNavigation: View {
         } label: {
             HStack(spacing: 11) {
                 Image(systemName: page.symbol)
-                    .font(.system(size: 16, weight: isCurrent ? .semibold : .regular))
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(isCurrent ? colors.onSidebarSelection : colors.primary)
                     .symbolVariant(isCurrent ? .fill : .none)
                     .frame(width: 20)
                     .accessibilityHidden(true)
                 Text(page.rawValue)
             }
             .shelfType(.control, weight: isCurrent ? .bold : .medium)
-            .foregroundStyle(isCurrent ? colors.onSidebarSelection : colors.muted)
+            .foregroundStyle(isCurrent ? colors.onSidebarSelection : Color.primary)
             .padding(.horizontal, 15)
-            .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .overlay(alignment: .leading) {
                 if focused == page && keyboardFocus == page {
                     Capsule().fill(isCurrent ? colors.onSidebarSelection : colors.primary)

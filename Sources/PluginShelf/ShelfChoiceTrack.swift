@@ -122,7 +122,7 @@ struct ShelfChoiceTrack: NSViewRepresentable {
             let border = colors.showBorders ? colors.controlBorderWidth : 0
             let paletteChanged = palette != colors
             if paletteChanged {
-                primary = NSColor(colors.onPrimaryContainer).cgColor
+                primary = NSColor(colors.primary).cgColor
                 muted = NSColor(colors.muted).cgColor
                 selection.strokeColor = colors.showBorders ? NSColor(colors.outline).cgColor : nil
                 selection.lineWidth = border
@@ -149,8 +149,6 @@ struct ShelfChoiceTrack: NSViewRepresentable {
             } else {
                 duration = 0
             }
-            let minX = min(slots.first?.rect.minX ?? 0, slots.last?.rect.minX ?? 0)
-            let maxX = max(slots.first?.rect.maxX ?? 0, slots.last?.rect.maxX ?? 0)
             for (i, slot) in slots.enumerated() where !sameLayout || previous[i] != slot {
                 let label = segments[i]
                 let surface = label.surface
@@ -162,12 +160,11 @@ struct ShelfChoiceTrack: NSViewRepresentable {
                     label.check.strokeColor = primary
                 }
                 if !sameLayout || previous[i].pressed != slot.pressed || previous[i].selected != slot.selected {
-                    let rect = slot.rect.insetBy(dx: border / 2, dy: border / 2)
+                    let inset = border / 2 + (slot.pressed ? 1 : 0)
+                    let rect = slot.rect.insetBy(dx: inset, dy: inset)
                     let radius = rect.height / 2
-                    let inner = slot.pressed ? 8 : slot.selected ? radius : 5
-                    let left = slot.rect.minX == minX ? radius : inner
-                    let right = slot.rect.maxX == maxX ? radius : inner
-                    let shape = rect.isEmpty ? nil : Self.outline(rect, left: left, right: right)
+                    let shape = rect.isEmpty ? nil : CGPath(roundedRect: rect, cornerWidth: radius,
+                                                           cornerHeight: radius, transform: nil)
                     set(shape, on: surface, duration: duration)
                     if slot.selected { set(shape, on: selection, duration: duration) }
                 }
@@ -197,7 +194,7 @@ struct ShelfChoiceTrack: NSViewRepresentable {
             if current == nil {
                 set(nil, on: selection, duration: 0)
             } else if let current, paletteChanged || old.map({ previous[$0].highlight }) != slots[current].highlight {
-                tint(selection, base: colors.primaryContainer, ink: colors.onPrimaryContainer,
+                tint(selection, base: colors.panel, ink: colors.primary,
                      highlight: slots[current].highlight, animated: continuous && old != nil)
             }
             previous = slots
@@ -243,25 +240,6 @@ struct ShelfChoiceTrack: NSViewRepresentable {
             animation.duration = duration
             animation.timingFunction = ShelfMotion.standardTiming
             shape.add(animation, forKey: Self.animationKey)
-        }
-
-        // Keep the same commands even when two corners meet, so a narrow AU pill
-        // can interpolate directly into a wide format or a pressed segment.
-        private static func outline(_ rect: CGRect, left l: CGFloat, right r: CGFloat) -> CGPath {
-            let x = rect.minX, y = rect.minY, w = rect.maxX, h = rect.maxY
-            let p = CGMutablePath()
-            let k: CGFloat = 0.44771525
-            p.move(to: CGPoint(x: x + l, y: y))
-            p.addLine(to: CGPoint(x: w - r, y: y))
-            p.addCurve(to: CGPoint(x: w, y: y + r), control1: CGPoint(x: w - r*k, y: y), control2: CGPoint(x: w, y: y + r*k))
-            p.addLine(to: CGPoint(x: w, y: h - r))
-            p.addCurve(to: CGPoint(x: w - r, y: h), control1: CGPoint(x: w, y: h - r*k), control2: CGPoint(x: w - r*k, y: h))
-            p.addLine(to: CGPoint(x: x + l, y: h))
-            p.addCurve(to: CGPoint(x: x, y: h - l), control1: CGPoint(x: x + l*k, y: h), control2: CGPoint(x: x, y: h - l*k))
-            p.addLine(to: CGPoint(x: x, y: y + l))
-            p.addCurve(to: CGPoint(x: x + l, y: y), control1: CGPoint(x: x, y: y + l*k), control2: CGPoint(x: x + l*k, y: y))
-            p.closeSubpath()
-            return p
         }
     }
 }

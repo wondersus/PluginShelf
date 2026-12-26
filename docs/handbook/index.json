@@ -219,10 +219,11 @@
       ]
     },
     {
-      "task": "明暗主题、下拉菜单和分段悬停动画",
+      "task": "明暗主题、玻璃操作栏、下拉菜单和分段悬停动画",
       "chapter": "06",
       "entrypoints": [
         "Sources/PluginShelf/ShelfDesign.swift",
+        "Sources/PluginShelf/ShelfActionBar.swift",
         "Sources/PluginShelf/ShelfDropdown.swift",
         "Sources/PluginShelf/ShelfChoiceTrack.swift",
         "Sources/PluginShelf/ShelfMotion.swift"
@@ -908,7 +909,7 @@
         {
           "name": "InstallerTrashConfirmationSheet",
           "kind": "struct",
-          "line": 68
+          "line": 69
         }
       ],
       "tests": []
@@ -925,32 +926,32 @@
         {
           "name": "InstallerFileKeyboard",
           "kind": "struct",
-          "line": 364
+          "line": 362
         },
         {
           "name": "Action",
           "kind": "enum",
-          "line": 365
+          "line": 363
         },
         {
           "name": "Anchor",
           "kind": "class",
-          "line": 392
+          "line": 390
         },
         {
           "name": "AudioRequest",
           "kind": "struct",
-          "line": 425
+          "line": 423
         },
         {
           "name": "InstallerFileInspector",
           "kind": "struct",
-          "line": 431
+          "line": 429
         },
         {
           "name": "InstallerInspectorPanel",
           "kind": "struct",
-          "line": 552
+          "line": 550
         }
       ],
       "tests": []
@@ -1087,12 +1088,12 @@
         {
           "name": "HistoryView",
           "kind": "struct",
-          "line": 134
+          "line": 133
         },
         {
           "name": "SnapshotView",
           "kind": "struct",
-          "line": 309
+          "line": 306
         }
       ],
       "tests": []
@@ -1176,7 +1177,19 @@
         {
           "name": "SidebarFooterLabelStyle",
           "kind": "struct",
-          "line": 350
+          "line": 360
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/ShelfActionBar.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "ShelfActionSurface",
+          "kind": "struct",
+          "line": 13
         }
       ],
       "tests": []
@@ -1237,97 +1250,92 @@
         {
           "name": "ShelfMetrics",
           "kind": "enum",
-          "line": 84
+          "line": 87
         },
         {
           "name": "ShelfStateLayer",
           "kind": "enum",
-          "line": 98
+          "line": 101
         },
         {
           "name": "ShelfButtonStyle",
           "kind": "struct",
-          "line": 106
+          "line": 109
         },
         {
           "name": "Emphasis",
           "kind": "enum",
-          "line": 107
+          "line": 110
         },
         {
           "name": "Face",
           "kind": "struct",
-          "line": 122
+          "line": 125
         },
         {
           "name": "ShelfChoices",
           "kind": "struct",
-          "line": 187
+          "line": 188
         },
         {
           "name": "ChoiceBounds",
           "kind": "struct",
-          "line": 221
+          "line": 225
         },
         {
           "name": "Slot",
           "kind": "struct",
-          "line": 222
+          "line": 226
         },
         {
           "name": "ShelfChoiceStyle",
           "kind": "struct",
-          "line": 237
+          "line": 241
         },
         {
           "name": "ShelfAdaptiveChoices",
           "kind": "struct",
-          "line": 263
+          "line": 267
         },
         {
           "name": "ShelfSearchField",
           "kind": "struct",
-          "line": 289
+          "line": 293
         },
         {
           "name": "ShelfCard",
           "kind": "struct",
-          "line": 367
+          "line": 373
         },
         {
           "name": "ShelfHeading",
           "kind": "struct",
-          "line": 386
+          "line": 391
         },
         {
           "name": "ShelfSymbol",
           "kind": "struct",
-          "line": 406
+          "line": 411
         },
         {
           "name": "ShelfMark",
           "kind": "struct",
-          "line": 422
+          "line": 427
         },
         {
           "name": "ShelfBadge",
           "kind": "struct",
-          "line": 444
-        },
-        {
-          "name": "ShelfRosette",
-          "kind": "struct",
-          "line": 457
+          "line": 449
         },
         {
           "name": "ShelfEmptyState",
           "kind": "struct",
-          "line": 476
+          "line": 462
         },
         {
           "name": "ShelfSheet",
           "kind": "struct",
-          "line": 502
+          "line": 487
         }
       ],
       "tests": []
@@ -1374,12 +1382,12 @@
         {
           "name": "ShelfDropdownRow",
           "kind": "class",
-          "line": 578
+          "line": 601
         },
         {
           "name": "ShelfDropdownCell",
           "kind": "class",
-          "line": 649
+          "line": 672
         }
       ],
       "tests": []
@@ -1468,27 +1476,27 @@
         {
           "name": "HighlightRow",
           "kind": "class",
-          "line": 337
+          "line": 338
         },
         {
           "name": "TableInk",
           "kind": "struct",
-          "line": 408
+          "line": 409
         },
         {
           "name": "TextCell",
           "kind": "class",
-          "line": 420
+          "line": 421
         },
         {
           "name": "LabelMetrics",
           "kind": "struct",
-          "line": 421
+          "line": 422
         },
         {
           "name": "BadgeSymbolCell",
           "kind": "class",
-          "line": 554
+          "line": 555
         }
       ],
       "tests": []
@@ -1584,42 +1592,42 @@
         {
           "name": "DeactivationSheet",
           "kind": "struct",
-          "line": 4
+          "line": 13
         },
         {
           "name": "OrganizationSheet",
           "kind": "struct",
-          "line": 85
+          "line": 97
         },
         {
           "name": "ClassificationSheet",
           "kind": "struct",
-          "line": 122
+          "line": 134
         },
         {
           "name": "FamilySheet",
           "kind": "struct",
-          "line": 173
+          "line": 183
         },
         {
           "name": "NameEntrySheet",
           "kind": "struct",
-          "line": 217
+          "line": 226
         },
         {
           "name": "TextReport",
           "kind": "struct",
-          "line": 241
+          "line": 250
         },
         {
           "name": "RulesView",
           "kind": "struct",
-          "line": 271
+          "line": 281
         },
         {
           "name": "ShelfFormField",
           "kind": "struct",
-          "line": 311
+          "line": 321
         }
       ],
       "tests": []
@@ -1636,22 +1644,22 @@
         {
           "name": "DestinationStyle",
           "kind": "struct",
-          "line": 106
+          "line": 107
         },
         {
           "name": "SidebarRowBounds",
           "kind": "struct",
-          "line": 124
+          "line": 125
         },
         {
           "name": "SidebarHighlight",
           "kind": "struct",
-          "line": 132
+          "line": 133
         },
         {
           "name": "SidebarHighlightView",
           "kind": "class",
-          "line": 148
+          "line": 149
         }
       ],
       "tests": []
@@ -2383,6 +2391,10 @@
         {
           "name": "shelfPalettePreservesReadingContrast",
           "line": 89
+        },
+        {
+          "name": "solidChromeFollowsAccessibilityPreferences",
+          "line": 131
         }
       ]
     },
@@ -2530,23 +2542,27 @@
         {
           "name": "KeyboardFixture",
           "kind": "class",
-          "line": 56
+          "line": 102
         },
         {
           "name": "Row",
           "kind": "struct",
-          "line": 62
+          "line": 108
         },
         {
           "name": "KeyboardFixtureView",
           "kind": "struct",
-          "line": 65
+          "line": 111
         }
       ],
       "tests": [
         {
           "name": "keyboardCommandsRespectSearchEditorAndNativeTableFocus",
-          "line": 8
+          "line": 9
+        },
+        {
+          "name": "librarySearchPreservesMarkedTextAcrossFocusRequestsAndReflow",
+          "line": 44
         }
       ]
     },
@@ -3332,6 +3348,10 @@
     },
     {
       "path": "docs/release-1.6.1.md",
+      "kind": "doc"
+    },
+    {
+      "path": "docs/release-2.0.0.md",
       "kind": "doc"
     },
     {

@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import RackCore
 import SwiftUI
 import Testing
 @testable import PluginShelf
@@ -37,6 +38,51 @@ func keyboardCommandsRespectSearchEditorAndNativeTableFocus() async throws {
     for _ in 0..<50 where table.numberOfSelectedRows != 2 { try await Task.sleep(for: .milliseconds(10)) }
     #expect(state.selection == Set(["one", "two"]))
     #expect(table.numberOfSelectedRows == 2)
+}
+
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_NATIVE_UI"] == "1"))
+func librarySearchPreservesMarkedTextAcrossFocusRequestsAndReflow() async throws {
+    _ = NSApplication.shared
+    let suite = "test.PluginShelf.composition." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+    let model = Model(layout: RackCore.Layout(user: root, system: root, applications: root, store: root), defaults: defaults)
+    model.inventoryReady = true
+    model.query = "音源 "
+    let host = NSHostingView(rootView: LibraryView().environment(model).defaultAppStorage(defaults))
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 560),
+                          styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.makeKeyAndOrderFront(nil)
+    defer { window.close() }
+
+    model.focusLibrarySearch()
+    let editor = try #require(await editingTextView(in: window))
+    let caret = NSRange(location: model.query.utf16.count, length: 0)
+    editor.setSelectedRange(caret)
+    editor.setMarkedText("he", selectedRange: NSRange(location: 2, length: 0), replacementRange: caret)
+    try #require(editor.hasMarkedText())
+    let marked = editor.markedRange()
+    let selection = editor.selectedRange()
+
+    for width: CGFloat in [640, 960] {
+        window.setContentSize(NSSize(width: width, height: 560))
+        model.focusLibrarySearch()
+        for _ in 0..<50 where model.librarySearchRequest != nil { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(model.librarySearchRequest == nil)
+        host.layoutSubtreeIfNeeded()
+        #expect(abs(host.bounds.width - width) <= 1)
+        try #require(window.firstResponder === editor)
+        #expect(editor.string == "音源 he")
+        #expect(editor.markedRange() == marked)
+        #expect(editor.selectedRange() == selection)
+    }
+    editor.insertText("合", replacementRange: marked)
+    for _ in 0..<50 where model.query != "音源 合" { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(!editor.hasMarkedText())
+    #expect(model.query == "音源 合")
 }
 
 @MainActor private func editingTextView(in window: NSWindow) async -> NSTextView? {

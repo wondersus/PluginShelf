@@ -305,23 +305,24 @@ struct LibraryView: View {
 
     private func catalogActions(_ ids: Set<String>, item: CatalogItem?) -> [ShelfTableAction] {
         guard !ids.isEmpty else { return [] }
+        let favorited = ids.isSubset(of: m.favorites)
         var actions: [ShelfTableAction] = [
-            .item("在 Finder 中显示") { m.reveal(Array(ids)) },
-            .item(ids.isSubset(of: m.favorites) ? "取消收藏" : "加入收藏") { m.toggleFavorites(ids) },
-            .item("复制路径") { copyPaths(ids) }
+            .item("在 Finder 中显示", symbol: "folder") { m.reveal(Array(ids)) },
+            .item(favorited ? "取消收藏" : "加入收藏", symbol: favorited ? "star.slash" : "star") { m.toggleFavorites(ids) },
+            .item("复制路径", symbol: "doc.on.doc") { copyPaths(ids) }
         ]
         if ids.count == 1, let item {
-            actions.append(.item("编辑分类…") { editItem = item })
-            actions.append(.item("查看产品系列…") { familyItem = item })
+            actions.append(.item("编辑分类…", symbol: "pencil") { editItem = item })
+            actions.append(.item("查看产品系列…", symbol: "square.stack") { familyItem = item })
         }
-        if ids.count > 1 { actions.append(.item("归到同一产品系列…") { configureGroup(ids) }) }
+        if ids.count > 1 { actions.append(.item("归到同一产品系列…", symbol: "rectangle.stack.badge.plus") { configureGroup(ids) }) }
         actions += [
             .separator,
-            .item("保护所选路径") { m.protect(Array(ids), add: true) },
-            .item("取消保护") { m.protect(Array(ids), add: false) }
+            .item("保护所选路径", symbol: "lock") { m.protect(Array(ids), add: true) },
+            .item("取消保护", symbol: "lock.open") { m.protect(Array(ids), add: false) }
         ]
         if ids.contains(where: { !m.locked($0) }) {
-            actions += [.separator, .item("停用或删除…") { m.previewLibrary(ids: ids) }]
+            actions += [.separator, .item("停用或删除…", symbol: "trash") { m.previewLibrary(ids: ids) }]
         }
         return actions
     }
@@ -353,8 +354,7 @@ struct LibraryView: View {
                 .help("先核对所选插件，再选择移入恢复区或废纸篓。受保护的项目会保留。")
                 .disabled(!canManage)
         }
-        .padding(.leading, 14).padding(.trailing, 7).padding(.vertical, 6)
-        .modifier(ShelfCard(toned: true))
+        .shelfActionBar()
     }
 
     private func organizationMenu(selected: [CatalogItem]) -> some View {

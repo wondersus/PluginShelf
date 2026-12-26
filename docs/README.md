@@ -12,6 +12,7 @@
 | [源码导航](../Sources/README.md) | 按功能查找 SwiftPM 模块、入口和测试 |
 | [贡献指南](../CONTRIBUTING.md) · [测试与发行](handbook/testing.md) | 合成样本、原生窗口回归、CI 排障及通用包校验 |
 | [原生界面工程](handbook/interface.md) · [性能实验](handbook/performance.md) | 主题、布局、交互、动画与资源开销的复现方法 |
+| [2.0.0 开发验收](release-2.0.0.md) | 构建 51 的原生窗口、低版本回退与验证范围 |
 | [1.6.1 发行说明](release-1.6.1.md) | 旧批次移入废纸篓失败时的处理方法、已验证范围和已知限制 |
 
 ## 历史资料

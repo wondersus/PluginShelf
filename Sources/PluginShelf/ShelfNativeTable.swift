@@ -51,7 +51,7 @@ struct ShelfTableIcon {
 }
 
 enum ShelfTableAction {
-    case item(String, () -> Void)
+    case item(String, symbol: String, () -> Void)
     case separator
 }
 
@@ -318,8 +318,9 @@ where Rows.Index == Int, Rows.Element: Identifiable & Equatable, Rows.Element.ID
             for action in items {
                 switch action {
                 case .separator: menu.addItem(.separator())
-                case let .item(title, invoke):
+                case let .item(title, symbol, invoke):
                     let item = NSMenuItem(title: title, action: #selector(invokeMenu(_:)), keyEquivalent: "")
+                    item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
                     item.target = self
                     item.representedObject = invoke
                     menu.addItem(item)

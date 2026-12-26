@@ -99,8 +99,8 @@ private struct PaletteProbe: View {
             let colors = ShelfColors(dark: dark, contrast: contrast, showBorders: contrast)
             for (name, foreground, background, minimum) in [
                 ("窗体正文", colors.ink, colors.surface, 4.5),
-                ("窗体顶栏", colors.ink, colors.toolbarSurface, 4.5),
-                ("顶栏与侧栏底色", colors.toolbarSurface, colors.container, 1.2),
+                ("操作栏文字", colors.ink, colors.container, 4.5),
+                ("分段选项文字", colors.primary, colors.panel, 4.5),
                 ("次要正文", colors.muted, colors.panel, 4.5),
                 ("侧栏文字", colors.muted, colors.container, 4.5),
                 ("主要按钮", colors.onPrimary, colors.primary, 4.5),
@@ -108,22 +108,32 @@ private struct PaletteProbe: View {
                 ("收藏与乐器", colors.onSecondaryContainer, colors.secondaryContainer, 4.5),
                 ("可恢复状态", colors.onTertiaryContainer, colors.tertiaryContainer, 4.5),
                 ("待确认状态", colors.onRoseContainer, colors.roseContainer, 4.5),
-                ("危险操作", colors.onError, colors.error, 4.5),
+                ("危险菜单操作", colors.error, colors.panel, 4.5),
                 ("次级操作", colors.primary, colors.container, 4.5),
                 ("侧栏选中", colors.onSidebarSelection, colors.sidebarSelection, 4.5),
                 ("表格选中", colors.onRowSelection, colors.rowSelection, 4.5),
                 ("错误提示", colors.onErrorContainer, colors.errorContainer, 4.5),
-                ("搜索提示", colors.muted, colors.containerHigh, 4.5),
-                ("弹层正文", colors.ink, colors.containerHigh, 4.5),
-                ("弹层次要正文", colors.muted, colors.containerHigh, 4.5),
-                ("搜索边界", colors.outline, colors.containerHigh, 3.0),
-                ("搜索焦点", colors.primary, colors.containerHigh, 3.0),
-                ("描边按钮边界", colors.outline, colors.panel, 3.0),
+                ("搜索提示", colors.muted, colors.container, 4.5),
+                ("实色菜单正文", colors.ink, colors.panel, 4.5),
+                ("分段选项次要文字", colors.muted, colors.containerHigh, 4.5),
+                ("搜索边界", colors.outline, colors.container, 3.0),
+                ("搜索焦点", colors.primary, colors.panel, 3.0),
+                ("增强对比度按钮边界", colors.outline, colors.panel, 3.0),
                 ("工作区控件边界", colors.outline, colors.surface, 3.0)
             ] {
                 let a = try luminance(foreground), b = try luminance(background)
                 #expect((max(a, b) + 0.05) / (min(a, b) + 0.05) >= minimum, "\(name) · dark=\(dark) · contrast=\(contrast)")
             }
         }
+    }
+}
+
+@Test func solidChromeFollowsAccessibilityPreferences() {
+    for dark in [true, false] {
+        let normal = ShelfColors(dark: dark, contrast: false, showBorders: false)
+        #expect(!normal.solidChrome)
+        #expect(ShelfColors(dark: dark, contrast: true, showBorders: false).solidChrome)
+        #expect(ShelfColors(dark: dark, contrast: false, showBorders: true).solidChrome)
+        #expect(ShelfColors(dark: dark, contrast: false, showBorders: false, reduceTransparency: true).solidChrome)
     }
 }

@@ -84,22 +84,22 @@ struct PluginRecognitionSheet: View {
                     let all = eligible.allSatisfy { model.isPluginSelected($0.item) }
                     Button(all ? "取消全选已确认" : "全选已确认") {
                         model.togglePluginSelection(eligible.map(\.item))
-                    }.buttonStyle(ShelfButtonStyle(.outlined, compact: true))
+                    }
                 }
                 Text("已选 \(selected) 项").shelfType(.label).foregroundStyle(colors.muted)
                 Spacer()
                 if isRunning {
                     Button("停止识别") { model.stopPluginRecognition() }
-                        .buttonStyle(ShelfButtonStyle(.outlined)).disabled(phase == .stopping)
+                        .disabled(phase == .stopping)
                 } else {
                     Button("完成") { model.dismissPluginRecognition(report, keepReport: false) }
-                        .buttonStyle(ShelfButtonStyle(.quiet))
                     Button(selected == 0 ? "归档所选" : "归档所选 \(selected) 项", systemImage: "archivebox") {
                         model.archivePlugins(in: report)
                     }
-                    .buttonStyle(ShelfButtonStyle(.filled)).disabled(selected == 0 || !model.canArchive)
+                    .buttonStyle(.borderedProminent).disabled(selected == 0 || !model.canArchive)
                 }
             }
+            .shelfSheetActions()
         }
         .frame(width: 650, height: 465)
         .interactiveDismissDisabled(isRunning)

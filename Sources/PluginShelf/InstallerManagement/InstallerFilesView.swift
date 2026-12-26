@@ -348,9 +348,7 @@ struct InstallerFilesView: View {
                 .help("将选中的归档项目移到系统废纸篓")
             }
         }
-        .padding(.leading, 14).padding(.trailing, 7).padding(.vertical, 6)
-        .frame(minHeight: 50)
-        .modifier(ShelfCard(toned: true))
+        .shelfActionBar()
     }
 }
 

@@ -57,9 +57,10 @@ struct InstallerIssueSheet: View {
             .frame(maxHeight: min(320, CGFloat(100 * notice.issues.count)))
             HStack {
                 Spacer()
-                Button("完成") { dismiss() }.buttonStyle(ShelfButtonStyle(.filled))
+                Button("完成") { dismiss() }.buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
             }
+            .shelfSheetActions()
         }
         .frame(width: 498)
     }
@@ -93,11 +94,11 @@ struct InstallerTrashConfirmationSheet: View {
             HStack {
                 Spacer()
                 Button("取消", role: .cancel) { dismiss() }
-                    .buttonStyle(ShelfButtonStyle(.outlined))
                     .keyboardShortcut(.cancelAction)
                 Button("移到废纸篓", role: .destructive) { model.confirmTrash(request) }
-                    .buttonStyle(ShelfButtonStyle(.destructive))
+                    .buttonStyle(.borderedProminent).tint(.red)
             }
+            .shelfSheetActions()
         }
         .frame(width: 460)
     }

@@ -1,6 +1,15 @@
 import RackCore
 import SwiftUI
 
+extension View {
+    func shelfSheetActions() -> some View {
+        buttonStyle(.bordered)
+            .controlSize(.large)
+            .tint(.blue)
+            .frame(minHeight: ShelfMetrics.actionHeight)
+    }
+}
+
 struct DeactivationSheet: View {
     @Environment(Model.self) private var m
     @Environment(\.shelfColors) private var colors
@@ -60,19 +69,22 @@ struct DeactivationSheet: View {
             HStack {
                 if plan.items.contains(where: { !$0.path.hasPrefix(m.layout.libraries[0].path + "/") }) {
                     Toggle("暂存时按需申请管理员授权", isOn: $authorizeMoves)
-                        .toggleStyle(.checkbox).shelfType(.label)
+                        .toggleStyle(.checkbox).controlSize(.regular).shelfType(.label)
                         .help("仅对本次操作生效。全机插件可能需要授权才能移入恢复区，删除前也会先暂存。")
                 }
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                    .buttonStyle(ShelfButtonStyle(.quiet))
-                Button(trashAfter ? "将 \(plan.items.count) 项移至废纸篓" : "停用 \(plan.items.count) 项",
-                       systemImage: trashAfter ? "trash" : "archivebox") {
+                Button("取消", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(role: trashAfter ? .destructive : nil) {
                     m.stage(plan, finder: authorizeMoves, trashAfter: trashAfter)
+                } label: {
+                    Label(trashAfter ? "将 \(plan.items.count) 项移至废纸篓" : "停用 \(plan.items.count) 项",
+                          systemImage: trashAfter ? "trash" : "archivebox")
                 }
-                .buttonStyle(ShelfButtonStyle(trashAfter ? .destructive : .filled))
+                .buttonStyle(.borderedProminent)
+                .tint(trashAfter ? Color.red : Color.blue)
                 .disabled(plan.items.isEmpty)
             }
+            .shelfSheetActions()
         }.frame(width: 670, height: 508)
     }
 
@@ -111,10 +123,10 @@ struct OrganizationSheet: View {
             HStack {
                 Spacer()
                 Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
-                    .buttonStyle(ShelfButtonStyle(.quiet))
                 Button("确认移动 \(plan.moves.count) 项", systemImage: "folder") { m.organize(plan) }
-                    .buttonStyle(ShelfButtonStyle(.filled)).disabled(plan.moves.isEmpty)
+                    .buttonStyle(.borderedProminent).disabled(plan.moves.isEmpty)
             }
+            .shelfSheetActions()
         }.frame(width: 770, height: 490)
     }
 }
@@ -144,21 +156,19 @@ struct ClassificationSheet: View {
                 }
                 ShelfFormField(title: "产品系列", prompt: item.plugin.metadata?.family ?? item.plugin.name, text: $family)
             }
-            .padding(15)
-            .modifier(ShelfCard())
+            .padding(.vertical, 15)
             HStack {
                 Button("恢复自动分类") { m.applyOverride(CatalogOverride(), path: item.id); dismiss() }
-                    .buttonStyle(ShelfButtonStyle(.quiet))
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                    .buttonStyle(ShelfButtonStyle(.quiet))
+                Button("取消", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存") {
                     m.applyOverride(CatalogOverride(vendor: vendor, kind: type, family: family), path: item.id)
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .buttonStyle(ShelfButtonStyle(.filled))
+                .buttonStyle(.borderedProminent)
             }
+            .shelfSheetActions()
         }
         .frame(width: 498)
         .onAppear {
@@ -196,13 +206,12 @@ struct FamilySheet: View {
             }.shelfList()
             HStack {
                 Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
-                    .buttonStyle(ShelfButtonStyle(.quiet))
                 Spacer()
                 Button("只看这个系列") { focusFamily(selectAll: false) }
-                    .buttonStyle(ShelfButtonStyle(.tonal))
                 Button("选择整组") { focusFamily(selectAll: true) }
-                    .buttonStyle(ShelfButtonStyle(.filled))
+                    .buttonStyle(.borderedProminent)
             }
+            .shelfSheetActions()
         }.frame(width: 685, height: 444)
     }
 
@@ -227,13 +236,13 @@ struct NameEntrySheet: View {
             ShelfFormField(title: field, prompt: field, text: $value, initiallyFocused: true)
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                    .buttonStyle(ShelfButtonStyle(.quiet))
+                Button("取消", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存") { save(value); dismiss() }
-                    .buttonStyle(ShelfButtonStyle(.filled))
+                    .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            .shelfSheetActions()
         }.frame(width: 454)
     }
 }
@@ -262,8 +271,9 @@ struct TextReport: View {
                 Text("\(filtered.count) 项").shelfType(.label).foregroundStyle(colors.muted)
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
-                    .buttonStyle(ShelfButtonStyle(.filled))
+                    .buttonStyle(.borderedProminent)
             }
+            .shelfSheetActions()
         }.frame(width: 704, height: 474)
     }
 }
@@ -299,11 +309,11 @@ struct RulesView: View {
             }.shelfList()
             HStack {
                 Button("添加保护路径…", systemImage: "folder.badge.plus") { m.chooseProtection() }
-                    .buttonStyle(ShelfButtonStyle(.tonal))
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
-                    .buttonStyle(ShelfButtonStyle(.filled))
+                    .buttonStyle(.borderedProminent)
             }
+            .shelfSheetActions()
         }.frame(width: 660, height: 414)
     }
 }
@@ -319,16 +329,10 @@ private struct ShelfFormField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).shelfType(.label).foregroundStyle(colors.ink)
-            TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(colors.muted))
-                .shelfType(.body).textFieldStyle(.plain).foregroundStyle(colors.ink)
+            TextField(title, text: $text, prompt: Text(prompt))
+                .textFieldStyle(.roundedBorder).controlSize(.large)
                 .focused($focused).accessibilityLabel(title)
-                .padding(.horizontal, 12).frame(height: ShelfMetrics.actionHeight)
-                .background {
-                    let shape = RoundedRectangle(cornerRadius: ShelfMetrics.insetRadius)
-                    shape.fill(colors.container)
-                    shape.strokeBorder(focused ? colors.primary : colors.controlOutline,
-                                       lineWidth: focused ? ShelfMetrics.focusedBorderWidth : colors.controlBorderWidth)
-                }
+                .frame(minHeight: ShelfMetrics.inputHeight)
         }
         .onAppear { if initiallyFocused { focused = true } }
     }

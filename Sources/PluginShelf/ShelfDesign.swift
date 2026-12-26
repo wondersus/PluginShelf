@@ -6,6 +6,9 @@ struct ShelfColors: Equatable {
     let dark: Bool
     let contrast: Bool
     let showBorders: Bool
+    var reduceTransparency = false
+
+    var solidChrome: Bool { reduceTransparency || contrast || showBorders }
 
     private func tone(_ light: UInt32, _ dark: UInt32) -> Color {
         let rgb = self.dark ? dark : light
@@ -14,23 +17,23 @@ struct ShelfColors: Equatable {
                      blue: Double(rgb & 255) / 255)
     }
 
-    var surface: Color { tone(0xF2F7FA, 0x10181F) }
-    var toolbarSurface: Color { tone(0xC5D9E6, 0x304B5B) }
-    var panel: Color { tone(0xFDFEFF, 0x19252E) }
-    var container: Color { tone(0xE5EFF5, 0x20313B) }
-    var containerHigh: Color { tone(0xDCE9F1, 0x293C48) }
-    var ink: Color { tone(0x132B39, 0xEDF5FA) }
+    // The hosted pages and their AppKit backing layers need the same resolved tones.
+    var surface: Color { tone(0xF6F7F9, 0x1C1D20) }
+    var panel: Color { tone(0xFFFFFF, 0x25262A) }
+    var container: Color { tone(0xEBEFF4, 0x292C31) }
+    var containerHigh: Color { tone(0xE5EAF0, 0x35383E) }
+    var ink: Color { tone(0x171B22, 0xF2F4F7) }
     var muted: Color {
-        contrast ? tone(0x203B4B, 0xE0F1FA) : tone(0x415966, 0xBFD3DF)
+        contrast ? tone(0x203B4B, 0xE0F1FA) : tone(0x505C6C, 0xBCC5D0)
     }
     var outline: Color { tone(0x5B7586, 0xA3BCCB) }
-    var divider: Color { contrast ? outline : tone(0xCFDEE7, 0x3B515D) }
-    var controlOutline: Color { showBorders ? outline : tone(0xAEC7D6, 0x4A6575) }
+    var divider: Color { contrast ? outline : tone(0xD7DCE3, 0x474B52) }
+    var controlOutline: Color { showBorders ? outline : tone(0xC3CAD3, 0x585F67) }
     var controlBorderWidth: CGFloat { showBorders ? ShelfMetrics.accessibleBorderWidth : ShelfMetrics.borderWidth }
 
-    var primary: Color { tone(0x006398, 0x8ACFFD) }
+    var primary: Color { tone(0x0063BC, 0x86C6FF) }
     var onPrimary: Color { tone(0xFFFFFF, 0x003451) }
-    var primaryContainer: Color { tone(0xBFE5FF, 0x164F70) }
+    var primaryContainer: Color { tone(0xD6EAFE, 0x174D77) }
     var onPrimaryContainer: Color { tone(0x003552, 0xD6EFFF) }
     var secondaryContainer: Color { tone(0xFFE3AC, 0x57401B) }
     var onSecondaryContainer: Color { tone(0x603A00, 0xFFE2AA) }
@@ -38,12 +41,11 @@ struct ShelfColors: Equatable {
     var onTertiaryContainer: Color { tone(0x2C4924, 0xD2EBC2) }
     var roseContainer: Color { tone(0xF5DDEA, 0x503444) }
     var onRoseContainer: Color { tone(0x60354C, 0xFFD9EA) }
-    var sidebarSelection: Color { primaryContainer }
+    var sidebarSelection: Color { tone(0xCBE4FC, 0x254E6B) }
     var onSidebarSelection: Color { onPrimaryContainer }
-    var rowSelection: Color { tone(0xD4EAF9, 0x234962) }
+    var rowSelection: Color { tone(0xD8EAFF, 0x23496C) }
     var onRowSelection: Color { tone(0x12394F, 0xE0F2FF) }
     var error: Color { tone(0xA02E43, 0xFFB2BE) }
-    var onError: Color { tone(0xFFFFFF, 0x560B29) }
     var errorContainer: Color { tone(0xFFE3E7, 0x552A3B) }
     var onErrorContainer: Color { tone(0x78273E, 0xFFD7E0) }
 
@@ -77,18 +79,19 @@ extension EnvironmentValues {
         #if SHELF_MACOS27_SDK
         if #available(macOS 27, *) { showBorders = showBorders || accessibilityShowBorders }
         #endif
-        return ShelfColors(dark: colorScheme == .dark, contrast: highContrast, showBorders: showBorders)
+        return ShelfColors(dark: colorScheme == .dark, contrast: highContrast, showBorders: showBorders,
+                           reduceTransparency: accessibilityReduceTransparency)
     }
 }
 
 enum ShelfMetrics {
     static let margin: CGFloat = 22
     static let gap: CGFloat = 12
-    static let cardRadius: CGFloat = 18
-    static let insetRadius: CGFloat = 12
-    static let inputHeight: CGFloat = 42
-    static let actionHeight: CGFloat = 38
-    static let compactHeight: CGFloat = 34
+    static let cardRadius: CGFloat = 14
+    static let insetRadius: CGFloat = 10
+    static let inputHeight: CGFloat = 34
+    static let actionHeight: CGFloat = 34
+    static let compactHeight: CGFloat = 30
 
     static let borderWidth: CGFloat = 1
     static let accessibleBorderWidth: CGFloat = 2
@@ -104,7 +107,7 @@ private enum ShelfStateLayer {
 }
 
 struct ShelfButtonStyle: ButtonStyle {
-    enum Emphasis { case filled, tonal, outlined, quiet, destructive, menu, activeMenu }
+    enum Emphasis { case filled, tonal, outlined, quiet, menu, activeMenu }
     let emphasis: Emphasis
     var compact: Bool
     var iconOnly: Bool
@@ -132,16 +135,14 @@ struct ShelfButtonStyle: ButtonStyle {
         var body: some View {
             let height = compact ? ShelfMetrics.compactHeight : ShelfMetrics.actionHeight
             let pressed = configuration.isPressed && isEnabled
-            let isMenu = emphasis == .menu || emphasis == .activeMenu
-            let radius: CGFloat = isMenu ? 10 : height / 2
-            let shape = RoundedRectangle(cornerRadius: pressed && !reduceMotion ? 8 : radius, style: .circular)
+            let shape = Capsule()
             let hasBorder = colors.showBorders || emphasis == .outlined
             let highlight = ShelfStateLayer.opacity(enabled: isEnabled, pressed: pressed, hovered: hovered)
             configuration.label
                 .shelfType(compact ? .label : .control)
-                .foregroundStyle(isEnabled ? foreground : colors.muted.opacity(0.64))
+                .foregroundStyle(isEnabled ? foreground : colors.muted.opacity(colors.contrast ? 1 : 0.7))
                 .lineLimit(1)
-                .padding(.horizontal, iconOnly ? 0 : compact ? 11 : 15)
+                .padding(.horizontal, iconOnly ? 0 : compact ? 10 : 14)
                 .frame(minWidth: height, minHeight: height)
                 .background {
                     ZStack {
@@ -149,7 +150,7 @@ struct ShelfButtonStyle: ButtonStyle {
                         shape.fill(foreground.opacity(highlight))
                             .animation(reduceMotion ? nil : ShelfMotion.effects, value: hovered)
                         if isEnabled && hasBorder {
-                            shape.strokeBorder(colors.outline,
+                            shape.strokeBorder(colors.controlOutline,
                                                lineWidth: colors.controlBorderWidth)
                         }
                     }
@@ -157,15 +158,15 @@ struct ShelfButtonStyle: ButtonStyle {
                     .animation(reduceMotion ? nil : ShelfMotion.effects, value: emphasis == .activeMenu)
                     .animation(reduceMotion ? nil : pressed ? ShelfMotion.press : ShelfMotion.spatial, value: pressed)
                 }
-                .contentShape(RoundedRectangle(cornerRadius: radius, style: .circular))
+                .contentShape(shape)
                 .onHover { hovered = $0 }
         }
 
         private var foreground: Color {
             switch emphasis {
             case .filled: return colors.onPrimary
-            case .tonal, .activeMenu: return colors.onPrimaryContainer
-            case .destructive: return colors.onError
+            case .tonal: return colors.primary
+            case .activeMenu: return colors.onPrimaryContainer
             case .outlined, .quiet: return colors.primary
             case .menu: return colors.ink
             }
@@ -174,17 +175,18 @@ struct ShelfButtonStyle: ButtonStyle {
         private var background: Color {
             switch emphasis {
             case .filled: return colors.primary
-            case .tonal, .activeMenu: return colors.primaryContainer
+            case .tonal: return colors.primary.opacity(colors.dark ? 0.15 : 0.10)
+            case .activeMenu: return colors.primaryContainer
             case .outlined: return colors.panel
             case .quiet: return .clear
-            case .destructive: return colors.error
-            case .menu: return colors.containerHigh
+            case .menu: return colors.ink.opacity(colors.dark ? 0.09 : 0.06)
             }
         }
     }
 }
 
 struct ShelfChoices<Value: Hashable>: View {
+    @Environment(\.shelfColors) private var colors
     @Binding var selection: Value
     let label: String
     let choices: [(String, Value)]
@@ -213,6 +215,8 @@ struct ShelfChoices<Value: Hashable>: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
+        .padding(2)
+        .background(colors.containerHigh, in: Capsule())
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
     }
@@ -249,7 +253,7 @@ private struct ShelfChoiceStyle: ButtonStyle {
             .shelfType(.label)
             .foregroundStyle(.clear)
             .padding(.horizontal, 16)
-            .frame(minWidth: ShelfMetrics.compactHeight, minHeight: ShelfMetrics.compactHeight)
+            .frame(minWidth: ShelfMetrics.compactHeight, minHeight: ShelfMetrics.compactHeight - 4)
             .anchorPreference(key: ChoiceBounds.self, value: .bounds) {
                 [.init(anchor: $0, title: title, selected: selected, pressed: pressed && !reduceMotion,
                        highlight: highlight)]
@@ -289,6 +293,7 @@ struct ShelfAdaptiveChoices<Value: Hashable>: View {
 struct ShelfSearchField: View {
     @Environment(\.shelfColors) private var colors
     @Environment(\.shelfReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var activeState
     @FocusState private var editing: Bool
     @State private var selection: TextSelection?
     @Binding var text: String
@@ -298,11 +303,12 @@ struct ShelfSearchField: View {
     var focusRequest: Binding<UUID?>? = nil
 
     var body: some View {
-        let shape = Capsule(style: .circular)
+        let shape = RoundedRectangle(cornerRadius: ShelfMetrics.insetRadius, style: .continuous)
+        let focused = editing && activeState != .inactive
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium))
-                .foregroundStyle(editing ? colors.primary : colors.muted)
-                .animation(reduceMotion ? nil : ShelfMotion.effects, value: editing)
+                .foregroundStyle(focused ? colors.primary : colors.muted)
+                .animation(reduceMotion ? nil : ShelfMotion.effects, value: focused)
                 .accessibilityHidden(true)
             TextField("", text: $text, selection: $selection, prompt: Text(prompt).foregroundStyle(colors.muted))
                 .textFieldStyle(.plain)
@@ -334,16 +340,16 @@ struct ShelfSearchField: View {
                 .frame(width: ShelfMetrics.compactHeight, height: ShelfMetrics.compactHeight)
             }
         }
-        .padding(.leading, 15)
-        .padding(.trailing, 10)
+        .padding(.leading, 10)
+        .padding(.trailing, 5)
         .frame(height: ShelfMetrics.inputHeight)
         .background {
             ZStack {
-                shape.fill(editing ? colors.panel : colors.containerHigh)
-                shape.strokeBorder(editing ? colors.primary : colors.showBorders ? colors.outline : .clear,
-                                   lineWidth: editing ? ShelfMetrics.focusedBorderWidth : colors.controlBorderWidth)
+                shape.fill(focused ? colors.panel : colors.container)
+                shape.strokeBorder(focused ? colors.primary : colors.showBorders ? colors.outline : .clear,
+                                   lineWidth: focused ? ShelfMetrics.focusedBorderWidth : colors.controlBorderWidth)
             }
-            .animation(reduceMotion ? nil : ShelfMotion.effects, value: editing)
+            .animation(reduceMotion ? nil : ShelfMotion.effects, value: focused)
         }
         .onChange(of: focusRequest?.wrappedValue, initial: true) { _, request in
             guard request != nil else { return }
@@ -375,9 +381,8 @@ struct ShelfCard: ViewModifier {
             .background(toned ? colors.container : colors.panel, in: shape)
             .clipShape(shape)
             .overlay {
-                if !toned || colors.showBorders {
-                    shape.strokeBorder(colors.showBorders ? colors.outline : colors.divider.opacity(0.62),
-                                       lineWidth: colors.controlBorderWidth).allowsHitTesting(false)
+                if colors.showBorders {
+                    shape.strokeBorder(colors.outline, lineWidth: colors.controlBorderWidth).allowsHitTesting(false)
                 }
             }
     }
@@ -435,8 +440,8 @@ struct ShelfMark: View {
         }
         .frame(width: 29, height: 18)
         .background(colors.brandMetal, in: RoundedRectangle(cornerRadius: 5))
-        .frame(width: 38, height: 38)
-        .background(colors.brandBacking, in: RoundedRectangle(cornerRadius: 12))
+        .frame(width: 34, height: 34)
+        .background(colors.brandBacking, in: RoundedRectangle(cornerRadius: 10))
         .accessibilityHidden(true)
     }
 }
@@ -454,25 +459,6 @@ struct ShelfBadge: View {
     }
 }
 
-private struct ShelfRosette: Shape {
-    func path(in rect: CGRect) -> Path {
-        let step = CGFloat.pi / 10
-        let radius = min(rect.width, rect.height) * 0.5
-        func point(_ index: Int, scale: CGFloat) -> CGPoint {
-            let angle = CGFloat(index) * step
-            return CGPoint(x: rect.midX + cos(angle) * radius * scale,
-                           y: rect.midY + sin(angle) * radius * scale)
-        }
-        return Path { path in
-            path.move(to: point(-1, scale: 0.92))
-            for index in 0..<10 {
-                path.addQuadCurve(to: point(index * 2 + 1, scale: 0.92), control: point(index * 2, scale: 1.12))
-            }
-            path.closeSubpath()
-        }
-    }
-}
-
 struct ShelfEmptyState: View {
     @Environment(\.shelfColors) private var colors
     let title: String
@@ -482,10 +468,9 @@ struct ShelfEmptyState: View {
     var body: some View {
         VStack(spacing: 10) {
             Image(systemName: symbol)
-                .font(.system(size: description == nil ? 21 : 26, weight: .medium))
-                .foregroundStyle(colors.onPrimaryContainer)
-                .frame(width: description == nil ? 52 : 68, height: description == nil ? 52 : 68)
-                .background(colors.primaryContainer, in: ShelfRosette())
+                .font(.system(size: description == nil ? 30 : 36, weight: .regular))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(colors.muted)
                 .accessibilityHidden(true)
             Text(title).shelfType(.title).foregroundStyle(colors.ink)
             if let description {
@@ -500,7 +485,6 @@ struct ShelfEmptyState: View {
 }
 
 struct ShelfSheet<Content: View>: View {
-    @Environment(\.shelfColors) private var colors
     let title: String
     var subtitle: String?
     var onClose: (() -> Void)? = nil
@@ -513,7 +497,9 @@ struct ShelfSheet<Content: View>: View {
                     ShelfHeading(title: title, subtitle: subtitle, modal: true)
                     Button("关闭", systemImage: "xmark", action: onClose)
                         .labelStyle(.iconOnly)
-                        .buttonStyle(ShelfButtonStyle(.quiet, compact: true, iconOnly: true))
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.circle)
+                        .frame(width: ShelfMetrics.compactHeight, height: ShelfMetrics.compactHeight)
                         .keyboardShortcut(.cancelAction)
                         .help("关闭窗口")
                 }
@@ -523,9 +509,8 @@ struct ShelfSheet<Content: View>: View {
             content()
         }
         .padding(ShelfMetrics.margin)
-        .background(colors.surface)
         .shelfType(.body)
-        .tint(colors.primary)
+        .tint(.accentColor)
     }
 }
 

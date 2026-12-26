@@ -132,7 +132,12 @@ struct HostVisibilitySheet: View {
                         }
                     }.shelfList()
                 }
-                HStack { Spacer(); Button("完成") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(ShelfButtonStyle(.filled)) }
+                HStack {
+                    Spacer()
+                    Button("完成") { dismiss() }
+                        .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                }
+                .shelfSheetActions()
             } else if let plan = m.hostPlan {
                 List {
                     Section("宿主扫描目录") {
@@ -172,10 +177,11 @@ struct HostVisibilitySheet: View {
                     .shelfType(.supporting).foregroundStyle(colors.muted)
                 HStack {
                     Spacer()
-                    Button("取消") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(ShelfButtonStyle(.quiet))
+                    Button("取消", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                     Button("隐藏 \(plan.count) 项", systemImage: "eye.slash") { m.changeHostVisibility(restoring: false) }
-                        .buttonStyle(ShelfButtonStyle(.filled)).disabled(plan.count == 0)
+                        .buttonStyle(.borderedProminent).disabled(plan.count == 0)
                 }
+                .shelfSheetActions()
             } else {
                 Spacer()
                 ProgressView(m.busy ?? "正在检查插件").frame(maxWidth: .infinity)
@@ -188,6 +194,7 @@ struct HostVisibilitySheet: View {
                         Button("停止后续项目") { m.cancelWork() }
                     }
                 }
+                .shelfSheetActions()
             }
         }
         .frame(width: 660, height: 500)
