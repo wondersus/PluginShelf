@@ -2,7 +2,8 @@ import SwiftUI
 
 extension View {
     func shelfActionBar() -> some View {
-        padding(.leading, 16)
+        environment(\.shelfSharesSurface, true)
+            .padding(.leading, 16)
             .padding(.trailing, 6)
             .padding(.vertical, 6)
             .frame(minHeight: 46)

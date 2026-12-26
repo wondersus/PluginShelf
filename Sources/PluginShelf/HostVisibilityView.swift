@@ -135,7 +135,7 @@ struct HostVisibilitySheet: View {
                 HStack {
                     Spacer()
                     Button("完成") { dismiss() }
-                        .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction).shelfDialogButton(prominent: true)
                 }
                 .shelfSheetActions()
             } else if let plan = m.hostPlan {
@@ -179,7 +179,7 @@ struct HostVisibilitySheet: View {
                     Spacer()
                     Button("取消", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                     Button("隐藏 \(plan.count) 项", systemImage: "eye.slash") { m.changeHostVisibility(restoring: false) }
-                        .buttonStyle(.borderedProminent).disabled(plan.count == 0)
+                        .shelfDialogButton(prominent: true).disabled(plan.count == 0)
                 }
                 .shelfSheetActions()
             } else {

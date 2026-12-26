@@ -3,7 +3,8 @@ import SwiftUI
 
 extension View {
     func shelfSheetActions() -> some View {
-        buttonStyle(.bordered)
+        shelfDialogButton()
+            .shelfGlassGroup()
             .controlSize(.large)
             .tint(.blue)
             .frame(minHeight: ShelfMetrics.actionHeight)
@@ -80,7 +81,7 @@ struct DeactivationSheet: View {
                     Label(trashAfter ? "将 \(plan.items.count) 项移至废纸篓" : "停用 \(plan.items.count) 项",
                           systemImage: trashAfter ? "trash" : "archivebox")
                 }
-                .buttonStyle(.borderedProminent)
+                .shelfDialogButton(prominent: true)
                 .tint(trashAfter ? Color.red : Color.blue)
                 .disabled(plan.items.isEmpty)
             }
@@ -124,7 +125,7 @@ struct OrganizationSheet: View {
                 Spacer()
                 Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("确认移动 \(plan.moves.count) 项", systemImage: "folder") { m.organize(plan) }
-                    .buttonStyle(.borderedProminent).disabled(plan.moves.isEmpty)
+                    .shelfDialogButton(prominent: true).disabled(plan.moves.isEmpty)
             }
             .shelfSheetActions()
         }.frame(width: 770, height: 490)
@@ -166,7 +167,7 @@ struct ClassificationSheet: View {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
+                .shelfDialogButton(prominent: true)
             }
             .shelfSheetActions()
         }
@@ -209,7 +210,7 @@ struct FamilySheet: View {
                 Spacer()
                 Button("只看这个系列") { focusFamily(selectAll: false) }
                 Button("选择整组") { focusFamily(selectAll: true) }
-                    .buttonStyle(.borderedProminent)
+                    .shelfDialogButton(prominent: true)
             }
             .shelfSheetActions()
         }.frame(width: 685, height: 444)
@@ -238,7 +239,7 @@ struct NameEntrySheet: View {
                 Spacer()
                 Button("取消", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存") { save(value); dismiss() }
-                    .buttonStyle(.borderedProminent)
+                    .shelfDialogButton(prominent: true)
                     .keyboardShortcut(.defaultAction)
                     .disabled(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -271,7 +272,7 @@ struct TextReport: View {
                 Text("\(filtered.count) 项").shelfType(.label).foregroundStyle(colors.muted)
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
-                    .buttonStyle(.borderedProminent)
+                    .shelfDialogButton(prominent: true)
             }
             .shelfSheetActions()
         }.frame(width: 704, height: 474)
@@ -311,7 +312,7 @@ struct RulesView: View {
                 Button("添加保护路径…", systemImage: "folder.badge.plus") { m.chooseProtection() }
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
-                    .buttonStyle(.borderedProminent)
+                    .shelfDialogButton(prominent: true)
             }
             .shelfSheetActions()
         }.frame(width: 660, height: 414)

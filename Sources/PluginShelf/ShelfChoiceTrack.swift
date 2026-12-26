@@ -169,7 +169,8 @@ struct ShelfChoiceTrack: NSViewRepresentable {
                     if slot.selected { set(shape, on: selection, duration: duration) }
                 }
                 if !sameLayout || previous[i].highlight != slot.highlight {
-                    tint(surface, base: colors.containerHigh, ink: colors.muted,
+                    tint(surface, base: colors.usesControlGlass ? colors.muted.opacity(0) : colors.containerHigh,
+                         ink: colors.muted,
                          highlight: slot.highlight, animated: continuous)
                 }
                 if !previous.indices.contains(i) || previous[i].title != slot.title {

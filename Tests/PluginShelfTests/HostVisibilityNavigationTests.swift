@@ -47,7 +47,7 @@ func hostVisibilityFromFilteredLibraryAndRestoreAfterRelaunch() async throws {
     let window = open(model)
     defer { window.close() }
     try await Task.sleep(for: .milliseconds(350))
-    try pressFixtureButton("对宿主隐藏全部插件", in: window)
+    try await pressFixtureButton("对宿主隐藏全部插件", in: window)
     try await settle { window.attachedSheet != nil && model.hostPlan?.count == 2 && model.busy == nil }
     model.configureHostRoots([custom.path])
     try await settle { model.hostPlan?.count == 3 && model.busy == nil }
@@ -59,11 +59,11 @@ func hostVisibilityFromFilteredLibraryAndRestoreAfterRelaunch() async throws {
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         try bitmap.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("host-visibility.png"))
     }
-    try pressFixtureButton("隐藏3项", in: sheet)
+    try await pressFixtureButton("隐藏3项", in: sheet)
     try await settle { model.hostResult != nil && model.busy == nil }
     #expect(model.hostBatch?.hostRecoveryCount == 3)
     #expect(files.allSatisfy { !fm.fileExists(atPath: $0.path) })
-    try pressFixtureButton("完成", in: sheet)
+    try await pressFixtureButton("完成", in: sheet)
     try await settle { window.attachedSheet == nil }
     window.orderOut(nil)
 
@@ -74,7 +74,7 @@ func hostVisibilityFromFilteredLibraryAndRestoreAfterRelaunch() async throws {
     let second = open(reopened)
     defer { second.close() }
     try await Task.sleep(for: .milliseconds(300))
-    try pressFixtureButton("恢复宿主可见", in: second)
+    try await pressFixtureButton("恢复宿主可见", in: second)
     try await settle { reopened.hostResult != nil && reopened.busy == nil }
     #expect(reopened.hostBatch == nil && reopened.hostResult?.details.isEmpty == true)
     for file in files { #expect(try Data(contentsOf: file) == Data(file.lastPathComponent.utf8)) }

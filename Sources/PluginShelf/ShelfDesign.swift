@@ -125,6 +125,7 @@ struct ShelfButtonStyle: ButtonStyle {
     private struct Face: View {
         @Environment(\.shelfColors) private var colors
         @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.shelfSharesSurface) private var sharesSurface
         @Environment(\.shelfReduceMotion) private var reduceMotion
         @State private var hovered = false
         let configuration: ButtonStyleConfiguration
@@ -136,6 +137,7 @@ struct ShelfButtonStyle: ButtonStyle {
             let height = compact ? ShelfMetrics.compactHeight : ShelfMetrics.actionHeight
             let pressed = configuration.isPressed && isEnabled
             let shape = Capsule()
+            let glass = colors.usesControlGlass && !sharesSurface && emphasis != .quiet && isEnabled
             let hasBorder = colors.showBorders || emphasis == .outlined
             let highlight = ShelfStateLayer.opacity(enabled: isEnabled, pressed: pressed, hovered: hovered)
             configuration.label
@@ -145,21 +147,34 @@ struct ShelfButtonStyle: ButtonStyle {
                 .padding(.horizontal, iconOnly ? 0 : compact ? 10 : 14)
                 .frame(minWidth: height, minHeight: height)
                 .background {
-                    ZStack {
-                        shape.fill(isEnabled ? background : emphasis == .quiet ? .clear : colors.containerHigh)
-                        shape.fill(foreground.opacity(highlight))
-                            .animation(reduceMotion ? nil : ShelfMotion.effects, value: hovered)
-                        if isEnabled && hasBorder {
-                            shape.strokeBorder(colors.controlOutline,
-                                               lineWidth: colors.controlBorderWidth)
+                    if glass {
+                        if reduceMotion { shape.fill(foreground.opacity(highlight)) }
+                    } else {
+                        ZStack {
+                            shape.fill(isEnabled ? background : emphasis == .quiet ? .clear : colors.containerHigh)
+                            shape.fill(foreground.opacity(highlight))
+                                .animation(reduceMotion ? nil : ShelfMotion.effects, value: hovered)
+                            if isEnabled && hasBorder {
+                                shape.strokeBorder(colors.controlOutline, lineWidth: colors.controlBorderWidth)
+                            }
                         }
+                        .scaleEffect(pressed && !reduceMotion ? 0.97 : 1)
+                        .animation(reduceMotion ? nil : ShelfMotion.effects, value: emphasis == .activeMenu)
+                        .animation(reduceMotion ? nil : pressed ? ShelfMotion.press : ShelfMotion.spatial, value: pressed)
                     }
-                    .scaleEffect(pressed && !reduceMotion ? 0.97 : 1)
-                    .animation(reduceMotion ? nil : ShelfMotion.effects, value: emphasis == .activeMenu)
-                    .animation(reduceMotion ? nil : pressed ? ShelfMotion.press : ShelfMotion.spatial, value: pressed)
                 }
+                .shelfControlGlass(glass, tint: glassTint, interactive: !reduceMotion)
                 .contentShape(shape)
                 .onHover { hovered = $0 }
+        }
+
+        private var glassTint: Color? {
+            switch emphasis {
+            case .filled: return colors.primary
+            case .activeMenu: return colors.primary.opacity(0.27)
+            case .tonal: return colors.primary.opacity(0.13)
+            case .outlined, .menu, .quiet: return nil
+            }
         }
 
         private var foreground: Color {
@@ -216,7 +231,8 @@ struct ShelfChoices<Value: Hashable>: View {
             .accessibilityHidden(true)
         }
         .padding(2)
-        .background(colors.containerHigh, in: Capsule())
+        .background(colors.usesControlGlass ? Color.clear : colors.containerHigh, in: Capsule())
+        .shelfControlGlass(colors.usesControlGlass)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
     }
@@ -497,7 +513,7 @@ struct ShelfSheet<Content: View>: View {
                     ShelfHeading(title: title, subtitle: subtitle, modal: true)
                     Button("关闭", systemImage: "xmark", action: onClose)
                         .labelStyle(.iconOnly)
-                        .buttonStyle(.bordered)
+                        .shelfDialogButton()
                         .buttonBorderShape(.circle)
                         .frame(width: ShelfMetrics.compactHeight, height: ShelfMetrics.compactHeight)
                         .keyboardShortcut(.cancelAction)

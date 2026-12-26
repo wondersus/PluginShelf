@@ -132,8 +132,22 @@ private struct PaletteProbe: View {
     for dark in [true, false] {
         let normal = ShelfColors(dark: dark, contrast: false, showBorders: false)
         #expect(!normal.solidChrome)
-        #expect(ShelfColors(dark: dark, contrast: true, showBorders: false).solidChrome)
-        #expect(ShelfColors(dark: dark, contrast: false, showBorders: true).solidChrome)
-        #expect(ShelfColors(dark: dark, contrast: false, showBorders: false, reduceTransparency: true).solidChrome)
+        #if canImport(SwiftUI, _version: 7.0)
+        if #available(macOS 26, *) {
+            #expect(normal.usesControlGlass)
+        } else {
+            #expect(!normal.usesControlGlass)
+        }
+        #else
+        #expect(!normal.usesControlGlass)
+        #endif
+        for accessible in [
+            ShelfColors(dark: dark, contrast: true, showBorders: false),
+            ShelfColors(dark: dark, contrast: false, showBorders: true),
+            ShelfColors(dark: dark, contrast: false, showBorders: false, reduceTransparency: true)
+        ] {
+            #expect(accessible.solidChrome)
+            #expect(!accessible.usesControlGlass)
+        }
     }
 }

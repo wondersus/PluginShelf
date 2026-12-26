@@ -117,7 +117,7 @@ func sidebarBackgroundTracksAllDestinationsAndProgrammaticNavigation() async thr
     try await Task.sleep(for: .milliseconds(260))
     try await verify(.receipts, dark: true, snapshotName: "sidebar-receipts-dark.png")
 
-    let installerButton = try fixtureButtonPoint(Page.installers.rawValue, in: window, leading: 174)
+    let installerButton = try await fixtureButtonPoint(Page.installers.rawValue, in: window, leading: 174)
     let outsideSidebar = NSPoint(x: installerButton.x + 230, y: installerButton.y)
     func sendMouse(_ type: NSEvent.EventType, at point: NSPoint) throws {
         let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
@@ -142,7 +142,7 @@ func sidebarBackgroundTracksAllDestinationsAndProgrammaticNavigation() async thr
     try await verify(.receipts, dark: true)
 
     for page in [Page.installers, .vault, .snapshots, .library, .receipts] {
-        try pressFixtureButton(page.rawValue, in: window, leading: 174)
+        try await pressFixtureButton(page.rawValue, in: window, leading: 174)
         try await Task.sleep(for: .milliseconds(250))
         try await verify(page, dark: true)
     }

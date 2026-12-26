@@ -12,6 +12,7 @@
 
 - [PluginShelfApp](../../Sources/PluginShelf/PluginShelfApp.swift) 创建窗口、环境和菜单命令。先查它能判断命令由工具栏、当前页面还是系统菜单发起。窗口本身保留系统的缩放、分栏和快捷键语义。
 - [ShelfDesign](../../Sources/PluginShelf/ShelfDesign.swift) 定义颜色角色、形状、按钮和分段控件等共用元素。[ShelfAppearance](../../Sources/PluginShelf/ShelfAppearance.swift) 处理外观选择和存储。[ShelfTypography](../../Sources/PluginShelf/ShelfTypography.swift) 管理字体回退。
+- [ShelfGlass](../../Sources/PluginShelf/ShelfGlass.swift) 统一控件材质。相邻的独立按钮用 `shelfGlassGroup()` 分组。侧栏和底栏通过 `shelfSharesSurface` 共用外层材质。分段控件只给整条轨道加玻璃，选区和悬停仍由原有图层处理。弹窗用 `shelfDialogButton` 保留按钮角色与键盘操作。低版本系统或需要实色边界时使用原有底色与标准按钮。
 - [ShelfNativeTable](../../Sources/PluginShelf/ShelfNativeTable.swift) 将行模型接到 AppKit 表格。[ShelfRowSelection](../../Sources/PluginShelf/ShelfRowSelection.swift) 管理选择的显示。[ShelfTableSort](../../Sources/PluginShelf/ShelfTableSort.swift) 关联表头与排序。
 - [ShelfChoiceTrack](../../Sources/PluginShelf/ShelfChoiceTrack.swift) 接收每一格的坐标和状态，绘制可中断的格式切换效果。[ShelfDropdown](../../Sources/PluginShelf/ShelfDropdown.swift) 管理屏幕上的临时面板与键盘导航。
 - [ShelfPageViewport](../../Sources/PluginShelf/ShelfPageViewport.swift) 管理页面的原生宿主和几何变化。[ShelfMotion](../../Sources/PluginShelf/ShelfMotion.swift) 集中常用时间参数和到达效果。

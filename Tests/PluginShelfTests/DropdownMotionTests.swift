@@ -194,6 +194,7 @@ private struct DropdownFixture: View {
             Button("其他控件") { state.outsidePresses += 1 }
                 .position(x: bounds.size.width - 76, y: 38)
         }
+        .shelfGlassGroup()
         .environment(\.shelfMotionOverride, state.reduceMotion)
     }
 

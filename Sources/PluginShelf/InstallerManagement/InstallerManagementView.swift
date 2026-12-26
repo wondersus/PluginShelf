@@ -31,6 +31,7 @@ struct InstallerManagementView: View {
                 .help(model.activeRecognition != nil || model.hiddenRecognitionReport != nil
                       ? "重新打开识别窗口" : "检查管理目录与归档中的所有安装包，包含磁盘映像")
             }
+            .shelfGlassGroup()
             HStack(spacing: 8) {
                 Label("管理目录", systemImage: "folder")
                     .shelfType(.label)

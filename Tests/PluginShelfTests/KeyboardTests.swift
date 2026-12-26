@@ -68,6 +68,7 @@ func librarySearchPreservesMarkedTextAcrossFocusRequestsAndReflow() async throws
     let selection = editor.selectedRange()
 
     for width: CGFloat in [640, 960] {
+        window.appearance = NSAppearance(named: width < 700 ? .darkAqua : .aqua)
         window.setContentSize(NSSize(width: width, height: 560))
         model.focusLibrarySearch()
         for _ in 0..<50 where model.librarySearchRequest != nil { try await Task.sleep(for: .milliseconds(10)) }

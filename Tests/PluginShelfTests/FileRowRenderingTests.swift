@@ -201,13 +201,13 @@ func fileRowsKeepVisibleSelectionAndCenteredText() async throws {
     model.page = .vault
     try await Task.sleep(for: .milliseconds(260))
     let recovery = try table()
-    try pressFixtureButton("全选可恢复项", in: window)
+    try await pressFixtureButton("全选可恢复项", in: window)
     try await Task.sleep(for: .milliseconds(180))
     try check(recovery, selected: [0, 1], scenario: "vault-light", dark: false)
     window.appearance = NSAppearance(named: .darkAqua)
     try await Task.sleep(for: .milliseconds(180))
     try check(recovery, selected: [0, 1], scenario: "vault-dark", dark: true)
-    try pressFixtureButton("取消全选", in: window)
+    try await pressFixtureButton("取消全选", in: window)
     try await Task.sleep(for: .milliseconds(180))
     try check(recovery, selected: [], scenario: "vault-clear-dark", dark: true)
 

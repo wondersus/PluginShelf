@@ -18,7 +18,7 @@ struct InstallerFilesView: View {
             let inspectorWidth = min(272, max(202, geometry.size.width * 0.30))
             let inspectorSpace = showInspector ? inspectorWidth + ShelfMetrics.gap : 0
             VStack(alignment: .leading, spacing: ShelfMetrics.gap) {
-                commandBar
+                commandBar.shelfGlassGroup()
                 fileTable(rows, compact: geometry.size.width - inspectorSpace < 470)
                     .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.trailing, inspectorSpace)
@@ -495,6 +495,7 @@ private struct InstallerFileInspector: View {
                     .disabled(model.busy != nil || model.snapshot?.journalWarning != nil)
                 }
             }
+            .shelfGlassGroup()
         }
     }
 

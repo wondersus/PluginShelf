@@ -239,6 +239,7 @@ private struct ShelfWindow: View, Equatable {
         let actions = ShelfPageActions(model: m, installers: installers)
         NavigationSplitView {
             sidebar
+                .environment(\.shelfSharesSurface, true)
                 .background {
                     if colors.solidChrome {
                         Color(nsColor: .windowBackgroundColor).ignoresSafeArea(.container, edges: .vertical)

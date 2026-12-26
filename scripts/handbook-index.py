@@ -41,7 +41,7 @@ ROUTES = (
     ("installers", "检查嵌套压缩包、ZIP64 和 PKG 载荷", "ZipInstaller.swift PackageArchiveMetadata.swift NativeArchiveInstaller.swift", "InstallerArchiveRecognitionTests.swift ZipInstallerTests.swift"),
     ("installers", "更换管理目录，归档、撤销或删除安装包", "ManagedInstallerFolder.swift ShelfStore.swift ShelfModel.swift", "ManagedFolderTests.swift ShelfStoreTests.swift"),
     ("interface", "侧栏点击、开合、焦点和切页卡顿", "ShelfSidebarNavigation.swift ShelfSidebarToggle.swift ShelfPageViewport.swift", "SidebarSelectionTests.swift MotionTests.swift NavigationDataTests.swift"),
-    ("interface", "明暗主题、玻璃操作栏、下拉菜单和分段悬停动画", "ShelfDesign.swift ShelfActionBar.swift ShelfDropdown.swift ShelfChoiceTrack.swift ShelfMotion.swift", "AppearanceIntegrationTests.swift DropdownMotionTests.swift MotionTests.swift"),
+    ("interface", "明暗主题、玻璃按钮与操作栏、下拉菜单和分段悬停动画", "ShelfDesign.swift ShelfGlass.swift ShelfActionBar.swift ShelfDropdown.swift ShelfChoiceTrack.swift ShelfMotion.swift", "AppearanceIntegrationTests.swift DropdownMotionTests.swift MotionTests.swift"),
     ("interface", "表格选中高亮、行分割线和快捷键冲突", "ShelfNativeTable.swift ShelfRowSelection.swift PluginShelfApp.swift", "FileRowRenderingTests.swift KeyboardTests.swift InstallerKeyboardTests.swift"),
     ("performance", "复现耗时、内存和包体对照", "benchmark.py navigation-benchmark.py native-soak.py verify-build.py", "PerformanceTests.swift RecognitionPerformanceTests.swift"),
     ("testing", "怎样运行回归、打包并验证两个系统的发行产物", "swift-project.sh build-app.sh build-installer-pkg.py verify-build.py macos.yml release.yml", "WorkflowTests.swift"),

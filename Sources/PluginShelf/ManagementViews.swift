@@ -326,6 +326,7 @@ struct SnapshotView: View {
                         .lineLimit(1).help(base.date.formatted())
                 }
             }
+            .shelfGlassGroup()
             if m.baseline == nil {
                 ShelfEmptyState(title: "先记录安装前的清单", symbol: "square.stack.3d.up",
                                 description: "安装完成后按 ⌘R 刷新，即可查看变化。")

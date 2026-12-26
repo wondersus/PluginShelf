@@ -23,7 +23,7 @@ struct LibraryInspector: View {
                             .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                             .animation(reduceMotion ? nil : ShelfMotion.effects, value: item.favorite)
                     }
-                    .buttonStyle(ShelfButtonStyle(.quiet, compact: true, iconOnly: true))
+                    .buttonStyle(ShelfButtonStyle(.outlined, compact: true, iconOnly: true))
                     .help(item.favorite ? "取消收藏" : "加入收藏")
                     .accessibilityLabel(item.favorite ? "取消收藏" : "加入收藏")
                 }
@@ -123,6 +123,7 @@ struct LibraryInspector: View {
                 }
                 .buttonStyle(ShelfButtonStyle(.tonal, compact: true))
             }
+            .shelfGlassGroup()
         }
     }
 
@@ -149,7 +150,9 @@ struct LibraryInspector: View {
             Button { group(ids) } label: {
                 Label("归到同一产品系列…", systemImage: "square.stack").frame(maxWidth: .infinity, alignment: .leading)
             }
-        }.buttonStyle(ShelfButtonStyle(.outlined, compact: true))
+        }
+        .buttonStyle(ShelfButtonStyle(.outlined, compact: true))
+        .shelfGlassGroup()
     }
 }
 

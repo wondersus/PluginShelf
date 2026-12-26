@@ -1,6 +1,7 @@
 import AppKit
 import InstallerShelfCore
 import InstallerShelfWorkflow
+import ScreenCaptureKit
 import SwiftUI
 import Testing
 import Vision
@@ -131,7 +132,7 @@ func installerNavigationAndActionsInSameWindow() async throws {
     #expect(plugins.favorites == ["/Button 2"])
     catalogTable.selectRowIndexes(IndexSet(integersIn: 0..<2), byExtendingSelection: false)
     #expect(plugins.selected == ["/Button 2", "/Button 10"])
-    try pressFixtureButton("安装包", in: window, leading: 174)
+    try await pressFixtureButton("安装包", in: window, leading: 174)
     try await Task.sleep(for: .milliseconds(450))
     #expect(plugins.page == .installers)
     #expect(catalogTable.isHiddenOrHasHiddenAncestor)
@@ -146,8 +147,8 @@ func installerNavigationAndActionsInSameWindow() async throws {
     #expect(installers.visibleItems.map(\.name) == Array(firstNames.reversed()))
     try await verifyInspectorLayout(in: installerTable, key: "showInstallerInspector")
     #expect(installers.selectedItemID == file.lastPathComponent && installers.checkedItems.map(\.name) == [file.lastPathComponent])
-    func press(suffix: String, in target: NSWindow? = nil) throws {
-        try pressFixtureButton(suffix, in: target ?? window)
+    func press(suffix: String, in target: NSWindow? = nil) async throws {
+        try await pressFixtureButton(suffix, in: target ?? window)
     }
     // Introduce a named installer and a neutral plug-in bundle after the initial page scan.
     let named = downloads.appendingPathComponent("FabFilter Pro-Q 4.pkg")
@@ -155,7 +156,7 @@ func installerNavigationAndActionsInSameWindow() async throws {
     let bundle = downloads.appendingPathComponent("Keys.clap/Contents/MacOS")
     try fm.createDirectory(at: bundle, withIntermediateDirectories: true)
     try Data("fixture".utf8).write(to: bundle.appendingPathComponent("Keys"))
-    try press(suffix: "键识别插件安装包")
+    try await press(suffix: "键识别插件安装包")
     let end = ContinuousClock.now + .seconds(20)
     while (window.attachedSheet == nil || installers.busy != nil) && ContinuousClock.now < end {
         try await Task.sleep(for: .milliseconds(30))
@@ -165,7 +166,7 @@ func installerNavigationAndActionsInSameWindow() async throws {
     #expect(report.phase == .complete && report.groups[.confirmed]?.first?.item.name == "Keys.clap")
     #expect(report.groups[.possible]?.first?.item.name == named.lastPathComponent)
     try await Task.sleep(for: .milliseconds(300))
-    try press(suffix: "全选已确认", in: sheet)
+    try await press(suffix: "全选已确认", in: sheet)
     #expect(installers.selectedPlugins(in: report).map(\.name) == ["Keys.clap"])
     try await Task.sleep(for: .milliseconds(200))
     let recognitionRoot = try #require(sheet.contentView)
@@ -173,11 +174,11 @@ func installerNavigationAndActionsInSameWindow() async throws {
     let dark = sheet.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     let fill = NSColor(ShelfColors(dark: dark, contrast: false, showBorders: false).rowSelection)
     #expect(try NativeRowBitmap(root: recognitionRoot).hasRowFill(fill, at: 0, in: recognitionRows))
-    try press(suffix: "取消全选已确认", in: sheet)
+    try await press(suffix: "取消全选已确认", in: sheet)
     #expect(installers.selectedPlugins(in: report).isEmpty)
     try await Task.sleep(for: .milliseconds(200))
     #expect(try !NativeRowBitmap(root: recognitionRoot).hasRowFill(fill, at: 0, in: recognitionRows))
-    try press(suffix: "疑似 1", in: sheet)
+    try await press(suffix: "疑似 1", in: sheet)
     let closeInset = ShelfMetrics.margin + ShelfMetrics.compactHeight / 2
     let closeCenter = NSPoint(x: recognitionRoot.bounds.maxX - closeInset,
                               y: recognitionRoot.isFlipped ? recognitionRoot.bounds.minY + closeInset
@@ -190,48 +191,48 @@ func installerNavigationAndActionsInSameWindow() async throws {
     installers.setChecked(true, for: extra)
     window.setContentSize(NSSize(width: 890, height: 620))
     try await Task.sleep(for: .milliseconds(300))
-    try press(suffix: "移到废纸篓")
+    try await press(suffix: "移到废纸篓")
     try await Task.sleep(for: .milliseconds(300))
     let trashSheet = try #require(window.attachedSheet)
     let trash = try #require(installers.trashRequest)
     #expect(trash.source == .downloads)
     #expect(Set(trash.items.map(\.name)) == [file.lastPathComponent, larger.lastPathComponent])
-    let trashText = try fixtureWindowLabels(trashSheet).map(\.string).joined().filter { !$0.isWhitespace }
+    let trashText = try await fixtureWindowLabels(trashSheet).map(\.string).joined().filter { !$0.isWhitespace }
     #expect(trashText.contains("将2项移到废纸篓") && trashText.contains("下载"))
     #expect(fm.fileExists(atPath: file.path) && fm.fileExists(atPath: larger.path))
-    try press(suffix: "取消", in: trashSheet)
+    try await press(suffix: "取消", in: trashSheet)
     try await Task.sleep(for: .milliseconds(350))
     #expect(window.attachedSheet == nil && installers.trashRequest == nil)
     #expect(fm.fileExists(atPath: file.path) && fm.fileExists(atPath: larger.path))
     #expect(installers.snapshot?.history.isEmpty == true)
     installers.setChecked(false, for: extra)
     try await Task.sleep(for: .milliseconds(150))
-    try press(suffix: "归档 1 项")
+    try await press(suffix: "归档 1 项")
     try await Task.sleep(for: .milliseconds(400))
     #expect(!fm.fileExists(atPath: file.path))
     window.setContentSize(NSSize(width: 1190, height: 740))
     try await Task.sleep(for: .milliseconds(300))
-    try press(suffix: "已归档")
+    try await press(suffix: "已归档")
     try await Task.sleep(for: .milliseconds(250))
     _ = try await clickHeader("格式")
     #expect(installers.page == .archive && installers.order == .format)
-    try press(suffix: "移到废纸篓")
+    try await press(suffix: "移到废纸篓")
     try await Task.sleep(for: .milliseconds(300))
     let archiveTrashSheet = try #require(window.attachedSheet)
     let archiveTrash = try #require(installers.trashRequest)
     #expect(archiveTrash.source == .archive && archiveTrash.items.map(\.name) == [file.lastPathComponent])
-    try press(suffix: "取消", in: archiveTrashSheet)
+    try await press(suffix: "取消", in: archiveTrashSheet)
     try await Task.sleep(for: .milliseconds(350))
     #expect(window.attachedSheet == nil && installers.trashRequest == nil)
     #expect(fm.fileExists(atPath: installers.locations.archive.appendingPathComponent(file.lastPathComponent).path))
-    try press(suffix: "整理记录")
+    try await press(suffix: "整理记录")
     try await Task.sleep(for: .milliseconds(300))
     #expect(installers.page == .history && plugins.page == .installers)
     let historyTable = try await clickHeader("项目数量")
     let direction = try #require(historyTable.sortDescriptors.first).ascending
     _ = try await clickHeader("项目数量")
     #expect(historyTable.sortDescriptors.first?.ascending != direction)
-    try press(suffix: "销本批")
+    try await press(suffix: "销本批")
     try await Task.sleep(for: .milliseconds(350))
     #expect(try Data(contentsOf: file) == Data("fixture".utf8))
     let custom = root.appendingPathComponent("Studio Library", isDirectory: true)
@@ -255,7 +256,7 @@ func installerNavigationAndActionsInSameWindow() async throws {
     }
     RunLoop.main.add(timer, forMode: .modalPanel)
     defer { timer.invalidate() }
-    try press(suffix: "选择文件夹")
+    try await press(suffix: "选择文件夹")
     try #require(visited && installers.isDefaultFolder && installers.page == .history)
     installers.chooseFolder(custom)
     let folderDeadline = ContinuousClock.now + .seconds(8)
@@ -264,10 +265,10 @@ func installerNavigationAndActionsInSameWindow() async throws {
     }
     try #require(installers.folderName == "Studio Library" && installers.visibleItems.map(\.name) == ["Custom.pkg"])
     try await Task.sleep(for: .milliseconds(200))
-    try press(suffix: "恢复默认")
+    try await press(suffix: "恢复默认")
     try await Task.sleep(for: .milliseconds(350))
     #expect(installers.isDefaultFolder && installers.snapshot?.downloads.contains { $0.name == file.lastPathComponent } == true)
-    try pressFixtureButton("插件库", in: window, leading: 174)
+    try await pressFixtureButton("插件库", in: window, leading: 174)
     try await Task.sleep(for: .milliseconds(250))
     #expect(plugins.page == .library && host.window === window)
     let returnedTable = try #require(views(host).compactMap { $0 as? NSTableView }.first {
@@ -323,8 +324,8 @@ func installerExclusionButtonFiltersConfirmedPackagesBesideRecognitionResults() 
     defer { window.close() }
     try await Task.sleep(for: .milliseconds(350))
 
-    func verifyButtonOrder(nextTo recognitionTitle: String) throws {
-        let labels = try fixtureWindowLabels(window)
+    func verifyButtonOrder(nextTo recognitionTitle: String) async throws {
+        let labels = try await fixtureWindowLabels(window)
         func bounds(of title: String) throws -> CGRect {
             let label = try #require(labels.first { $0.string.contains(title) },
                                      "按钮文字 \(title)，当前窗口文字 \(labels.map(\.string))")
@@ -340,8 +341,8 @@ func installerExclusionButtonFiltersConfirmedPackagesBesideRecognitionResults() 
     let fullList = retained.union([confirmed.lastPathComponent])
     #expect(abs(host.bounds.width - 890) <= 1)
     try #require(Set(installers.visibleItems.map(\.name)) == fullList)
-    try verifyButtonOrder(nextTo: "键识别插件安装包")
-    try pressFixtureButton("键识别插件安装包", in: window)
+    try await verifyButtonOrder(nextTo: "键识别插件安装包")
+    try await pressFixtureButton("键识别插件安装包", in: window)
     let deadline = ContinuousClock.now + .seconds(10)
     while (window.attachedSheet == nil || installers.busy != nil) && ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(30))
@@ -354,28 +355,29 @@ func installerExclusionButtonFiltersConfirmedPackagesBesideRecognitionResults() 
     installers.dismissPluginRecognition(report)
     try await Task.sleep(for: .milliseconds(350))
     try #require(window.attachedSheet == nil)
-    try verifyButtonOrder(nextTo: "查看识别结果")
+    try await verifyButtonOrder(nextTo: "查看识别结果")
 
-    try pressFixtureButton("排除音频插件", in: window)
+    try await pressFixtureButton("排除音频插件", in: window)
     #expect(installers.excludesAudioPlugins)
     #expect(Set(installers.visibleItems.map(\.name)) == retained)
     #expect(fm.fileExists(atPath: executable.path))
     try await Task.sleep(for: .milliseconds(200))
-    try pressFixtureButton("排除音频插件", in: window)
+    try await pressFixtureButton("排除音频插件", in: window)
     #expect(!installers.excludesAudioPlugins)
     #expect(Set(installers.visibleItems.map(\.name)) == fullList)
 }
 
 // Dispatch the native click only to this test window.
 @MainActor
-func pressFixtureButton(_ suffix: String, in clickWindow: NSWindow, leading: CGFloat? = nil) throws {
-    try pressFixtureButton(at: fixtureButtonPoint(suffix, in: clickWindow, leading: leading), in: clickWindow)
+func pressFixtureButton(_ suffix: String, in clickWindow: NSWindow, leading: CGFloat? = nil) async throws {
+    let point = try await fixtureButtonPoint(suffix, in: clickWindow, leading: leading)
+    try pressFixtureButton(at: point, in: clickWindow)
 }
 
 @MainActor
-func fixtureButtonPoint(_ suffix: String, in clickWindow: NSWindow, leading: CGFloat? = nil) throws -> NSPoint {
+func fixtureButtonPoint(_ suffix: String, in clickWindow: NSWindow, leading: CGFloat? = nil) async throws -> NSPoint {
     let host = try #require(clickWindow.contentView)
-    let labels = try fixtureWindowLabels(clickWindow, leading: leading)
+    let labels = try await fixtureWindowLabels(clickWindow, leading: leading)
     func normalized(_ label: String) -> String {
         label.filter { !$0.isWhitespace && !".…⋯•·".contains($0) }
     }
@@ -399,12 +401,26 @@ private func pressFixtureButton(at point: NSPoint, in clickWindow: NSWindow) thr
 }
 
 @MainActor
-private func fixtureWindowLabels(_ window: NSWindow, leading: CGFloat? = nil) throws -> [VNRecognizedText] {
+private func fixtureWindowLabels(_ window: NSWindow, leading: CGFloat? = nil) async throws -> [VNRecognizedText] {
     let host = try #require(window.contentView)
     host.layoutSubtreeIfNeeded()
-    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-    host.cacheDisplay(in: host.bounds, to: bitmap)
-    let image = try #require(bitmap.cgImage)
+    // cacheDisplay omits composited glass controls. Capture only this process's test window.
+    window.displayIfNeeded()
+    let content = try await SCShareableContent.currentProcess
+    let target = try #require(content.windows.first { $0.windowID == CGWindowID(window.windowNumber) })
+    let filter = SCContentFilter(desktopIndependentWindow: target)
+    let scale = CGFloat(filter.pointPixelScale)
+    let config = SCStreamConfiguration()
+    config.width = Int((filter.contentRect.width * scale).rounded())
+    config.height = Int((filter.contentRect.height * scale).rounded())
+    config.ignoreShadowsSingleWindow = true
+    config.showsCursor = false
+    config.includeChildWindows = false
+    let frame = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    let rect = host.convert(host.bounds, to: nil)
+    let crop = CGRect(x: rect.minX * scale, y: CGFloat(frame.height) - rect.maxY * scale,
+                      width: rect.width * scale, height: rect.height * scale)
+    let image = try #require(frame.cropping(to: crop))
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.recognitionLanguages = ["zh-Hans", "en-US"]

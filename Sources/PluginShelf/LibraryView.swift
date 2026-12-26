@@ -20,7 +20,7 @@ struct LibraryView: View {
         let tokens = filterTokens(in: catalog)
         let selected = results.selected(m.selected)
         VStack(alignment: .leading, spacing: ShelfMetrics.gap) {
-            commandBar(catalog, stacked: layout.stackedFilters)
+            commandBar(catalog, stacked: layout.stackedFilters).shelfGlassGroup()
             if !tokens.isEmpty { activeFilters(tokens) }
             CatalogColumns(showsInspector: showInspector) {
                 catalogTable(results, catalog: catalog, compact: layout.compactTable, narrow: layout.narrowTable)
@@ -105,7 +105,7 @@ struct LibraryView: View {
                        systemImage: m.catalogFilter.favoritesOnly ? "star.fill" : "star") {
                     m.catalogFilter.favoritesOnly.toggle()
                 }
-                .buttonStyle(ShelfButtonStyle(m.catalogFilter.favoritesOnly ? .tonal : .quiet, compact: true))
+                .buttonStyle(ShelfButtonStyle(m.catalogFilter.favoritesOnly ? .activeMenu : .outlined, compact: true))
                 .accessibilityAddTraits(m.catalogFilter.favoritesOnly ? .isSelected : [])
                 .fixedSize()
                 ShelfMenu(title: m.catalogOrder.rawValue, symbol: m.catalogSort.order == .forward ? "arrow.up" : "arrow.down") {

@@ -219,10 +219,11 @@
       ]
     },
     {
-      "task": "明暗主题、玻璃操作栏、下拉菜单和分段悬停动画",
+      "task": "明暗主题、玻璃按钮与操作栏、下拉菜单和分段悬停动画",
       "chapter": "06",
       "entrypoints": [
         "Sources/PluginShelf/ShelfDesign.swift",
+        "Sources/PluginShelf/ShelfGlass.swift",
         "Sources/PluginShelf/ShelfActionBar.swift",
         "Sources/PluginShelf/ShelfDropdown.swift",
         "Sources/PluginShelf/ShelfChoiceTrack.swift",
@@ -951,7 +952,7 @@
         {
           "name": "InstallerInspectorPanel",
           "kind": "struct",
-          "line": 550
+          "line": 551
         }
       ],
       "tests": []
@@ -980,7 +981,7 @@
         {
           "name": "InstallerFolderButtons",
           "kind": "struct",
-          "line": 110
+          "line": 111
         }
       ],
       "tests": []
@@ -1014,37 +1015,37 @@
         {
           "name": "ShelfInspectorHeading",
           "kind": "struct",
-          "line": 156
+          "line": 159
         },
         {
           "name": "ShelfInspectorDivider",
           "kind": "struct",
-          "line": 172
+          "line": 175
         },
         {
           "name": "ShelfInspectorIdentity",
           "kind": "struct",
-          "line": 180
+          "line": 183
         },
         {
           "name": "ShelfInspectorField",
           "kind": "struct",
-          "line": 205
+          "line": 208
         },
         {
           "name": "ShelfInspectorReference",
           "kind": "struct",
-          "line": 227
+          "line": 230
         },
         {
           "name": "ShelfInspectorActionLabel",
           "kind": "struct",
-          "line": 246
+          "line": 249
         },
         {
           "name": "ShelfInspectorFileActions",
           "kind": "struct",
-          "line": 260
+          "line": 263
         }
       ],
       "tests": []
@@ -1177,7 +1178,7 @@
         {
           "name": "SidebarFooterLabelStyle",
           "kind": "struct",
-          "line": 360
+          "line": 361
         }
       ],
       "tests": []
@@ -1189,7 +1190,7 @@
         {
           "name": "ShelfActionSurface",
           "kind": "struct",
-          "line": 13
+          "line": 14
         }
       ],
       "tests": []
@@ -1275,67 +1276,67 @@
         {
           "name": "ShelfChoices",
           "kind": "struct",
-          "line": 188
+          "line": 203
         },
         {
           "name": "ChoiceBounds",
           "kind": "struct",
-          "line": 225
+          "line": 241
         },
         {
           "name": "Slot",
           "kind": "struct",
-          "line": 226
+          "line": 242
         },
         {
           "name": "ShelfChoiceStyle",
           "kind": "struct",
-          "line": 241
+          "line": 257
         },
         {
           "name": "ShelfAdaptiveChoices",
           "kind": "struct",
-          "line": 267
+          "line": 283
         },
         {
           "name": "ShelfSearchField",
           "kind": "struct",
-          "line": 293
+          "line": 309
         },
         {
           "name": "ShelfCard",
           "kind": "struct",
-          "line": 373
+          "line": 389
         },
         {
           "name": "ShelfHeading",
           "kind": "struct",
-          "line": 391
+          "line": 407
         },
         {
           "name": "ShelfSymbol",
           "kind": "struct",
-          "line": 411
+          "line": 427
         },
         {
           "name": "ShelfMark",
           "kind": "struct",
-          "line": 427
+          "line": 443
         },
         {
           "name": "ShelfBadge",
           "kind": "struct",
-          "line": 449
+          "line": 465
         },
         {
           "name": "ShelfEmptyState",
           "kind": "struct",
-          "line": 462
+          "line": 478
         },
         {
           "name": "ShelfSheet",
           "kind": "struct",
-          "line": 487
+          "line": 503
         }
       ],
       "tests": []
@@ -1388,6 +1389,23 @@
           "name": "ShelfDropdownCell",
           "kind": "class",
           "line": 672
+        }
+      ],
+      "tests": []
+    },
+    {
+      "path": "Sources/PluginShelf/ShelfGlass.swift",
+      "kind": "source",
+      "types": [
+        {
+          "name": "SharedSurfaceKey",
+          "kind": "enum",
+          "line": 12
+        },
+        {
+          "name": "ShelfDialogStyle",
+          "kind": "struct",
+          "line": 54
         }
       ],
       "tests": []
@@ -1592,42 +1610,42 @@
         {
           "name": "DeactivationSheet",
           "kind": "struct",
-          "line": 13
+          "line": 14
         },
         {
           "name": "OrganizationSheet",
           "kind": "struct",
-          "line": 97
+          "line": 98
         },
         {
           "name": "ClassificationSheet",
           "kind": "struct",
-          "line": 134
+          "line": 135
         },
         {
           "name": "FamilySheet",
           "kind": "struct",
-          "line": 183
+          "line": 184
         },
         {
           "name": "NameEntrySheet",
           "kind": "struct",
-          "line": 226
+          "line": 227
         },
         {
           "name": "TextReport",
           "kind": "struct",
-          "line": 250
+          "line": 251
         },
         {
           "name": "RulesView",
           "kind": "struct",
-          "line": 281
+          "line": 282
         },
         {
           "name": "ShelfFormField",
           "kind": "struct",
-          "line": 321
+          "line": 322
         }
       ],
       "tests": []
@@ -2527,11 +2545,11 @@
       "tests": [
         {
           "name": "installerNavigationAndActionsInSameWindow",
-          "line": 11
+          "line": 12
         },
         {
           "name": "installerExclusionButtonFiltersConfirmedPackagesBesideRecognitionResults",
-          "line": 288
+          "line": 289
         }
       ]
     },
@@ -2542,17 +2560,17 @@
         {
           "name": "KeyboardFixture",
           "kind": "class",
-          "line": 102
+          "line": 103
         },
         {
           "name": "Row",
           "kind": "struct",
-          "line": 108
+          "line": 109
         },
         {
           "name": "KeyboardFixtureView",
           "kind": "struct",
-          "line": 111
+          "line": 112
         }
       ],
       "tests": [

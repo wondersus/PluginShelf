@@ -96,7 +96,7 @@ struct PluginRecognitionSheet: View {
                     Button(selected == 0 ? "归档所选" : "归档所选 \(selected) 项", systemImage: "archivebox") {
                         model.archivePlugins(in: report)
                     }
-                    .buttonStyle(.borderedProminent).disabled(selected == 0 || !model.canArchive)
+                    .shelfDialogButton(prominent: true).disabled(selected == 0 || !model.canArchive)
                 }
             }
             .shelfSheetActions()
