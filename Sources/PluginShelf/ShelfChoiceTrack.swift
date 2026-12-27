@@ -1,6 +1,57 @@
 import AppKit
 import SwiftUI
 
+/// AppKit owns tracking, accessibility and the moving glass. Do not overlay a second gesture.
+@available(macOS 27, *)
+struct ShelfChoiceTabs<Value: Hashable>: NSViewRepresentable {
+    @Binding var selection: Value
+    let label: String
+    let choices: [(String, Value)]
+
+    @MainActor final class Coordinator: NSObject {
+        var parent: ShelfChoiceTabs
+
+        init(_ parent: ShelfChoiceTabs) { self.parent = parent }
+
+        @objc func selectTab(_ control: NSSegmentedControl) {
+            let index = control.selectedSegment
+            guard control.isEnabled, parent.choices.indices.contains(index) else { return }
+            let value = parent.choices[index].1
+            if value != parent.selection { parent.selection = value }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl(labels: choices.map(\.0), trackingMode: .selectOne,
+                                         target: context.coordinator, action: #selector(Coordinator.selectTab(_:)))
+        control.controlSize = .large
+        control.segmentDistribution = .fillProportionally
+        #if SHELF_MACOS27_SDK
+        control.role = .tabs
+        #else
+        // SDK 26 lacks the declaration. On macOS 27 the public NSSegmentedControlRoleTabs raw value is 1.
+        if control.responds(to: NSSelectorFromString("setRole:")) {
+            control.setValue(NSNumber(value: 1), forKey: "role")
+        }
+        #endif
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        context.coordinator.parent = self
+        control.setAccessibilityLabel(label)
+        control.isEnabled = context.environment.isEnabled
+        if control.segmentCount != choices.count { control.segmentCount = choices.count }
+        for index in choices.indices where control.label(forSegment: index) != choices[index].0 {
+            control.setLabel(choices[index].0, forSegment: index)
+        }
+        let index = choices.firstIndex { $0.1 == selection } ?? -1
+        if control.selectedSegment != index { control.selectedSegment = index }
+    }
+}
+
 /// The preview never writes to the filter binding. A single release commits the target.
 struct ShelfChoiceSlider: View {
     typealias Slot = ShelfChoiceTrack.Slot
@@ -100,6 +151,7 @@ struct ShelfChoiceTrack: NSViewRepresentable {
         static let animationKey = "choicePath"
         let selection = CAShapeLayer()
         private var previous: [Slot] = []
+        private var glassLens: NSView?
         private var previousLens: CGRect?
         private var palette: ShelfColors?
         private var reduced = false
@@ -110,7 +162,6 @@ struct ShelfChoiceTrack: NSViewRepresentable {
         private final class Segment {
             let surface = CAShapeLayer()
             let text = CATextLayer()
-            let check = CAShapeLayer()
 
             init(parent: CALayer, below selection: CALayer, scale: CGFloat) {
                 surface.contentsScale = scale
@@ -120,25 +171,13 @@ struct ShelfChoiceTrack: NSViewRepresentable {
                 text.fontSize = font.pointSize
                 text.alignmentMode = .center
                 text.contentsScale = scale
-                let tick = CGMutablePath()
-                tick.move(to: CGPoint(x: 1.5, y: 5.5))
-                tick.addLine(to: CGPoint(x: 4.5, y: 8.5))
-                tick.addLine(to: CGPoint(x: 10.5, y: 1.5))
-                check.path = tick
-                check.bounds = CGRect(x: 0, y: 0, width: 12, height: 10)
-                check.lineCap = .round
-                check.lineJoin = .round
-                check.lineWidth = 1.7
-                check.fillColor = nil
-                check.contentsScale = scale
+                text.zPosition = 1
                 parent.addSublayer(text)
-                parent.addSublayer(check)
             }
 
             func settle() {
                 surface.removeAllAnimations()
                 text.removeAllAnimations()
-                check.removeAllAnimations()
             }
         }
 
@@ -170,7 +209,6 @@ struct ShelfChoiceTrack: NSViewRepresentable {
             for label in segments {
                 label.surface.contentsScale = scale
                 label.text.contentsScale = scale
-                label.check.contentsScale = scale
             }
         }
 
@@ -214,7 +252,6 @@ struct ShelfChoiceTrack: NSViewRepresentable {
                 let oldLabel = segments.removeLast()
                 oldLabel.surface.removeFromSuperlayer()
                 oldLabel.text.removeFromSuperlayer()
-                oldLabel.check.removeFromSuperlayer()
             }
             while segments.count < slots.count {
                 segments.append(Segment(parent: layer, below: selection, scale: window?.backingScaleFactor ?? 1))
@@ -227,15 +264,14 @@ struct ShelfChoiceTrack: NSViewRepresentable {
                 duration = 0
             }
             let trackingChanged = (lens == nil) != (previousLens == nil)
-            for (i, slot) in slots.enumerated() where !sameLayout || previous[i] != slot || (trackingChanged && slot.selected) {
+            for (i, slot) in slots.enumerated() where !sameLayout || previous[i] != slot {
                 let label = segments[i]
                 let surface = label.surface
                 if !sameLayout {
                     surface.strokeColor = selection.strokeColor
                     surface.lineWidth = border
                     label.text.bounds = CGRect(x: 0, y: 0, width: slot.rect.width, height: 16)
-                    label.check.position = CGPoint(x: slot.rect.minX + 13, y: slot.rect.midY)
-                    label.check.strokeColor = primary
+                    label.text.position = CGPoint(x: slot.rect.midX, y: slot.rect.midY)
                 }
                 if !sameLayout || previous[i].pressed != slot.pressed || previous[i].selected != slot.selected {
                     let inset = border / 2 + (slot.pressed ? 1 : 0)
@@ -246,49 +282,28 @@ struct ShelfChoiceTrack: NSViewRepresentable {
                     set(shape, on: surface, duration: duration)
                 }
                 if !sameLayout || previous[i].highlight != slot.highlight || previous[i].selected != slot.selected {
-                    tint(surface, base: colors.usesControlGlass ? colors.muted.opacity(0) : colors.containerHigh,
-                         ink: colors.muted,
+                    tint(surface, base: colors.containerHigh, ink: colors.muted,
                          highlight: slot.selected ? 0 : slot.highlight, animated: continuous)
                 }
                 if !previous.indices.contains(i) || previous[i].title != slot.title {
                     label.text.string = slot.title
                 }
-                guard !sameLayout || previous[i].selected != slot.selected || trackingChanged else { continue }
-                let checked = slot.selected && lens == nil
-                let position = CGPoint(x: slot.rect.midX + (checked ? 7 : 0), y: slot.rect.midY)
+                guard !sameLayout || previous[i].selected != slot.selected else { continue }
                 let ink = slot.selected ? primary : muted
-                let scale: CGFloat = checked ? 1 : 0.55
-                let opacity: Float = checked ? 1 : 0
                 if continuous {
-                    if previousLens == nil || lens == nil {
-                        animate(label.text, key: "position", to: NSValue(point: position))
-                        animate(label.check, key: "opacity", to: opacity)
-                        animate(label.check, key: "transform.scale", to: scale)
-                    }
                     animate(label.text, key: "foregroundColor", to: ink, duration: lens == nil ? ShelfMotion.selectionDuration : 0.06)
                 }
-                label.text.position = position
                 label.text.foregroundColor = ink
-                label.check.opacity = opacity
-                label.check.transform = CATransform3DMakeScale(scale, scale, 1)
             }
             if let current, let lens {
                 let rect = lens.insetBy(dx: border / 2, dy: border / 2)
                 let shape = CGPath(roundedRect: rect, cornerWidth: rect.height / 2, cornerHeight: rect.height / 2, transform: nil)
                 set(shape, on: selection, duration: previousLens == nil ? duration : 0)
                 if trackingChanged || paletteChanged {
-                    if colors.usesControlGlass {
-                        selection.strokeColor = NSColor(colors.primary.opacity(0.46)).cgColor
-                        selection.lineWidth = 1
-                    }
-                    tint(selection, base: colors.usesControlGlass ? colors.panel.opacity(0.66) : colors.panel,
-                         ink: colors.primary, highlight: slots[current].highlight, animated: continuous)
+                    tint(selection, base: colors.panel, ink: colors.primary,
+                         highlight: slots[current].highlight, animated: continuous)
                 }
             } else if let current {
-                if previousLens != nil {
-                    selection.strokeColor = colors.showBorders ? NSColor(colors.outline).cgColor : nil
-                    selection.lineWidth = border
-                }
                 if previousLens != nil || !sameLayout || old != current || previous[current].pressed != slots[current].pressed {
                     set(segments[current].surface.path, on: selection, duration: duration)
                 }
@@ -299,9 +314,29 @@ struct ShelfChoiceTrack: NSViewRepresentable {
             } else {
                 set(nil, on: selection, duration: 0)
             }
+            updateGlassLens(colors.usesControlGlass ? lens : nil)
             previousLens = lens
             previous = slots
             palette = colors
+        }
+
+        private func updateGlassLens(_ rect: CGRect?) {
+            #if canImport(SwiftUI, _version: 7.0)
+            if #available(macOS 26, *), let rect {
+                let glass = (glassLens as? NSGlassEffectView) ?? NSGlassEffectView(frame: rect)
+                if glassLens == nil {
+                    addSubview(glass)
+                    glassLens = glass
+                }
+                glass.cornerRadius = rect.height / 2
+                glass.frame = rect
+                glass.isHidden = false
+                selection.isHidden = true
+                return
+            }
+            #endif
+            glassLens?.isHidden = true
+            selection.isHidden = false
         }
 
         private func tint(_ surface: CAShapeLayer, base: Color, ink: Color, highlight: Double, animated: Bool) {

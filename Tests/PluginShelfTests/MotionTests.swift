@@ -372,6 +372,9 @@ func formatChoiceDragTracksInBetweenSlotsAndCommitsOnlyOnRelease() async throws 
     }
     let track = try #require(findTrack(host))
     let initial = try #require(track.selection.path?.boundingBoxOfPath)
+    let labels = try #require(track.layer?.sublayers?.compactMap { $0 as? CATextLayer })
+    let positions = labels.map(\.position)
+    #expect(positions.count == ChoiceFixture.choices.count && positions.first?.x == initial.midX)
     let end = track.bounds.maxX - 18
     func send(_ type: NSEvent.EventType, _ x: CGFloat, dy: CGFloat = 0) async throws {
         let p = track.convert(NSPoint(x: x, y: track.bounds.midY + dy), to: nil)
@@ -397,6 +400,8 @@ func formatChoiceDragTracksInBetweenSlotsAndCommitsOnlyOnRelease() async throws 
     try await send(.leftMouseDragged, end)
     try await send(.leftMouseUp, end)
     #expect(commits == [6] && state.step == 6)
+    #expect(labels.map(\.position) == positions)
+    #expect(!track.selection.isHidden && track.subviews.allSatisfy(\.isHidden))
     try await send(.leftMouseDown, end)
     try await send(.leftMouseDragged, initial.midX)
     try await send(.leftMouseUp, initial.midX, dy: 34)
@@ -410,6 +415,43 @@ func formatChoiceDragTracksInBetweenSlotsAndCommitsOnlyOnRelease() async throws 
     #expect(track.selection.animationKeys()?.isEmpty != false && commits.count == 2)
     try await send(.leftMouseUp, end)
     #expect(commits == [6, 0, 6])
+}
+
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_NATIVE_UI"] == "1"))
+func nativeFormatTabsCommitOneDragAndCancelOutsideTheTrack() async throws {
+    guard #available(macOS 27, *) else { return }
+    _ = NSApplication.shared
+    let state = MotionState()
+    var commits = [Int]()
+    let selection = Binding(get: { state.step }, set: { state.step = $0; commits.append($0) })
+    let host = NSHostingView(rootView: ShelfChoices(selection: selection, label: "格式", choices: ChoiceFixture.choices)
+        .environment(\.shelfMotionOverride, false))
+    let window = motionWindow(containing: host, size: NSSize(width: 680, height: 86))
+    defer { window.close() }
+    try await Task.sleep(for: .milliseconds(150))
+
+    let control = try #require(fixtureSegments(in: host) { _ in true })
+    try #require(control.responds(to: NSSelectorFromString("role")))
+    #expect((control.value(forKey: "role") as? NSNumber)?.intValue == 1)
+    #expect(control.trackingMode == .selectOne && control.controlSize == .large)
+    #expect(control.segmentDistribution == .fillProportionally)
+    try #require(control.segmentCount == ChoiceFixture.choices.count)
+    for (title, index) in ChoiceFixture.choices {
+        #expect(control.label(forSegment: index) == title && control.image(forSegment: index) == nil)
+    }
+    let bounds = control.bounds
+    let first = NSPoint(x: bounds.minX + 20, y: bounds.midY)
+    let middle = NSPoint(x: bounds.midX, y: bounds.midY)
+    let last = NSPoint(x: bounds.maxX - 20, y: bounds.midY)
+    try trackFixtureSegment(control, from: first, through: [middle, last], to: last)
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(commits == [6] && state.step == 6 && control.selectedSegment == 6)
+    let outside = NSPoint(x: first.x, y: bounds.maxY + 45)
+    try trackFixtureSegment(control, from: last, through: [middle, first, outside], to: outside)
+    try await Task.sleep(for: .milliseconds(160))
+    #expect(commits == [6] && state.step == 6 && control.selectedSegment == 6)
+    try trackFixtureSegment(control, from: last, through: [middle, first], to: first)
+    #expect(commits == [6, 0] && state.step == 0 && control.selectedSegment == 0)
 }
 
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_NATIVE_UI"] == "1"))
@@ -457,15 +499,14 @@ func formatChoiceHoverChangesOnlyTheFillOfTheExistingOutline() throws {
 }
 
 private struct ChoiceFixture: View {
+    static let choices = [("全部格式", 0), ("AU", 1), ("VST2", 2), ("VST3", 3), ("AAX", 4), ("CLAP", 5), ("RTAS", 6)]
     @Bindable var state: MotionState
     var didCommit: (Int) -> Void = { _ in }
 
     var body: some View {
         let selection = Binding(get: { state.step }, set: { state.step = $0; didCommit($0) })
-        ShelfChoices(selection: selection, label: "格式", choices: [
-            ("全部格式", 0), ("AU", 1), ("VST2", 2), ("VST3", 3), ("AAX", 4), ("CLAP", 5), ("RTAS", 6)
-        ])
-        .fixedSize()
-        .environment(\.shelfMotionOverride, state.reduceMotion)
+        ShelfLegacyChoices(selection: selection, label: "格式", choices: Self.choices)
+            .fixedSize()
+            .environment(\.shelfMotionOverride, state.reduceMotion)
     }
 }

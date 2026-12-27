@@ -207,8 +207,24 @@ struct ShelfButtonStyle: ButtonStyle {
 }
 
 struct ShelfChoices<Value: Hashable>: View {
-    @Environment(\.shelfColors) private var colors
     @Environment(\.shelfReduceMotion) private var reduceMotion
+    @Binding var selection: Value
+    let label: String
+    let choices: [(String, Value)]
+
+    var body: some View {
+        if #available(macOS 27, *), !reduceMotion {
+            ShelfChoiceTabs(selection: $selection, label: label, choices: choices)
+                .controlSize(.large)
+                .fixedSize()
+        } else {
+            ShelfLegacyChoices(selection: $selection, label: label, choices: choices)
+        }
+    }
+}
+
+struct ShelfLegacyChoices<Value: Hashable>: View {
+    @Environment(\.shelfColors) private var colors
     @Binding var selection: Value
     let label: String
     let choices: [(String, Value)]
@@ -240,8 +256,7 @@ struct ShelfChoices<Value: Hashable>: View {
             .accessibilityHidden(true)
         }
         .padding(2)
-        .background(colors.usesControlGlass ? Color.clear : colors.containerHigh, in: Capsule())
-        .shelfControlGlass(colors.usesControlGlass, tint: colors.glassTint, interactive: !reduceMotion)
+        .background(colors.containerHigh, in: Capsule())
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
     }

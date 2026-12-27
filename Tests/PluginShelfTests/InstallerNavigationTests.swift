@@ -103,7 +103,12 @@ func installerNavigationAndActionsInSameWindow() async throws {
     window.setContentSize(NSSize(width: 890, height: 560))
     try await Task.sleep(for: .milliseconds(220))
     #expect(catalogTable.tableColumns.filter { !$0.isHidden }.map(\.title) == ["插件", "厂商", "类型", "格式"])
-    let formats = try #require(views(host).compactMap { $0 as? ShelfChoiceTrack.Track }.first)
+    let formats: NSView
+    if let tabs = fixtureSegments(in: host, matching: { $0.segmentCount > 0 && $0.label(forSegment: 0) == "全部格式" }) {
+        formats = tabs
+    } else {
+        formats = try #require(views(host).compactMap { $0 as? ShelfChoiceTrack.Track }.first)
+    }
     let originalSize = formats.frame.size
     plugins.format = .clap
     try await Task.sleep(for: .milliseconds(220))
@@ -404,6 +409,31 @@ private func pressFixtureButton(at point: NSPoint, in clickWindow: NSWindow) thr
             eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
         clickWindow.sendEvent(event)
     }
+}
+
+@MainActor
+func fixtureSegments(in view: NSView, matching predicate: (NSSegmentedControl) -> Bool) -> NSSegmentedControl? {
+    guard !view.isHidden else { return nil }
+    if let control = view as? NSSegmentedControl, predicate(control) { return control }
+    for child in view.subviews {
+        if let match = fixtureSegments(in: child, matching: predicate) { return match }
+    }
+    return nil
+}
+
+@MainActor
+func trackFixtureSegment(_ control: NSSegmentedControl, from start: NSPoint, through steps: [NSPoint] = [],
+                         to end: NSPoint) throws {
+    let window = try #require(control.window)
+    func event(_ type: NSEvent.EventType, _ point: NSPoint) throws -> NSEvent {
+        try #require(NSEvent.mouseEvent(with: type, location: control.convert(point, to: nil), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+    }
+    // Queueing via NSApp.postEvent can stop the Swift Testing runner's main run loop.
+    window.sendEvent(try event(.leftMouseDown, start))
+    for point in steps { window.sendEvent(try event(.leftMouseDragged, point)) }
+    window.sendEvent(try event(.leftMouseUp, end))
 }
 
 @MainActor

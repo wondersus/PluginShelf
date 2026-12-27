@@ -1217,34 +1217,44 @@
       "kind": "source",
       "types": [
         {
+          "name": "ShelfChoiceTabs",
+          "kind": "struct",
+          "line": 6
+        },
+        {
+          "name": "Coordinator",
+          "kind": "class",
+          "line": 11
+        },
+        {
           "name": "ShelfChoiceSlider",
           "kind": "struct",
-          "line": 5
+          "line": 56
         },
         {
           "name": "Slot",
           "kind": "typealias",
-          "line": 6
+          "line": 57
         },
         {
           "name": "ShelfChoiceTrack",
           "kind": "struct",
-          "line": 80
+          "line": 131
         },
         {
           "name": "Slot",
           "kind": "struct",
-          "line": 81
+          "line": 132
         },
         {
           "name": "Track",
           "kind": "class",
-          "line": 99
+          "line": 150
         },
         {
           "name": "Segment",
           "kind": "class",
-          "line": 110
+          "line": 162
         }
       ],
       "tests": []
@@ -1289,64 +1299,69 @@
           "line": 209
         },
         {
+          "name": "ShelfLegacyChoices",
+          "kind": "struct",
+          "line": 226
+        },
+        {
           "name": "ChoiceBounds",
           "kind": "struct",
-          "line": 250
+          "line": 265
         },
         {
           "name": "Slot",
           "kind": "struct",
-          "line": 251
+          "line": 266
         },
         {
           "name": "ShelfChoiceStyle",
           "kind": "struct",
-          "line": 266
+          "line": 281
         },
         {
           "name": "ShelfAdaptiveChoices",
           "kind": "struct",
-          "line": 290
+          "line": 305
         },
         {
           "name": "ShelfSearchField",
           "kind": "struct",
-          "line": 316
+          "line": 331
         },
         {
           "name": "ShelfCard",
           "kind": "struct",
-          "line": 408
+          "line": 423
         },
         {
           "name": "ShelfHeading",
           "kind": "struct",
-          "line": 426
+          "line": 441
         },
         {
           "name": "ShelfSymbol",
           "kind": "struct",
-          "line": 446
+          "line": 461
         },
         {
           "name": "ShelfMark",
           "kind": "struct",
-          "line": 462
+          "line": 477
         },
         {
           "name": "ShelfBadge",
           "kind": "struct",
-          "line": 484
+          "line": 499
         },
         {
           "name": "ShelfEmptyState",
           "kind": "struct",
-          "line": 497
+          "line": 512
         },
         {
           "name": "ShelfSheet",
           "kind": "struct",
-          "line": 522
+          "line": 537
         }
       ],
       "tests": []
@@ -2580,7 +2595,7 @@
         },
         {
           "name": "installerExclusionButtonFiltersConfirmedPackagesBesideRecognitionResults",
-          "line": 295
+          "line": 300
         }
       ]
     },
@@ -2647,7 +2662,7 @@
         {
           "name": "ChoiceFixture",
           "kind": "struct",
-          "line": 459
+          "line": 501
         }
       ],
       "tests": [
@@ -2672,8 +2687,12 @@
           "line": 362
         },
         {
+          "name": "nativeFormatTabsCommitOneDragAndCancelOutsideTheTrack",
+          "line": 421
+        },
+        {
           "name": "formatChoiceHoverChangesOnlyTheFillOfTheExistingOutline",
-          "line": 416
+          "line": 458
         }
       ]
     },

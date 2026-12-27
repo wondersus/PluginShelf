@@ -12,9 +12,9 @@
 
 - [PluginShelfApp](../../Sources/PluginShelf/PluginShelfApp.swift) 创建窗口、环境和菜单命令。先查它能判断命令由工具栏、当前页面还是系统菜单发起。窗口本身保留系统的缩放、分栏和快捷键语义。
 - [ShelfDesign](../../Sources/PluginShelf/ShelfDesign.swift) 定义颜色角色、形状、按钮和分段控件等共用元素。[ShelfAppearance](../../Sources/PluginShelf/ShelfAppearance.swift) 处理外观选择和存储。[ShelfTypography](../../Sources/PluginShelf/ShelfTypography.swift) 管理字体回退。
-- [ShelfGlass](../../Sources/PluginShelf/ShelfGlass.swift) 统一控件材质。相邻的独立按钮用 `shelfGlassGroup()` 分组。侧栏和底栏通过 `shelfSharesSurface` 共用外层材质。分段控件只给整条轨道加玻璃，选区和悬停仍由原有图层处理。弹窗用 `shelfDialogButton` 保留按钮角色与键盘操作。低版本系统或需要实色边界时使用原有底色与标准按钮。
+- [ShelfGlass](../../Sources/PluginShelf/ShelfGlass.swift) 统一控件材质。相邻的独立按钮用 `shelfGlassGroup()` 分组。侧栏和底栏通过 `shelfSharesSurface` 共用外层材质。分段控件独立管理材质，外侧不叠加玻璃。弹窗用 `shelfDialogButton` 保留按钮角色与键盘操作。低版本系统或需要实色边界时使用原有底色与标准按钮。
 - [ShelfNativeTable](../../Sources/PluginShelf/ShelfNativeTable.swift) 将行模型接到 AppKit 表格。[ShelfRowSelection](../../Sources/PluginShelf/ShelfRowSelection.swift) 管理选择的显示。[ShelfTableSort](../../Sources/PluginShelf/ShelfTableSort.swift) 关联表头与排序。
-- [ShelfChoiceTrack](../../Sources/PluginShelf/ShelfChoiceTrack.swift) 接收每一格的坐标和状态，绘制可中断的格式切换效果。[ShelfDropdown](../../Sources/PluginShelf/ShelfDropdown.swift) 管理屏幕上的临时面板与键盘导航。
+- [ShelfChoiceTrack](../../Sources/PluginShelf/ShelfChoiceTrack.swift) 封装系统标签式分段控件与低版本拖选。[ShelfDropdown](../../Sources/PluginShelf/ShelfDropdown.swift) 管理屏幕上的临时面板与键盘导航。
 - [ShelfPageViewport](../../Sources/PluginShelf/ShelfPageViewport.swift) 管理页面的原生宿主和几何变化。[ShelfMotion](../../Sources/PluginShelf/ShelfMotion.swift) 集中常用时间参数和到达效果。
 
 在这套分工中，决定用户选了什么的对象要比动画长寿。即使系统关闭动画，选择、键盘焦点、状态文字、确认弹窗和文件目标仍要完整。需要频繁变动的几何尽量交给合成层，状态更新保留在能解释行为的组件内。
@@ -37,7 +37,7 @@
 
 系统管理标题栏、工具栏和分栏侧边栏。[ShelfActionBar](../../Sources/PluginShelf/ShelfActionBar.swift) 给底部命令留出独立布局空间，宽度和位置由各页决定。厂商等长菜单由 `ShelfDropdown` 的非激活面板管理。在 SwiftUI 7 SDK 和 macOS 26 以上，命令栏通过 `glassEffect` 渲染，菜单滚动内容交给 `NSGlassEffectView`。旧版 SDK 或系统回退到实色。降低透明度、增强对比度或启用支持的显示边框设置时，`ShelfColors.solidChrome` 也会启用实色。菜单层切换复用原滚动视图，搜索框保留当前文本编辑器。
 
-在主色上统一套白字可能让深色主题的浅蓝按钮失去对比。检查一个颜色变化时，应同时观察底色、文字、图标、边框、关掉颜色后还存在的标记。分段选项有勾，表格有选中区域，菜单区分焦点和勾选，错误也保留文字。主题变化后传给 CALayer 的 CGColor 需要刷新。动态 NSColor 一旦解析为具体 CGColor 就不能只依赖环境自动切换。
+在主色上统一套白字可能让深色主题的浅蓝按钮失去对比。检查一个颜色变化时，应同时观察底色、文字、图标、边框、关掉颜色后还存在的标记。分段选项用独立轮廓显示选区，表格有选中区域，菜单区分焦点和勾选，错误也保留文字。主题变化后传给 CALayer 的 CGColor 需要刷新。动态 NSColor 一旦解析为具体 CGColor 就不能只依赖环境自动切换。
 
 [ShelfSettings](../../Sources/PluginShelf/ShelfSettings.swift) 由原生 Settings 场景打开，与主窗口共用外观和两个详情面板的偏好。启动页按固定标识保存，仅在创建 Model 时读取，未知值回退到插件库。关闭应用内的减少动态效果时，继续遵循系统设置。
 
@@ -61,21 +61,27 @@
 
 `ShelfSearchField` 在编辑器、图标和清除按钮的共同容器上应用一层玻璃。只给背景加材质时，玻璃组可能把输入文字也合成到模糊层中。更换外观和对比度时保留同一个编辑器，⌘F 不打断输入法组字。
 
-## 四、分段条为什么不能用另一层胶囊画悬停
+## 四、由谁处理分段拖动
 
-### 从命中到绘制
+插件格式、安装包页面与分类、识别结果、停用处理方式和设置外观都通过 `ShelfChoices` 传入标题、稳定的值和原绑定。选中文字保持居中。窄窗在放不下整组时由 `ShelfAdaptiveChoices` 换成菜单，保留原选中状态和菜单内的勾。
 
-分段控件保留 SwiftUI 按钮的键盘和辅助功能语义。`ShelfChoiceSlider` 通过 SwiftUI 的 `DragGesture` 接收点按与拖动，按每项实际边界定位。AppKit 的 `Track` 只负责绘制，复用每段的文字、勾和唯一的滑块。插件格式、安装包页面与分类、识别结果、停用处理方式和设置外观共用同一个实现。
+### 系统控件
 
-### 轮廓算法
+macOS 27 默认使用 [NSSegmentedControl.Role.tabs](https://developer.apple.com/documentation/appkit/nssegmentedcontrol/role-swift.enum/tabs) 与 `.selectOne`。AppKit 管理按下、拖动、反向、放手和辅助功能，外层不再添加玻璃或拦截手势。SwiftUI 宿主显式给出 `.controlSize(.large)` 和固定理想尺寸。在本机只设置 AppKit 大小会被宿主重设为 24 点，切换页面的短条还会被多余空间拉长。
+
+SDK 27 使用有类型的 `.tabs`。项目脚本以 SDK 26 构建时，代码在 macOS 27 确认存在公开的 `setRole:` 后设置公开枚举值 1。运行系统和构建 SDK 要分别判断。只有终点对应的值变化才写回，协调器随视图更新绑定与选项，标题计数改变时不替换控件。
+
+### 兼容控件
+
+较早系统或开启「减少动态效果」时，`ShelfLegacyChoices` 保留 SwiftUI 按钮的键盘和辅助功能语义。`ShelfChoiceSlider` 按实际边界处理拖动，AppKit 的 `Track` 负责绘制。macOS 26 在可用时只在滑块移动处显示一个可复用的 `NSGlassEffectView`。低版本、降低透明度和增强对比度使用实色。
 
 1. 每个矩形内缩描边宽度的一半，圆角半径取内缩后高度的一半。选中层与悬停层复用同一轮廓，悬停只更新填充。
 2. 拖动时保留初始抓取位置，随着离开起点逐渐将滑块中心对准指针。根据相邻两项中心的距离比例插值宽度，中间略微伸展。持续拖动时直接更新路径，交给合成器处理放手后的吸附。减少动态效果时只显示目标项。
-3. 松手时通过原绑定提交一次，恢复勾选标记。拖出轨道松手则保留原值。预览不执行分类扫描、页面切换、外观保存或文件操作。
+3. 松手时通过原绑定提交一次。拖出轨道松手则保留原值。预览不执行分类扫描、页面切换、外观保存或文件操作。
 
-回归用例 `formatChoiceDragTracksInBetweenSlotsAndCommitsOnlyOnRelease` 发送窗口鼠标事件，检查段与段之间的位置、途中反向、松手提交次数、越界取消和减少动态效果。
+原生路径由 `nativeFormatTabsCommitOneDragAndCancelOutsideTheTrack` 检查控件、标题和动作次数。兼容路径由 `formatChoiceDragTracksInBetweenSlotsAndCommitsOnlyOnRelease` 发送窗口鼠标事件，检查段与段之间的位置、途中反向、松手提交次数、越界取消和减少动态效果。
 
-### 快速连续点击
+### 兼容控件的快速连续点击
 
 `update` 关闭 Core Animation 隐式动作，只给需要变化的属性安装显式动画。按压形变的时长为 0.09 秒。同一布局内选择变化的时长为 `min(0.22, 0.14 + abs(两格中心横向距离) / 4000)` 秒。跨 80 点约 160 毫秒，跨 320 点及以上最多 220 毫秒。颜色过渡约 120 毫秒。标准贝塞尔控制点是 `(0.2, 0, 0, 1)`。
 
