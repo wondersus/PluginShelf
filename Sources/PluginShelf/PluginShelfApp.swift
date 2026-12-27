@@ -52,6 +52,7 @@ struct PluginShelfApp: App {
     @StateObject private var installers = ShelfModel(store: ShelfStore(locations: PluginShelfIdentity.installerLocations),
                                                     defaults: PluginShelfIdentity.defaults)
     @AppStorage(ShelfAppearance.storageKey, store: PluginShelfIdentity.defaults) private var appearance: ShelfAppearance = .system
+    @AppStorage(ShelfPreference.reduceMotion, store: PluginShelfIdentity.defaults) private var reduceMotion = false
 
     var body: some Scene {
         Window(PluginShelfIdentity.displayName, id: "main") {
@@ -59,6 +60,7 @@ struct PluginShelfApp: App {
                 .equatable()
                 .environment(model).environmentObject(installers)
                 .defaultAppStorage(PluginShelfIdentity.defaults)
+                .environment(\.shelfMotionOverride, reduceMotion ? true : nil)
                 .frame(minWidth: 890, minHeight: 560)
                 .shelfAppearance(appearance)
                 .task { if !model.inventoryReady { model.start() } }
@@ -66,41 +68,16 @@ struct PluginShelfApp: App {
         .defaultSize(width: 1280, height: 760)
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
-            let actions = ShelfPageActions(model: model, installers: installers)
-            ShelfSidebarCommands()
+            ShelfWindowCommands(model: model, installers: installers)
             CommandGroup(after: .sidebar) {
                 Menu("外观") { ShelfAppearancePicker(selection: $appearance) }
             }
-            CommandMenu("前往") {
-                ForEach(ShelfSidebarNavigation.order.indices, id: \.self) { index in
-                    let page = ShelfSidebarNavigation.order[index]
-                    Button(page.rawValue) { model.page = page }
-                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
-                }
-                if model.page == .installers {
-                    Divider()
-                    ForEach(Array(ShelfPage.allCases.enumerated()), id: \.element) { index, page in
-                        Button(page.rawValue) { actions.navigateInstallers(to: page) }
-                            .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command, .option])
-                            .disabled(!actions.canUseInstallerCommands)
-                    }
-                }
-            }
-            CommandMenu("插件") {
-                Button(actions.searchTitle, action: actions.search)
-                    .keyboardShortcut("f")
-                    .disabled(!actions.canSearch)
-                Button(actions.refreshTitle, action: actions.refresh)
-                    .keyboardShortcut("r")
-                    .disabled(!actions.canRefresh(installerBusy: installers.busy))
-                if model.page == .installers {
-                    Button("归档已勾选项目", action: actions.archiveInstallers)
-                        .keyboardShortcut("a", modifiers: [.command, .shift])
-                        .disabled(!actions.canArchiveInstallers)
-                }
-                Button("安装本地插件…") { model.install() }.keyboardShortcut("o").disabled(model.busy != nil)
-                Button("导出插件清单…") { model.export() }.keyboardShortcut("e", modifiers: [.command, .shift])
-            }
+        }
+
+        Settings {
+            ShelfSettings(appearance: $appearance)
+                .defaultAppStorage(PluginShelfIdentity.defaults)
+                .shelfAppearance(appearance)
         }
     }
 }
@@ -170,14 +147,52 @@ private struct ShelfPageActions {
     }
 }
 
-private struct ShelfSidebarCommands: Commands {
+private struct ShelfWindowCommands: Commands {
+    let model: Model
+    @ObservedObject var installers: ShelfModel
     @FocusedValue(\.shelfSidebarToggle) private var sidebarToggle
 
     var body: some Commands {
+        let actions = ShelfPageActions(model: model, installers: installers)
+        // Only the main scene publishes this token, including while editing a search field.
+        let mainFocused = sidebarToggle != nil
         CommandGroup(replacing: .sidebar) {
             Button("切换侧边栏") { sidebarToggle?.toggle() }
                 .keyboardShortcut("s", modifiers: [.control, .command])
-                .disabled(sidebarToggle == nil)
+                .disabled(!mainFocused)
+        }
+        CommandMenu("前往") {
+            ForEach(ShelfSidebarNavigation.order.indices, id: \.self) { index in
+                let page = ShelfSidebarNavigation.order[index]
+                Button(page.rawValue) { model.page = page }
+                    .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
+                    .disabled(!mainFocused)
+            }
+            if model.page == .installers {
+                Divider()
+                ForEach(Array(ShelfPage.allCases.enumerated()), id: \.element) { index, page in
+                    Button(page.rawValue) { actions.navigateInstallers(to: page) }
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command, .option])
+                        .disabled(!mainFocused || !actions.canUseInstallerCommands)
+                }
+            }
+        }
+        CommandMenu("插件") {
+            Button(actions.searchTitle, action: actions.search)
+                .keyboardShortcut("f")
+                .disabled(!mainFocused || !actions.canSearch)
+            Button(actions.refreshTitle, action: actions.refresh)
+                .keyboardShortcut("r")
+                .disabled(!mainFocused || !actions.canRefresh(installerBusy: installers.busy))
+            if model.page == .installers {
+                Button("归档已勾选项目", action: actions.archiveInstallers)
+                    .keyboardShortcut("a", modifiers: [.command, .shift])
+                    .disabled(!mainFocused || !actions.canArchiveInstallers)
+            }
+            Button("安装本地插件…") { model.install() }
+                .keyboardShortcut("o").disabled(!mainFocused || model.busy != nil)
+            Button("导出插件清单…") { model.export() }
+                .keyboardShortcut("e", modifiers: [.command, .shift]).disabled(!mainFocused)
         }
     }
 }
@@ -240,11 +255,8 @@ private struct ShelfWindow: View, Equatable {
         NavigationSplitView {
             sidebar
                 .environment(\.shelfSharesSurface, true)
-                .background {
-                    if colors.solidChrome {
-                        Color(nsColor: .windowBackgroundColor).ignoresSafeArea(.container, edges: .vertical)
-                    }
-                }
+                .foregroundStyle(colors.ink)
+                .background(colors.sidebarSurface, ignoresSafeAreaEdges: .vertical)
                 .toolbar(removing: .sidebarToggle)
                 .navigationSplitViewColumnWidth(min: 164, ideal: 198, max: 246)
         } detail: {
@@ -289,6 +301,8 @@ private struct ShelfWindow: View, Equatable {
                 .accessibilityValue(appearance.title)
             }
         }
+        .toolbarBackground(colors.toolbarSurface, for: .windowToolbar)
+        .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
         .shelfType(.body)
         .tint(colors.primary)
         .onReceive(installers.$page.removeDuplicates()) { installerPage = $0 }

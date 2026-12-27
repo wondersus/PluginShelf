@@ -6,7 +6,6 @@ extension View {
         shelfDialogButton()
             .shelfGlassGroup()
             .controlSize(.large)
-            .tint(.blue)
             .frame(minHeight: ShelfMetrics.actionHeight)
     }
 }
@@ -82,7 +81,7 @@ struct DeactivationSheet: View {
                           systemImage: trashAfter ? "trash" : "archivebox")
                 }
                 .shelfDialogButton(prominent: true)
-                .tint(trashAfter ? Color.red : Color.blue)
+                .tint(trashAfter ? Color.red : colors.controlAccent)
                 .disabled(plan.items.isEmpty)
             }
             .shelfSheetActions()

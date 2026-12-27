@@ -6,7 +6,7 @@ import SwiftUI
 struct InstallerFilesView: View {
     @EnvironmentObject private var model: ShelfModel
     @Environment(\.shelfColors) private var colors
-    @AppStorage("showInstallerInspector") private var showInspector = true
+    @AppStorage(ShelfPreference.installerInspector) private var showInspector = true
     let page: ShelfPage
 
     var body: some View {

@@ -21,20 +21,25 @@
 
 ## 二、把颜色当成有职责的值
 
-下表取构建 51 常规对比度的基础色，实际控件还会混入悬停、按压、描边与禁用状态。截图取色会受颜色空间、屏幕和抗锯齿影响。更新主题以代码定义为准。
+下表取构建 53 常规对比度的基础色，实际控件还会混入悬停、按压、描边与禁用状态。截图取色会受颜色空间、屏幕和抗锯齿影响。更新主题以代码定义为准。
 
 | 角色 | 浅色 | 深色 | 使用时的判断 |
 | --- | --- | --- | --- |
-| surface | `#F6F7F9` | `#1C1D20` | 正文工作区底色，作为其余层的参照 |
-| panel | `#FFFFFF` | `#25262A` | 表格、内容列表和分段选中项 |
-| container | `#EBEFF4` | `#292C31` | 面板、列表、详情等内容容器 |
-| containerHigh | `#E5EAF0` | `#35383E` | 静止时也应看得出能交互的控件 |
-| primary | `#0063BC` | `#86C6FF` | 主操作和强调。与填充色配套的文字单独选取 |
-| primaryContainer | `#D6EAFE` | `#174D77` | 当前选择的大面积底色，文字使用 onPrimaryContainer |
+| surface | `#F0F6FA` | `#101A21` | 工作区、设置和弹窗 |
+| toolbarSurface | `#D1E3EE` | `#2B4555` | 原生工具栏背景 |
+| sidebarSurface | `#E2EEF5` | `#1C303B` | 侧栏背景，和工具栏保持明度差 |
+| panel | `#FCFEFF` | `#192730` | 表格、内容列表和分段选中项 |
+| container | `#E4EFF5` | `#20333E` | 详情面板等内容容器 |
+| containerHigh | `#D9E9F1` | `#2B414D` | 可交互控件的实色底板 |
+| primary | `#005F92` | `#8AD1FF` | 主操作、图标、带色菜单文字和焦点 |
+| controlAccent | `#00699E` | `#0873A5` | 带白色文字或滑块的系统控件 |
+| primaryContainer | `#C5E7FA` | `#164F70` | 当前选择的大面积底色，文字使用 onPrimaryContainer |
 
 系统管理标题栏、工具栏和分栏侧边栏。[ShelfActionBar](../../Sources/PluginShelf/ShelfActionBar.swift) 给底部命令留出独立布局空间，宽度和位置由各页决定。厂商等长菜单由 `ShelfDropdown` 的非激活面板管理。在 SwiftUI 7 SDK 和 macOS 26 以上，命令栏通过 `glassEffect` 渲染，菜单滚动内容交给 `NSGlassEffectView`。旧版 SDK 或系统回退到实色。降低透明度、增强对比度或启用支持的显示边框设置时，`ShelfColors.solidChrome` 也会启用实色。菜单层切换复用原滚动视图，搜索框保留当前文本编辑器。
 
 在主色上统一套白字可能让深色主题的浅蓝按钮失去对比。检查一个颜色变化时，应同时观察底色、文字、图标、边框、关掉颜色后还存在的标记。分段选项有勾，表格有选中区域，菜单区分焦点和勾选，错误也保留文字。主题变化后传给 CALayer 的 CGColor 需要刷新。动态 NSColor 一旦解析为具体 CGColor 就不能只依赖环境自动切换。
+
+[ShelfSettings](../../Sources/PluginShelf/ShelfSettings.swift) 由原生 Settings 场景打开，与主窗口共用外观和两个详情面板的偏好。启动页按固定标识保存，仅在创建 Model 时读取，未知值回退到插件库。关闭应用内的减少动态效果时，继续遵循系统设置。
 
 `shelfAppearanceMode` 保存外观偏好。检查系统跟随、显式浅色和显式深色时，既看主窗口，也看已打开的面板、列表复用行和刚从后台切回的页面。原生控件与 SwiftUI 各有自己的外观生效时机，主题错一帧时先检查取色时使用的窗口环境与旧 layer。
 

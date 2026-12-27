@@ -18,22 +18,27 @@ struct ShelfColors: Equatable {
     }
 
     // The hosted pages and their AppKit backing layers need the same resolved tones.
-    var surface: Color { tone(0xF6F7F9, 0x1C1D20) }
-    var panel: Color { tone(0xFFFFFF, 0x25262A) }
-    var container: Color { tone(0xEBEFF4, 0x292C31) }
-    var containerHigh: Color { tone(0xE5EAF0, 0x35383E) }
-    var ink: Color { tone(0x171B22, 0xF2F4F7) }
+    var surface: Color { tone(0xF0F6FA, 0x101A21) }
+    var toolbarSurface: Color { tone(0xD1E3EE, 0x2B4555) }
+    var sidebarSurface: Color { tone(0xE2EEF5, 0x1C303B) }
+    var panel: Color { tone(0xFCFEFF, 0x192730) }
+    var container: Color { tone(0xE4EFF5, 0x20333E) }
+    var containerHigh: Color { tone(0xD9E9F1, 0x2B414D) }
+    var ink: Color { tone(0x132C3A, 0xEDF6FA) }
     var muted: Color {
-        contrast ? tone(0x203B4B, 0xE0F1FA) : tone(0x505C6C, 0xBCC5D0)
+        contrast ? tone(0x203B4B, 0xE0F1FA) : tone(0x435C6B, 0xBDD2DE)
     }
     var outline: Color { tone(0x5B7586, 0xA3BCCB) }
-    var divider: Color { contrast ? outline : tone(0xD7DCE3, 0x474B52) }
-    var controlOutline: Color { showBorders ? outline : tone(0xC3CAD3, 0x585F67) }
+    var divider: Color { contrast ? outline : tone(0xCCDEE8, 0x3B515E) }
+    var controlOutline: Color { showBorders ? outline : tone(0xAEC7D6, 0x4D6776) }
     var controlBorderWidth: CGFloat { showBorders ? ShelfMetrics.accessibleBorderWidth : ShelfMetrics.borderWidth }
 
-    var primary: Color { tone(0x0063BC, 0x86C6FF) }
+    var primary: Color { tone(0x005F92, 0x8AD1FF) }
+    // System controls draw their own white glyphs, even in dark mode.
+    var controlAccent: Color { tone(0x00699E, 0x0873A5) }
+    var glassTint: Color { primary.opacity(dark ? 0.07 : 0.035) }
     var onPrimary: Color { tone(0xFFFFFF, 0x003451) }
-    var primaryContainer: Color { tone(0xD6EAFE, 0x174D77) }
+    var primaryContainer: Color { tone(0xC5E7FA, 0x164F70) }
     var onPrimaryContainer: Color { tone(0x003552, 0xD6EFFF) }
     var secondaryContainer: Color { tone(0xFFE3AC, 0x57401B) }
     var onSecondaryContainer: Color { tone(0x603A00, 0xFFE2AA) }
@@ -41,9 +46,9 @@ struct ShelfColors: Equatable {
     var onTertiaryContainer: Color { tone(0x2C4924, 0xD2EBC2) }
     var roseContainer: Color { tone(0xF5DDEA, 0x503444) }
     var onRoseContainer: Color { tone(0x60354C, 0xFFD9EA) }
-    var sidebarSelection: Color { tone(0xCBE4FC, 0x254E6B) }
+    var sidebarSelection: Color { tone(0xB9E2FA, 0x195270) }
     var onSidebarSelection: Color { onPrimaryContainer }
-    var rowSelection: Color { tone(0xD8EAFF, 0x23496C) }
+    var rowSelection: Color { tone(0xD1EAF9, 0x214A63) }
     var onRowSelection: Color { tone(0x12394F, 0xE0F2FF) }
     var error: Color { tone(0xA02E43, 0xFFB2BE) }
     var errorContainer: Color { tone(0xFFE3E7, 0x552A3B) }
@@ -173,7 +178,8 @@ struct ShelfButtonStyle: ButtonStyle {
             case .filled: return colors.primary
             case .activeMenu: return colors.primary.opacity(0.27)
             case .tonal: return colors.primary.opacity(0.13)
-            case .outlined, .menu, .quiet: return nil
+            case .outlined, .menu: return colors.glassTint
+            case .quiet: return nil
             }
         }
 
@@ -232,7 +238,7 @@ struct ShelfChoices<Value: Hashable>: View {
         }
         .padding(2)
         .background(colors.usesControlGlass ? Color.clear : colors.containerHigh, in: Capsule())
-        .shelfControlGlass(colors.usesControlGlass)
+        .shelfControlGlass(colors.usesControlGlass, tint: colors.glassTint)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
     }
@@ -501,6 +507,7 @@ struct ShelfEmptyState: View {
 }
 
 struct ShelfSheet<Content: View>: View {
+    @Environment(\.shelfColors) private var colors
     let title: String
     var subtitle: String?
     var onClose: (() -> Void)? = nil
@@ -525,8 +532,9 @@ struct ShelfSheet<Content: View>: View {
             content()
         }
         .padding(ShelfMetrics.margin)
+        .background(colors.surface)
         .shelfType(.body)
-        .tint(.accentColor)
+        .tint(colors.controlAccent)
     }
 }
 

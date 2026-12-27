@@ -20,7 +20,7 @@ private struct ShelfActionSurface: ViewModifier {
         if #available(macOS 26, *) {
             content
                 .background { if colors.solidChrome { solid } }
-                .glassEffect(colors.solidChrome ? .identity : .regular, in: shape)
+                .glassEffect(colors.solidChrome ? .identity : .regular.tint(colors.glassTint), in: shape)
         } else {
             content.background { solid }
         }

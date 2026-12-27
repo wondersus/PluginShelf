@@ -329,6 +329,7 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
                 content.addSubview(scroll)
                 glass = effect
             }
+            (glass as? NSGlassEffectView)?.tintColor = NSColor(colors.glassTint)
             surface.layer?.backgroundColor = nil
             surface.layer?.borderWidth = 0
             return

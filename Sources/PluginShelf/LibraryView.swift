@@ -5,7 +5,7 @@ import SwiftUI
 struct LibraryView: View {
     @Environment(Model.self) private var m
     @Environment(\.shelfColors) private var colors
-    @AppStorage("shelfInspector") private var showInspector = true
+    @AppStorage(ShelfPreference.libraryInspector) private var showInspector = true
     @State private var editItem: CatalogItem?
     @State private var familyItem: CatalogItem?
     @State private var saveSearch = false

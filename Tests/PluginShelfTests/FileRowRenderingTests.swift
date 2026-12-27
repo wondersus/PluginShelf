@@ -83,8 +83,8 @@ func fileRowsKeepVisibleSelectionAndCenteredText() async throws {
         }, "列表 \(header ?? "无表头")，\(count) 行，实测 \(found.map { "\($0.numberOfRows): \($0.tableColumns.map(\.title))" })")
     }
 
-    func snapshot(_ name: String) throws -> NativeRowBitmap {
-        let image = try NativeRowBitmap(root: hosting)
+    func snapshot(_ name: String) async throws -> NativeRowBitmap {
+        let image = try await NativeRowBitmap(window: window)
         if let directory = ProcessInfo.processInfo.environment["PLUGIN_SHELF_PREVIEW_DIRECTORY"] {
             let file = URL(fileURLWithPath: directory).appendingPathComponent("row-\(name).png")
             try image.bitmap.representation(using: .png, properties: [:])?.write(to: file)
@@ -92,8 +92,8 @@ func fileRowsKeepVisibleSelectionAndCenteredText() async throws {
         return image
     }
 
-    func check(_ table: NSTableView, selected: Set<Int>, scenario: String, dark: Bool) throws {
-        let image = try snapshot(scenario)
+    func check(_ table: NSTableView, selected: Set<Int>, scenario: String, dark: Bool) async throws {
+        let image = try await snapshot(scenario)
         let expected = NSColor(ShelfColors(dark: dark, contrast: false, showBorders: false).rowSelection)
         let matches = Set((0..<table.numberOfRows).filter { image.hasRowFill(expected, at: $0, in: table) })
         #expect(matches == selected, "\(scenario) 预期底色 \(selected.sorted())，截图实测 \(matches.sorted())")
@@ -104,7 +104,7 @@ func fileRowsKeepVisibleSelectionAndCenteredText() async throws {
     for (index, item) in catalog.enumerated() {
         model.selected = [item.id]
         try await Task.sleep(for: .milliseconds(170))
-        let libraryImage = try snapshot(index == 0 ? "library-dark" : "library-cjk-dark")
+        let libraryImage = try await snapshot(index == 0 ? "library-dark" : "library-cjk-dark")
         #expect(libraryImage.hasRowFill(NSColor(ShelfColors(dark: true, contrast: false, showBorders: false).rowSelection),
                                         at: index, in: library))
         for title in ["插件", "厂商", "类型", "格式", "版本", "日期"] {
@@ -136,10 +136,10 @@ func fileRowsKeepVisibleSelectionAndCenteredText() async throws {
         }
         try await Task.sleep(for: .milliseconds(180))
         #expect(list.selectedRow == 1, "\(name) 应选中第二行")
-        try check(list, selected: [1], scenario: name + "-dark", dark: true)
+        try await check(list, selected: [1], scenario: name + "-dark", dark: true)
         window.appearance = NSAppearance(named: .aqua)
         try await Task.sleep(for: .milliseconds(180))
-        try check(list, selected: [1], scenario: name + "-light", dark: false)
+        try await check(list, selected: [1], scenario: name + "-light", dark: false)
         window.appearance = NSAppearance(named: .darkAqua)
     }
 
@@ -157,20 +157,20 @@ func fileRowsKeepVisibleSelectionAndCenteredText() async throws {
     #expect(relocated == inboxCount - 1)
     compact.scrollRowToVisible(relocated)
     try await Task.sleep(for: .milliseconds(170))
-    try check(compact, selected: [relocated], scenario: "inbox-sorted-compact-dark", dark: true)
+    try await check(compact, selected: [relocated], scenario: "inbox-sorted-compact-dark", dark: true)
     compact.scrollRowToVisible(0)
     try await Task.sleep(for: .milliseconds(170))
-    try check(compact, selected: [], scenario: "inbox-reused-compact-dark", dark: true)
+    try await check(compact, selected: [], scenario: "inbox-reused-compact-dark", dark: true)
     compact.scrollRowToVisible(relocated)
     window.appearance = NSAppearance(named: .accessibilityHighContrastDarkAqua)
     try await Task.sleep(for: .milliseconds(200))
-    try check(compact, selected: [relocated], scenario: "inbox-contrast-dark", dark: true)
+    try await check(compact, selected: [relocated], scenario: "inbox-contrast-dark", dark: true)
     window.appearance = NSAppearance(named: .darkAqua)
     if ProcessInfo.processInfo.environment["PLUGIN_SHELF_PREVIEW_DIRECTORY"] != nil {
         installers.order = .checked
         compact.scrollRowToVisible(0)
         try await Task.sleep(for: .milliseconds(200))
-        _ = try snapshot("inbox-checked-sort-compact-dark")
+        _ = try await snapshot("inbox-checked-sort-compact-dark")
     }
     window.setContentSize(NSSize(width: 1260, height: 760))
 
@@ -179,13 +179,13 @@ func fileRowsKeepVisibleSelectionAndCenteredText() async throws {
     let receipts = try table()
     model.selectedPackage = model.receipts[0].id
     try await Task.sleep(for: .milliseconds(180))
-    try check(receipts, selected: [0], scenario: "receipt-first-dark", dark: true)
+    try await check(receipts, selected: [0], scenario: "receipt-first-dark", dark: true)
     model.selectedPackage = model.receipts[1].id
     try await Task.sleep(for: .milliseconds(180))
-    try check(receipts, selected: [1], scenario: "receipt-second-dark", dark: true)
+    try await check(receipts, selected: [1], scenario: "receipt-second-dark", dark: true)
     window.appearance = NSAppearance(named: .aqua)
     try await Task.sleep(for: .milliseconds(200))
-    try check(receipts, selected: [1], scenario: "receipt-second-light", dark: false)
+    try await check(receipts, selected: [1], scenario: "receipt-second-light", dark: false)
 
     let vault = Vault(layout)
     let candidates = try batch.entries.map { try Candidate(vault.payload(batch.id, $0).path) }
@@ -193,23 +193,23 @@ func fileRowsKeepVisibleSelectionAndCenteredText() async throws {
     model.packageSelection = [candidates[0].id]
     try await Task.sleep(for: .milliseconds(170))
     let detailRows = try #require(tables(in: hosting).first { $0 !== receipts && $0.numberOfRows == 2 })
-    try check(detailRows, selected: [0], scenario: "receipt-files-light", dark: false)
+    try await check(detailRows, selected: [0], scenario: "receipt-files-light", dark: false)
     model.packageSelection = [candidates[1].id]
     try await Task.sleep(for: .milliseconds(170))
-    try check(detailRows, selected: [1], scenario: "receipt-files-second-light", dark: false)
+    try await check(detailRows, selected: [1], scenario: "receipt-files-second-light", dark: false)
 
     model.page = .vault
     try await Task.sleep(for: .milliseconds(260))
     let recovery = try table()
     try await pressFixtureButton("全选可恢复项", in: window)
     try await Task.sleep(for: .milliseconds(180))
-    try check(recovery, selected: [0, 1], scenario: "vault-light", dark: false)
+    try await check(recovery, selected: [0, 1], scenario: "vault-light", dark: false)
     window.appearance = NSAppearance(named: .darkAqua)
     try await Task.sleep(for: .milliseconds(180))
-    try check(recovery, selected: [0, 1], scenario: "vault-dark", dark: true)
+    try await check(recovery, selected: [0, 1], scenario: "vault-dark", dark: true)
     try await pressFixtureButton("取消全选", in: window)
     try await Task.sleep(for: .milliseconds(180))
-    try check(recovery, selected: [], scenario: "vault-clear-dark", dark: true)
+    try await check(recovery, selected: [], scenario: "vault-clear-dark", dark: true)
 
     model.inventory = Inventory()
     model.page = .snapshots
@@ -217,7 +217,7 @@ func fileRowsKeepVisibleSelectionAndCenteredText() async throws {
     let changes = try table()
     changes.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
     try await Task.sleep(for: .milliseconds(220))
-    try check(changes, selected: [1], scenario: "snapshots-dark", dark: true)
+    try await check(changes, selected: [1], scenario: "snapshots-dark", dark: true)
 }
 
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_NATIVE_UI"] == "1"))
@@ -410,13 +410,23 @@ struct NativeRowBitmap {
     private let scaleY: CGFloat
 
     init(root: NSView) throws {
-        self.root = root
         root.layoutSubtreeIfNeeded()
         let image = try #require(root.bitmapImageRepForCachingDisplay(in: root.bounds))
         root.cacheDisplay(in: root.bounds, to: image)
-        bitmap = image
-        scaleX = CGFloat(image.pixelsWide) / root.bounds.width
-        scaleY = CGFloat(image.pixelsHigh) / root.bounds.height
+        self.init(root: root, bitmap: image)
+    }
+
+    init(window: NSWindow) async throws {
+        let root = try #require(window.contentView)
+        let capture = try await fixtureWindowImage(window)
+        self.init(root: root, bitmap: NSBitmapImageRep(cgImage: capture))
+    }
+
+    private init(root: NSView, bitmap: NSBitmapImageRep) {
+        self.root = root
+        self.bitmap = bitmap
+        scaleX = CGFloat(bitmap.pixelsWide) / root.bounds.width
+        scaleY = CGFloat(bitmap.pixelsHigh) / root.bounds.height
     }
 
     func hasRowFill(_ color: NSColor, at row: Int, in table: NSTableView) -> Bool {

@@ -58,10 +58,16 @@ private struct ShelfDialogStyle: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         #if canImport(SwiftUI, _version: 7.0)
         if #available(macOS 26, *), colors.usesControlGlass {
-            if prominent {
-                content.buttonStyle(.glassProminent)
-            } else {
-                content.buttonStyle(.glass).tint(nil as Color?)
+            Group {
+                if prominent {
+                    content.buttonStyle(.glassProminent)
+                } else {
+                    content.buttonStyle(.glass).tint(nil as Color?)
+                }
+            }
+            // Keep the non-key window appearance without dimming enabled labels like disabled ones.
+            .transformEnvironment(\.controlActiveState) { state in
+                if state == .inactive { state = .active }
             }
         } else {
             standard(content)

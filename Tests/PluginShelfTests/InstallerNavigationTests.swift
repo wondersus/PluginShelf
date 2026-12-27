@@ -173,11 +173,17 @@ func installerNavigationAndActionsInSameWindow() async throws {
     let recognitionRows = try #require(views(recognitionRoot).compactMap { $0 as? NSTableView }.first { $0.numberOfRows == 1 })
     let dark = sheet.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     let fill = NSColor(ShelfColors(dark: dark, contrast: false, showBorders: false).rowSelection)
-    #expect(try NativeRowBitmap(root: recognitionRoot).hasRowFill(fill, at: 0, in: recognitionRows))
+    let checked = try await NativeRowBitmap(window: sheet)
+    if let directory = ProcessInfo.processInfo.environment["PLUGIN_SHELF_PREVIEW_DIRECTORY"] {
+        let file = URL(fileURLWithPath: directory).appendingPathComponent("recognition-checked.png")
+        try checked.bitmap.representation(using: .png, properties: [:])?.write(to: file)
+    }
+    #expect(checked.hasRowFill(fill, at: 0, in: recognitionRows))
     try await press(suffix: "取消全选已确认", in: sheet)
     #expect(installers.selectedPlugins(in: report).isEmpty)
     try await Task.sleep(for: .milliseconds(200))
-    #expect(try !NativeRowBitmap(root: recognitionRoot).hasRowFill(fill, at: 0, in: recognitionRows))
+    let cleared = try await NativeRowBitmap(window: sheet)
+    #expect(!cleared.hasRowFill(fill, at: 0, in: recognitionRows))
     try await press(suffix: "疑似 1", in: sheet)
     let closeInset = ShelfMetrics.margin + ShelfMetrics.compactHeight / 2
     let closeCenter = NSPoint(x: recognitionRoot.bounds.maxX - closeInset,
@@ -401,10 +407,10 @@ private func pressFixtureButton(at point: NSPoint, in clickWindow: NSWindow) thr
 }
 
 @MainActor
-private func fixtureWindowLabels(_ window: NSWindow, leading: CGFloat? = nil) async throws -> [VNRecognizedText] {
+func fixtureWindowImage(_ window: NSWindow) async throws -> CGImage {
     let host = try #require(window.contentView)
     host.layoutSubtreeIfNeeded()
-    // cacheDisplay omits composited glass controls. Capture only this process's test window.
+    // cacheDisplay can omit entire composited panes. Capture only this process's test window.
     window.displayIfNeeded()
     let content = try await SCShareableContent.currentProcess
     let target = try #require(content.windows.first { $0.windowID == CGWindowID(window.windowNumber) })
@@ -420,7 +426,13 @@ private func fixtureWindowLabels(_ window: NSWindow, leading: CGFloat? = nil) as
     let rect = host.convert(host.bounds, to: nil)
     let crop = CGRect(x: rect.minX * scale, y: CGFloat(frame.height) - rect.maxY * scale,
                       width: rect.width * scale, height: rect.height * scale)
-    let image = try #require(frame.cropping(to: crop))
+    return try #require(frame.cropping(to: crop))
+}
+
+@MainActor
+private func fixtureWindowLabels(_ window: NSWindow, leading: CGFloat? = nil) async throws -> [VNRecognizedText] {
+    let host = try #require(window.contentView)
+    let image = try await fixtureWindowImage(window)
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.recognitionLanguages = ["zh-Hans", "en-US"]

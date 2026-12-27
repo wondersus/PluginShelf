@@ -5,6 +5,24 @@ import Testing
 
 @MainActor @Suite(.serialized)
 struct AppearanceTests {
+    @Test func startupPreferenceTakesEffectOnlyForANewModel() throws {
+        let suite = "test.PluginShelf.settings." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let open = Model(defaults: defaults)
+        #expect(open.page == .library)
+        open.page = .vault
+        open.selected = ["fixture"]
+        open.query = "合成"
+        for destination in ShelfSidebarNavigation.order {
+            defaults.set(destination.startupID, forKey: ShelfPreference.startupPage)
+            #expect(Model(defaults: defaults).page == destination)
+            #expect(open.page == .vault && open.selected == ["fixture"] && open.query == "合成")
+        }
+        defaults.set("unknown", forKey: ShelfPreference.startupPage)
+        #expect(Model(defaults: defaults).page == .library)
+    }
+
     @Test func appearanceOverridesNativeThemeAndReturnsToSystem() {
         let app = NSApplication.shared
         let previous = app.appearance
@@ -102,7 +120,11 @@ private struct PaletteProbe: View {
                 ("操作栏文字", colors.ink, colors.container, 4.5),
                 ("分段选项文字", colors.primary, colors.panel, 4.5),
                 ("次要正文", colors.muted, colors.panel, 4.5),
-                ("侧栏文字", colors.muted, colors.container, 4.5),
+                ("侧栏文字", colors.muted, colors.sidebarSurface, 4.5),
+                ("侧栏操作", colors.primary, colors.sidebarSurface, 4.5),
+                ("工具栏图标", colors.primary, colors.toolbarSurface, 4.5),
+                ("设置强调控件", .white, colors.controlAccent, 4.5),
+                ("设置图标", colors.primary, colors.surface, 4.5),
                 ("主要按钮", colors.onPrimary, colors.primary, 4.5),
                 ("筛选与菜单选中", colors.onPrimaryContainer, colors.primaryContainer, 4.5),
                 ("收藏与乐器", colors.onSecondaryContainer, colors.secondaryContainer, 4.5),

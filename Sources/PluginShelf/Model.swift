@@ -98,6 +98,7 @@ final class Model {
     init(layout: RackCore.Layout = Layout(), defaults: UserDefaults = .standard, receiptReader: Receipts = Receipts()) {
         self.layout = layout; self.defaults = defaults
         self.receiptReader = receiptReader
+        page = Page.startupPage(for: defaults.string(forKey: ShelfPreference.startupPage))
         hostRoots = defaults.stringArray(forKey: "hostScanFolders") ?? []
         filters = Set(defaults.stringArray(forKey: "protectedPaths") ?? [])
         indexProtectedAncestors()

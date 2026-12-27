@@ -44,7 +44,7 @@ struct ShelfSidebarNavigation: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(colors.muted)
                 .padding(.horizontal, 15)
                 .padding(.bottom, 4)
                 .accessibilityAddTraits(.isHeader)
@@ -71,7 +71,7 @@ struct ShelfSidebarNavigation: View {
                 Text(page.rawValue)
             }
             .shelfType(.control, weight: isCurrent ? .bold : .medium)
-            .foregroundStyle(isCurrent ? colors.onSidebarSelection : Color.primary)
+            .foregroundStyle(isCurrent ? colors.onSidebarSelection : colors.ink)
             .padding(.horizontal, 15)
             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .overlay(alignment: .leading) {
