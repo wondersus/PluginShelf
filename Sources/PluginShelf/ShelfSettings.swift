@@ -49,14 +49,13 @@ struct ShelfSettings: View {
             }
 
             Section("界面") {
-                Picker(selection: $appearance) {
-                    ForEach(ShelfAppearance.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
+                LabeledContent {
+                    ShelfChoices(selection: $appearance, label: "外观",
+                                 choices: ShelfAppearance.allCases.map { ($0.title, $0) })
+                        .fixedSize()
                 } label: {
                     row("外观", symbol: "circle.lefthalf.filled")
                 }
-                .pickerStyle(.segmented)
                 Toggle(isOn: systemReducesMotion ? .constant(true) : $reduceMotion) {
                     row("减少动态效果", symbol: "figure.walk.motion",
                         detail: systemReducesMotion ? "已在系统辅助功能中开启。" : "简化页面切换和面板展开时的动画。")
@@ -74,11 +73,12 @@ struct ShelfSettings: View {
             }
         }
         .formStyle(.grouped)
+        .environment(\.shelfMotionOverride, reduceMotion ? true : nil)
         .scrollContentBackground(.hidden)
         .background(colors.surface.ignoresSafeArea())
         .tint(colors.controlAccent)
         .toggleStyle(.switch)
-        .frame(width: 480, height: 364)
+        .frame(width: 480, height: 380)
     }
 
     private func row(_ title: String, symbol: String, detail: String? = nil) -> some View {

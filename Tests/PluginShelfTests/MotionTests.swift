@@ -359,6 +359,60 @@ func formatChoicesRetargetOneHighlightAndRespectReducedMotion() async throws {
 }
 
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_NATIVE_UI"] == "1"))
+func formatChoiceDragTracksInBetweenSlotsAndCommitsOnlyOnRelease() async throws {
+    _ = NSApplication.shared
+    let state = MotionState()
+    var commits = [Int]()
+    let host = NSHostingView(rootView: ChoiceFixture(state: state) { commits.append($0) })
+    let window = motionWindow(containing: host, size: NSSize(width: 540, height: 86))
+    defer { window.close() }
+    try await Task.sleep(for: .milliseconds(150))
+    func findTrack(_ view: NSView) -> ShelfChoiceTrack.Track? {
+        (view as? ShelfChoiceTrack.Track) ?? view.subviews.lazy.compactMap(findTrack).first
+    }
+    let track = try #require(findTrack(host))
+    let initial = try #require(track.selection.path?.boundingBoxOfPath)
+    let end = track.bounds.maxX - 18
+    func send(_ type: NSEvent.EventType, _ x: CGFloat, dy: CGFloat = 0) async throws {
+        let p = track.convert(NSPoint(x: x, y: track.bounds.midY + dy), to: nil)
+        let event = try #require(NSEvent.mouseEvent(with: type, location: p, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+        window.sendEvent(event)
+        try await Task.sleep(for: .milliseconds(44))
+    }
+
+    try await send(.leftMouseDown, initial.midX)
+    for x: CGFloat in [120, 165, 172, 231, 198] {
+        try await send(.leftMouseDragged, x)
+        let frame = try #require(track.selection.path?.boundingBoxOfPath)
+        #expect(abs(frame.midX - x) < 1 && !frame.isEmpty)
+        #expect(commits.isEmpty && state.step == 0)
+    }
+    if let folder = ProcessInfo.processInfo.environment["PLUGIN_SHELF_PREVIEW_DIRECTORY"] {
+        let image = try await NativeRowBitmap(window: window)
+        try image.bitmap.representation(using: .png, properties: [:])?.write(
+            to: URL(fileURLWithPath: folder).appendingPathComponent("format-drag.png"))
+    }
+    try await send(.leftMouseDragged, end)
+    try await send(.leftMouseUp, end)
+    #expect(commits == [6] && state.step == 6)
+    try await send(.leftMouseDown, end)
+    try await send(.leftMouseDragged, initial.midX)
+    try await send(.leftMouseUp, initial.midX, dy: 34)
+    #expect(commits == [6] && state.step == 6)
+    state.reduceMotion = true
+    try await send(.leftMouseDown, initial.midX)
+    try await send(.leftMouseUp, initial.midX)
+    #expect(commits == [6, 0] && track.selection.path?.boundingBoxOfPath == initial)
+    try await send(.leftMouseDown, initial.midX)
+    try await send(.leftMouseDragged, end)
+    #expect(track.selection.animationKeys()?.isEmpty != false && commits.count == 2)
+    try await send(.leftMouseUp, end)
+    #expect(commits == [6, 0, 6])
+}
+
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["PLUGIN_SHELF_NATIVE_UI"] == "1"))
 func formatChoiceHoverChangesOnlyTheFillOfTheExistingOutline() throws {
     _ = NSApplication.shared
     let colors = ShelfColors(dark: true, contrast: false, showBorders: false)
@@ -404,9 +458,11 @@ func formatChoiceHoverChangesOnlyTheFillOfTheExistingOutline() throws {
 
 private struct ChoiceFixture: View {
     @Bindable var state: MotionState
+    var didCommit: (Int) -> Void = { _ in }
 
     var body: some View {
-        ShelfChoices(selection: $state.step, label: "格式", choices: [
+        let selection = Binding(get: { state.step }, set: { state.step = $0; didCommit($0) })
+        ShelfChoices(selection: selection, label: "格式", choices: [
             ("全部格式", 0), ("AU", 1), ("VST2", 2), ("VST3", 3), ("AAX", 4), ("CLAP", 5), ("RTAS", 6)
         ])
         .fixedSize()

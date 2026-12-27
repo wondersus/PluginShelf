@@ -1,6 +1,81 @@
 import AppKit
 import SwiftUI
 
+/// The preview never writes to the filter binding. A single release commits the target.
+struct ShelfChoiceSlider: View {
+    typealias Slot = ShelfChoiceTrack.Slot
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.shelfReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var activeState
+    @GestureState private var drag: DragGesture.Value?
+    @State private var hover: Int?
+    @State private var cancelled = false
+    let slots: [Slot]
+    let choose: (Int) -> Void
+
+    var body: some View {
+        let target = drag.flatMap { cancelled ? nil : index(at: $0.location) }
+        let preview = target.map { index in
+            slots.indices.map { i in
+                Slot(title: slots[i].title, rect: slots[i].rect, selected: i == index,
+                     pressed: false, highlight: i == index ? 0.16 : 0)
+            }
+        }
+        ShelfChoiceTrack(slots: preview ?? restingSlots, lens: lens(for: target))
+            .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                let next: Int?
+                if case .active(let location) = phase { next = index(at: location) }
+                else { next = nil }
+                if next != hover { hover = next }
+            }
+            .gesture(DragGesture(minimumDistance: 0)
+                .updating($drag) { value, state, _ in state = value }
+                .onEnded { value in
+                    guard !cancelled, let target = index(at: value.location) else { return }
+                    choose(target)
+                })
+            .allowsWindowActivationEvents(true)
+            .onChange(of: drag == nil) { if drag == nil { cancelled = false } }
+            .onChange(of: activeState) { if activeState == .inactive && drag != nil { cancelled = true } }
+            .onChange(of: enabled) { if !enabled && drag != nil { cancelled = true } }
+    }
+
+    private var restingSlots: [Slot] {
+        guard enabled, let hover, slots.indices.contains(hover) else { return slots }
+        var result = slots
+        result[hover].highlight = max(slots[hover].highlight, 0.08)
+        return result
+    }
+
+    private func index(at point: CGPoint) -> Int? {
+        guard enabled, let first = slots.first, let last = slots.last,
+              first.rect.union(last.rect).insetBy(dx: -2, dy: -2).contains(point) else { return nil }
+        return slots.indices.first { slots[$0].rect.insetBy(dx: -1, dy: -2).contains(point) }
+            ?? (abs(first.rect.midX - point.x) < abs(last.rect.midX - point.x) ? 0 : slots.count - 1)
+    }
+
+    private func lens(for target: Int?) -> CGRect? {
+        guard let target, let drag, !reduceMotion else { return nil }
+        let start = index(at: drag.startLocation) ?? target
+        let origin = slots[start].rect
+        // Preserve the grab point initially and center the lens as it enters a new slot.
+        let dx = drag.translation.width
+        let weight = max(0, 1 - abs(dx) / max(origin.width, 1))
+        let x = drag.location.x + (origin.midX - drag.startLocation.x) * weight
+        var rect = slots[target].rect
+        for i in slots.indices.dropFirst() {
+            let a = slots[i - 1].rect, b = slots[i].rect
+            guard x >= min(a.midX, b.midX), x <= max(a.midX, b.midX), a.midX != b.midX else { continue }
+            let t = (x - a.midX) / (b.midX - a.midX)
+            let width = a.width + (b.width - a.width) * t + 24 * t * (1 - t)
+            rect = CGRect(x: x - width / 2, y: a.minY, width: width, height: a.height)
+            break
+        }
+        return rect.insetBy(dx: 0, dy: -1)
+    }
+}
+
 /// SwiftUI owns layout, input and accessibility. Core Animation interpolates the visible strip.
 struct ShelfChoiceTrack: NSViewRepresentable {
     struct Slot: Equatable {
@@ -8,22 +83,24 @@ struct ShelfChoiceTrack: NSViewRepresentable {
         let rect: CGRect
         let selected: Bool
         let pressed: Bool
-        let highlight: Double
+        var highlight: Double
     }
 
     @Environment(\.shelfColors) private var colors
     @Environment(\.shelfReduceMotion) private var reduceMotion
     let slots: [Slot]
+    var lens: CGRect? = nil
 
     func makeNSView(context: Context) -> Track { Track(frame: .zero) }
     func updateNSView(_ view: Track, context: Context) {
-        view.update(slots, colors: colors, reduceMotion: reduceMotion)
+        view.update(slots, colors: colors, reduceMotion: reduceMotion, lens: lens)
     }
 
     final class Track: NSView {
         static let animationKey = "choicePath"
         let selection = CAShapeLayer()
         private var previous: [Slot] = []
+        private var previousLens: CGRect?
         private var palette: ShelfColors?
         private var reduced = false
         private var primary: CGColor?
@@ -112,10 +189,10 @@ struct ShelfChoiceTrack: NSViewRepresentable {
             for segment in segments { segment.settle() }
         }
 
-        func update(_ slots: [Slot], colors: ShelfColors, reduceMotion: Bool) {
+        func update(_ slots: [Slot], colors: ShelfColors, reduceMotion: Bool, lens: CGRect? = nil) {
             if reduceMotion && !reduced { settle() }
             reduced = reduceMotion
-            guard slots != previous || palette != colors else { return }
+            guard slots != previous || palette != colors || previousLens != lens else { return }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             defer { CATransaction.commit() }
@@ -149,7 +226,8 @@ struct ShelfChoiceTrack: NSViewRepresentable {
             } else {
                 duration = 0
             }
-            for (i, slot) in slots.enumerated() where !sameLayout || previous[i] != slot {
+            let trackingChanged = (lens == nil) != (previousLens == nil)
+            for (i, slot) in slots.enumerated() where !sameLayout || previous[i] != slot || (trackingChanged && slot.selected) {
                 let label = segments[i]
                 let surface = label.surface
                 if !sameLayout {
@@ -166,38 +244,62 @@ struct ShelfChoiceTrack: NSViewRepresentable {
                     let shape = rect.isEmpty ? nil : CGPath(roundedRect: rect, cornerWidth: radius,
                                                            cornerHeight: radius, transform: nil)
                     set(shape, on: surface, duration: duration)
-                    if slot.selected { set(shape, on: selection, duration: duration) }
                 }
-                if !sameLayout || previous[i].highlight != slot.highlight {
+                if !sameLayout || previous[i].highlight != slot.highlight || previous[i].selected != slot.selected {
                     tint(surface, base: colors.usesControlGlass ? colors.muted.opacity(0) : colors.containerHigh,
                          ink: colors.muted,
-                         highlight: slot.highlight, animated: continuous)
+                         highlight: slot.selected ? 0 : slot.highlight, animated: continuous)
                 }
                 if !previous.indices.contains(i) || previous[i].title != slot.title {
                     label.text.string = slot.title
                 }
-                guard !sameLayout || previous[i].selected != slot.selected else { continue }
-                let position = CGPoint(x: slot.rect.midX + (slot.selected ? 7 : 0), y: slot.rect.midY)
+                guard !sameLayout || previous[i].selected != slot.selected || trackingChanged else { continue }
+                let checked = slot.selected && lens == nil
+                let position = CGPoint(x: slot.rect.midX + (checked ? 7 : 0), y: slot.rect.midY)
                 let ink = slot.selected ? primary : muted
-                let scale: CGFloat = slot.selected ? 1 : 0.55
-                let opacity: Float = slot.selected ? 1 : 0
+                let scale: CGFloat = checked ? 1 : 0.55
+                let opacity: Float = checked ? 1 : 0
                 if continuous {
-                    animate(label.text, key: "position", to: NSValue(point: position))
-                    animate(label.text, key: "foregroundColor", to: ink)
-                    animate(label.check, key: "opacity", to: opacity)
-                    animate(label.check, key: "transform.scale", to: scale)
+                    if previousLens == nil || lens == nil {
+                        animate(label.text, key: "position", to: NSValue(point: position))
+                        animate(label.check, key: "opacity", to: opacity)
+                        animate(label.check, key: "transform.scale", to: scale)
+                    }
+                    animate(label.text, key: "foregroundColor", to: ink, duration: lens == nil ? ShelfMotion.selectionDuration : 0.06)
                 }
                 label.text.position = position
                 label.text.foregroundColor = ink
                 label.check.opacity = opacity
                 label.check.transform = CATransform3DMakeScale(scale, scale, 1)
             }
-            if current == nil {
+            if let current, let lens {
+                let rect = lens.insetBy(dx: border / 2, dy: border / 2)
+                let shape = CGPath(roundedRect: rect, cornerWidth: rect.height / 2, cornerHeight: rect.height / 2, transform: nil)
+                set(shape, on: selection, duration: previousLens == nil ? duration : 0)
+                if trackingChanged || paletteChanged {
+                    if colors.usesControlGlass {
+                        selection.strokeColor = NSColor(colors.primary.opacity(0.46)).cgColor
+                        selection.lineWidth = 1
+                    }
+                    tint(selection, base: colors.usesControlGlass ? colors.panel.opacity(0.66) : colors.panel,
+                         ink: colors.primary, highlight: slots[current].highlight, animated: continuous)
+                }
+            } else if let current {
+                if previousLens != nil {
+                    selection.strokeColor = colors.showBorders ? NSColor(colors.outline).cgColor : nil
+                    selection.lineWidth = border
+                }
+                if previousLens != nil || !sameLayout || old != current || previous[current].pressed != slots[current].pressed {
+                    set(segments[current].surface.path, on: selection, duration: duration)
+                }
+                if previousLens != nil || paletteChanged || old.map({ previous[$0].highlight }) != slots[current].highlight {
+                    tint(selection, base: colors.panel, ink: colors.primary,
+                         highlight: slots[current].highlight, animated: continuous && old != nil)
+                }
+            } else {
                 set(nil, on: selection, duration: 0)
-            } else if let current, paletteChanged || old.map({ previous[$0].highlight }) != slots[current].highlight {
-                tint(selection, base: colors.panel, ink: colors.primary,
-                     highlight: slots[current].highlight, animated: continuous && old != nil)
             }
+            previousLens = lens
             previous = slots
             palette = colors
         }

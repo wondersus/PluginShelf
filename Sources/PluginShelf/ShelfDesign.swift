@@ -208,6 +208,7 @@ struct ShelfButtonStyle: ButtonStyle {
 
 struct ShelfChoices<Value: Hashable>: View {
     @Environment(\.shelfColors) private var colors
+    @Environment(\.shelfReduceMotion) private var reduceMotion
     @Binding var selection: Value
     let label: String
     let choices: [(String, Value)]
@@ -226,19 +227,21 @@ struct ShelfChoices<Value: Hashable>: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .backgroundPreferenceValue(ChoiceBounds.self) { slots in
+        .overlayPreferenceValue(ChoiceBounds.self) { slots in
             GeometryReader { geometry in
-                ShelfChoiceTrack(slots: slots.map {
+                ShelfChoiceSlider(slots: slots.map {
                     .init(title: $0.title, rect: geometry[$0.anchor], selected: $0.selected,
                           pressed: $0.pressed, highlight: $0.highlight)
-                })
+                }) { index in
+                    guard choices.indices.contains(index), choices[index].1 != selection else { return }
+                    selection = choices[index].1
+                }
             }
-            .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
         .padding(2)
         .background(colors.usesControlGlass ? Color.clear : colors.containerHigh, in: Capsule())
-        .shelfControlGlass(colors.usesControlGlass, tint: colors.glassTint)
+        .shelfControlGlass(colors.usesControlGlass, tint: colors.glassTint, interactive: !reduceMotion)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
     }
@@ -263,13 +266,12 @@ private struct ChoiceBounds: PreferenceKey {
 private struct ShelfChoiceStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.shelfReduceMotion) private var reduceMotion
-    @State private var hovered = false
     let title: String
     let selected: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed && enabled
-        let highlight = ShelfStateLayer.opacity(enabled: enabled, pressed: pressed, hovered: hovered)
+        let highlight = ShelfStateLayer.opacity(enabled: enabled, pressed: pressed, hovered: false)
         // Keep the native text measurement and button hit areas fixed throughout the transition.
         return configuration.label
             .shelfType(.label)
@@ -281,7 +283,6 @@ private struct ShelfChoiceStyle: ButtonStyle {
                        highlight: highlight)]
             }
             .contentShape(Rectangle())
-            .onHover { hovered = $0 }
     }
 }
 
@@ -325,19 +326,28 @@ struct ShelfSearchField: View {
     var focusRequest: Binding<UUID?>? = nil
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: ShelfMetrics.insetRadius, style: .continuous)
+        let shape = Capsule()
         let focused = editing && activeState != .inactive
+        let glass = colors.usesControlGlass
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium))
                 .foregroundStyle(focused ? colors.primary : colors.muted)
                 .animation(reduceMotion ? nil : ShelfMotion.effects, value: focused)
+                .allowsHitTesting(false)
                 .accessibilityHidden(true)
-            TextField("", text: $text, selection: $selection, prompt: Text(prompt).foregroundStyle(colors.muted))
+            TextField("", text: $text, selection: $selection, prompt: editing ? Text(prompt) : nil)
                 .textFieldStyle(.plain)
                 .shelfType(.body)
                 .foregroundStyle(colors.ink)
+                .overlay(alignment: .leading) {
+                    if text.isEmpty && !editing {
+                        Text(prompt).shelfType(.body).foregroundStyle(colors.muted)
+                            .lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
                 .focused($editing)
                 .accessibilityLabel(label)
+                .accessibilityHint(prompt)
                 .onKeyPress(.escape, phases: .down) { press in
                     guard focusRequest != nil, editing, !text.isEmpty, !hasMarkedText,
                           press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else { return .ignored }
@@ -354,24 +364,27 @@ struct ShelfSearchField: View {
                         Text(shortcut)
                             .shelfType(.data, weight: .medium)
                             .foregroundStyle(colors.muted)
-                            .frame(width: 33, height: 22)
-                            .background(colors.panel.opacity(0.76), in: RoundedRectangle(cornerRadius: 6))
+                            .fixedSize()
+                            .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
                 }
                 .frame(width: ShelfMetrics.compactHeight, height: ShelfMetrics.compactHeight)
             }
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 5)
+        .padding(.leading, 12)
+        .padding(.trailing, 6)
         .frame(height: ShelfMetrics.inputHeight)
+        .background(glass ? Color.clear : focused ? colors.panel : colors.container, in: shape)
+        .shelfControlGlass(glass, tint: colors.glassTint)
+        .overlay {
+            shape.strokeBorder(focused ? colors.primary : colors.showBorders ? colors.outline : .clear,
+                               lineWidth: focused ? ShelfMetrics.focusedBorderWidth : colors.controlBorderWidth)
+                .animation(reduceMotion ? nil : ShelfMotion.effects, value: focused)
+                .allowsHitTesting(false)
+        }
         .background {
-            ZStack {
-                shape.fill(focused ? colors.panel : colors.container)
-                shape.strokeBorder(focused ? colors.primary : colors.showBorders ? colors.outline : .clear,
-                                   lineWidth: focused ? ShelfMetrics.focusedBorderWidth : colors.controlBorderWidth)
-            }
-            .animation(reduceMotion ? nil : ShelfMotion.effects, value: focused)
+            Color.clear.contentShape(shape).onTapGesture { editing = true }.accessibilityHidden(true)
         }
         .onChange(of: focusRequest?.wrappedValue, initial: true) { _, request in
             guard request != nil else { return }
