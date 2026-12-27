@@ -11,6 +11,8 @@
 </p>
 <p align="center">macOS 15.0 及更新版本 · Apple 芯片与 Intel · 简体中文界面</p>
 
+**2.0 开发预览**　可按住滑块切换插件格式、安装包分类和外观，松手后生效。macOS 26 起搜索框使用原生液态玻璃。[构建记录](docs/release-2.0.0.md) · [界面预览](website/assets/installers.webp) · 正式下载仍为 1.6.1。
+
 ![PluginShelf 插件库的深色界面，左侧为页面导航，中间为插件列表，右侧为文件详情](docs/media/plugin-library.png)
 
 ## 它做什么
@@ -75,6 +77,7 @@
 | [Tests](Tests/) | Swift Testing 用例、原生窗口和[性能实验](docs/handbook/performance.md) |
 | [scripts](scripts/) | 构建、包体验证、性能基准及[测试与发行流程](docs/handbook/testing.md) |
 | [docs](docs/README.md) | 项目结构、界面规范、运行数据和历史验收 |
+| [website](website/README.md) | 独立构建的静态官网、产品截图与正式版下载信息 |
 
 在仓库根目录运行，App 和通用 ZIP 输出到 `dist/`。
 

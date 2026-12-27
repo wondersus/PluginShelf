@@ -75,6 +75,7 @@ The [Chinese handbook](docs/handbook/README.md) explains recognition, file recov
 | [Tests](Tests/) | Swift Testing coverage, native window fixtures, and [performance experiments](docs/handbook/performance.md) |
 | [scripts](scripts/) | Builds, package verification, benchmarks, and [release procedures](docs/handbook/testing.md) |
 | [docs](docs/README.md) | Project structure, design specification, data locations, and build records |
+| [website](website/README.md) | Static product site, app screenshots, and stable release links |
 
 Run these commands from the repository root. The build writes the app and universal ZIP to `dist/`.
 
