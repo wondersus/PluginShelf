@@ -23,6 +23,7 @@
 | 修改证据或识别器 | [证据汇总](../../Sources/InstallerShelfCore/AudioPluginInspection.swift)、[名称目录](../../Sources/InstallerShelfCore/PluginNameCatalog.swift)、[内容遍历](../../Sources/InstallerShelfCore/AudioPluginInspector.swift) | 分开维护格式、判定结果、检查完整性和理由 |
 | 修改报告、进度、取消 | [报告类型](../../Sources/InstallerShelfWorkflow/PluginRecognitionReport.swift)、[识别弹窗](../../Sources/PluginShelf/InstallerManagement/PluginRecognitionSheet.swift)、[界面模型](../../Sources/InstallerShelfWorkflow/ShelfModel.swift) | 关闭窗口、停止识别、结束报告有不同语义 |
 | 修改归档、恢复、废纸篓 | [管理页面](../../Sources/PluginShelf/InstallerManagement/InstallerManagementView.swift)、[历史页面](../../Sources/PluginShelf/InstallerManagement/InstallerHistoryView.swift)、[存储操作](../../Sources/InstallerShelfCore/ShelfStore.swift)、[磁盘操作](../../Sources/InstallerShelfCore/Disk.swift) | 用户确认绑定具体目标，移动前复核，移动后落盘，失败允许检查与恢复 |
+| 调整悬浮提示 | [操作提示](../../Sources/PluginShelf/InstallerManagement/InstallerFeedback.swift)、[列表](../../Sources/PluginShelf/InstallerManagement/InstallerFilesView.swift)、[历史](../../Sources/PluginShelf/InstallerManagement/InstallerHistoryView.swift)、[实窗回归](../../Tests/PluginShelfTests/InstallerNavigationTests.swift) | 构建 57 起将提示叠在列表和详情组成的内容区底部。提示显隐时保持列表高度，底栏、识别进度和记录警告各自独立 |
 
 ## 一、管理目录与身份
 

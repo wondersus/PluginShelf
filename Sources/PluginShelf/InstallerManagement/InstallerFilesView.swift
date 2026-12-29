@@ -29,8 +29,8 @@ struct InstallerFilesView: View {
                                 .frame(width: inspectorWidth)
                         }
                     }
+                    .overlay(alignment: .bottom) { InstallerFeedback() }
                 status
-                InstallerFeedback()
                 footer(resultCount: rows.count, selected: selected)
             }
         }
@@ -437,7 +437,7 @@ private struct InstallerFileInspector: View {
                 ScrollView {
                     details(item)
                         .padding(.horizontal, compact ? 12 : 16)
-                        .padding(.vertical, 12)
+                        .padding(.vertical, compact ? 8 : 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
@@ -450,7 +450,7 @@ private struct InstallerFileInspector: View {
         let style = colors.kind(item.kind)
         let kind = item.kind.title
         let subtitle = item.format.isEmpty ? kind : "\(kind) · \(item.format)"
-        return VStack(alignment: .leading, spacing: compact ? 8 : 10) {
+        return VStack(alignment: .leading, spacing: compact ? 6 : 10) {
             ShelfInspectorIdentity(name: item.name, subtitle: subtitle, symbol: item.kind.symbol,
                                    fill: style.fill, ink: style.ink, compact: compact)
             if item.isRetained {
@@ -507,7 +507,7 @@ private struct InstallerFileInspector: View {
                 .accessibilityAddTraits(.isHeader)
         }
         .shelfType(compact ? .label : .control).foregroundStyle(colors.ink)
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: compact ? 4 : 6) {
             if audio.formats.isEmpty {
                 header
             } else {
@@ -533,7 +533,7 @@ private struct InstallerFileInspector: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
+        .padding(compact ? 8 : 10)
         .modifier(ShelfCard(radius: ShelfMetrics.insetRadius))
         .task(id: AudioRequest(item: item.id, page: page, generation: model.audioGeneration)) {
             await model.checkAudio(item, on: page)

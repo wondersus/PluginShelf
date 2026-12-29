@@ -17,7 +17,7 @@ npm run preview
 
 - `src/page.mjs` 维护导航、产品说明、四个正式版场景、2.0 开发预览、常见问题和下载区。正式发布 2.0 时同步核对预览文案、Resources/Info.plist、结构化元数据和签名说明。
 - `src/style.css` 管理与应用相呼应的浅雾蓝和深海蓝色调、排版、断点和运动。`src/app.js` 控制网站外观、图片预览、功能切换和在线版本检查。首屏截图可通过点击、拖动和左右方向键切换，独立于网站外观。
-- `assets/` 存放产品截图、原版图标、精简本地字体和许可。正式版截图来自构建 50 的合成插件与安装包用例，`installers.webp` 展示构建 56 在 macOS 27 上的 ISO 分类与归档后的液态玻璃提示条。分类选中状态由滑块标识，文件列表仍保留勾选框。更新时可从 `Tests/PluginShelfTests/WorkflowTests.swift` 和 `InstallerManagementTests.swift` 的预览输出选取，检查每张图的路径和文件名，再以原比例输出 WebP。小图供窄屏使用。
+- `assets/` 存放产品截图、原版图标、精简本地字体和许可。正式版截图来自构建 50 的合成插件与安装包用例，`installers.webp` 展示构建 57 在 macOS 27 上的 ISO 分类与归档后的悬浮提示。分类选中状态由滑块标识，文件列表仍保留勾选框。更新时可从 `Tests/PluginShelfTests/WorkflowTests.swift` 和 `InstallerManagementTests.swift` 的预览输出选取，检查每张图的路径和文件名，再以原比例输出 WebP。小图供窄屏使用。
 - `tools/build.mjs` 复制明确列出的文件，在干净输出目录构建。发布前复核文件列表，避免遗留文件随站点上传。`tools/release.mjs` 同时供构建和客户端使用。
 - `reports/` 和 `.work/` 分别保留本机测评和中间文件，均不部署。部署目录无需开发依赖、脚本源文件、Git 历史、服务器或密钥。
 

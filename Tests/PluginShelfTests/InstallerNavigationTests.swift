@@ -220,9 +220,19 @@ func installerNavigationAndActionsInSameWindow() async throws {
     #expect(installers.snapshot?.history.isEmpty == true)
     installers.setChecked(false, for: extra)
     try await Task.sleep(for: .milliseconds(150))
+    func fileViewportHeight() throws -> CGFloat {
+        let table = try #require(views(host).compactMap { $0 as? NSTableView }.first {
+            $0.tableColumns.contains { $0.title == "名称" }
+        })
+        return try #require(table.enclosingScrollView).bounds.height
+    }
+    #expect(installers.notice == nil)
+    let availableHeight = try fileViewportHeight()
     try await press(suffix: "归档 1 项")
     try await Task.sleep(for: .milliseconds(400))
     #expect(!fm.fileExists(atPath: file.path))
+    #expect(installers.notice?.batchID != nil)
+    #expect(try abs(fileViewportHeight() - availableHeight) <= 1)
     window.setContentSize(NSSize(width: 1190, height: 740))
     try await Task.sleep(for: .milliseconds(300))
     try await press(suffix: "已归档")
@@ -252,6 +262,12 @@ func installerNavigationAndActionsInSameWindow() async throws {
     try pressFixtureButton(at: host.convert(batchAction, to: nil), in: window)
     try await Task.sleep(for: .milliseconds(350))
     #expect(try Data(contentsOf: file) == Data("fixture".utf8))
+    let historyScroll = try #require(historyTable.enclosingScrollView)
+    let heightWithNotice = historyScroll.bounds.height
+    #expect(installers.notice != nil)
+    installers.dismissNotice()
+    try await Task.sleep(for: .milliseconds(180))
+    #expect(abs(historyScroll.bounds.height - heightWithNotice) <= 1)
     let custom = root.appendingPathComponent("Studio Library", isDirectory: true)
     try fm.createDirectory(at: custom, withIntermediateDirectories: false)
     try Data("fixture".utf8).write(to: custom.appendingPathComponent("Custom.pkg"))

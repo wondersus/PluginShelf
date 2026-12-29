@@ -11,7 +11,7 @@
 </p>
 <p align="center">macOS 15.0 及更新版本 · Apple 芯片与 Intel · 简体中文界面</p>
 
-**2.0 开发预览**　在「安装包」中从 DMG 拖到 ISO，松手查看待确认的映像，核对后再勾选。归档或恢复后，操作结果显示在底栏上方。macOS 26 起支持液态玻璃，27 默认使用原生分段滑轨，旧版系统也可拖选。[构建记录](docs/release-2.0.0.md) · [界面预览](website/assets/installers.webp) · 正式下载仍为 1.6.1。
+**2.0 开发预览**　在「安装包」中从 DMG 拖到 ISO，松手查看待确认的映像，核对后再勾选。归档后可在列表底部的悬浮提示中直接撤销。macOS 26 起支持液态玻璃，27 默认使用原生分段滑轨，旧版系统也可拖选。[构建记录](docs/release-2.0.0.md) · [界面预览](website/assets/installers.webp) · 正式下载仍为 1.6.1。
 
 ![PluginShelf 插件库的深色界面，左侧为页面导航，中间为插件列表，右侧为文件详情](docs/media/plugin-library.png)
 

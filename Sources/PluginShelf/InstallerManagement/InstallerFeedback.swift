@@ -4,42 +4,53 @@ import SwiftUI
 struct InstallerFeedback: View {
     @EnvironmentObject private var model: ShelfModel
     @Environment(\.shelfColors) private var colors
+    @Environment(\.shelfReduceMotion) private var reduceMotion
 
     var body: some View {
-        if let notice = model.notice {
-            let success = notice.issues.isEmpty
-            let summary = success ? notice.title : "\(notice.title) · \(notice.issues.count) 项需处理"
-            HStack(spacing: 8) {
-                Image(systemName: success ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(success ? colors.primary : colors.error)
-                    .accessibilityHidden(true)
-                Text(summary)
-                    .shelfType(.label).foregroundStyle(colors.ink)
-                    .lineLimit(1).truncationMode(.middle)
-                    .help(summary)
-                if let batchID = notice.batchID {
-                    Button("撤销本次", systemImage: "arrow.uturn.backward") { model.restore(batchID: batchID) }
-                        .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
-                        .fixedSize()
-                        .disabled(model.busy != nil || model.snapshot?.journalWarning != nil)
-                }
-                if !success {
-                    Button("查看详情") { model.presentedIssues = notice }
-                        .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
-                        .fixedSize()
-                }
-                Button("关闭提示", systemImage: "xmark") { model.dismissNotice() }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(ShelfButtonStyle(.quiet, compact: true, iconOnly: true))
-                    .help("关闭提示")
+        ZStack {
+            if let notice = model.notice {
+                capsule(notice)
+                    .transition(reduceMotion ? .identity : .offset(y: 5).combined(with: .opacity))
             }
-            .environment(\.shelfSharesSurface, true)
-            .padding(.leading, 12).padding(.trailing, 3)
-            .frame(minHeight: ShelfMetrics.actionHeight)
-            .modifier(ShelfActionSurface(radius: ShelfMetrics.actionHeight / 2))
-            .frame(maxWidth: .infinity)
         }
+        .animation(reduceMotion ? nil : ShelfMotion.effects, value: model.notice != nil)
+        .allowsHitTesting(model.notice != nil)
+        .padding(.bottom, 8)
+    }
+
+    private func capsule(_ notice: ShelfNotice) -> some View {
+        let success = notice.issues.isEmpty
+        let summary = success ? notice.title : "\(notice.title) · \(notice.issues.count) 项需处理"
+        return HStack(spacing: 8) {
+            Image(systemName: success ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(success ? colors.primary : colors.error)
+                .accessibilityHidden(true)
+            Text(summary)
+                .shelfType(.label).foregroundStyle(colors.ink)
+                .lineLimit(1).truncationMode(.middle)
+                .help(summary)
+            if let batchID = notice.batchID {
+                Button("撤销本次", systemImage: "arrow.uturn.backward") { model.restore(batchID: batchID) }
+                    .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
+                    .fixedSize()
+                    .disabled(model.busy != nil || model.snapshot?.journalWarning != nil)
+            }
+            if !success {
+                Button("查看详情") { model.presentedIssues = notice }
+                    .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
+                    .fixedSize()
+            }
+            Button("关闭提示", systemImage: "xmark") { model.dismissNotice() }
+                .labelStyle(.iconOnly)
+                .buttonStyle(ShelfButtonStyle(.quiet, compact: true, iconOnly: true))
+                .help("关闭提示")
+        }
+        .environment(\.shelfSharesSurface, true)
+        .padding(.leading, 12).padding(.trailing, 3)
+        .frame(minHeight: ShelfMetrics.actionHeight)
+        .modifier(ShelfActionSurface(radius: ShelfMetrics.actionHeight / 2))
+        .contentShape(Capsule())
     }
 }
 

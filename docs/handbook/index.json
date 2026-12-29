@@ -905,12 +905,12 @@
         {
           "name": "InstallerIssueSheet",
           "kind": "struct",
-          "line": 46
+          "line": 57
         },
         {
           "name": "InstallerTrashConfirmationSheet",
           "kind": "struct",
-          "line": 79
+          "line": 90
         }
       ],
       "tests": []
@@ -2599,7 +2599,7 @@
         },
         {
           "name": "installerExclusionButtonFiltersConfirmedPackagesBesideRecognitionResults",
-          "line": 306
+          "line": 322
         }
       ]
     },
