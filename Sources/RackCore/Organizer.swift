@@ -20,7 +20,11 @@ public struct OrganizationPlan: Identifiable, Sendable {
 
 public struct Organizer: Sendable {
     let layout: Layout
-    public init(_ layout: Layout) { self.layout = layout }
+    private let inventory: Inventory?
+    public init(_ layout: Layout, inventory: Inventory? = nil) {
+        self.layout = layout
+        self.inventory = inventory
+    }
 
     public func plan(_ items: [CatalogItem], rule: OrganizationRule, protected: Set<String> = [],
                      owners: (String) throws -> Set<String> = { try Receipts().ownership(of: $0) }) throws -> OrganizationPlan {
@@ -63,6 +67,7 @@ public struct Organizer: Sendable {
                     throw ShelfError("路径受保护")
                 }
                 let identity = try Self.check(layout, from: url, to: destination, owners: owners, hasCompanion: hasCompanion)
+                if let scanned = inventory?.identities[item.id], scanned != identity { throw ShelfError("项目已变化，请刷新") }
                 plan.moves.append(OrganizationMove(original: item.id, destination: destination.path, identity: identity))
             } catch is CancellationError { throw CancellationError() }
             catch { plan.skipped.append(item.id + " · " + error.localizedDescription) }

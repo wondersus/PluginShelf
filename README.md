@@ -11,7 +11,7 @@
 </p>
 <p align="center">macOS 15.0 及更新版本 · Apple 芯片与 Intel · 简体中文界面</p>
 
-**2.0 开发预览**　「全部格式」同时显示可归档和待确认的安装包。ISO 映像也在列表中，核对后单独勾选。归档后可在悬浮提示中直接撤销。macOS 26 起支持液态玻璃，27 默认使用原生分段滑轨，旧版系统也可拖选。[构建记录](docs/release-2.0.0.md) · [界面预览](website/assets/installers.webp) · 正式下载仍为 1.6.1。
+**2.0 开发预览 · 构建 59**　大库搜索、切换格式和勾选安装包更快。窄窗优先保留勾选、名称与格式。ISO 映像与其他待确认项一起显示，需要单独勾选。macOS 26 起支持液态玻璃，27 默认使用原生分段滑轨，旧版系统也可拖选。[构建记录](docs/release-2.0.0.md) · [界面预览](website/assets/installers.webp) · 正式下载仍为 1.6.1。
 
 ![PluginShelf 插件库的深色界面，左侧为页面导航，中间为插件列表，右侧为文件详情](docs/media/plugin-library.png)
 

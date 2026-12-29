@@ -32,13 +32,13 @@ enum ShelfTypeface {
     }
 
     private static let smartisanFamilies = ["SmartisanCompactCNS", "SmartisanCompact"]
-    private static let installed: Set<String> = {
+    private static let faces: [Weight: String] = {
         registerLocalSmartisanFonts()
-        return Set(CTFontManagerCopyAvailablePostScriptNames() as? [String] ?? [])
+        let installed = Set(CTFontManagerCopyAvailablePostScriptNames() as? [String] ?? [])
+        return Weight.allCases.reduce(into: [:]) { faces, weight in
+            faces[weight] = postScriptName(for: weight, in: installed)
+        }
     }()
-    private static let faces: [Weight: String] = Weight.allCases.reduce(into: [:]) { faces, weight in
-        faces[weight] = postScriptName(for: weight, in: installed)
-    }
 
     static func font(for weight: Weight, size: CGFloat, relativeTo textStyle: Font.TextStyle) -> Font {
         if let name = postScriptName(for: weight) {

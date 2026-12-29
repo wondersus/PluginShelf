@@ -35,6 +35,7 @@ struct AudioEvidence {
     private var hintedFormats: Set<String> = []
     private var nameEvidence: [String] = []
     private var namesChecked: Set<String> = []
+    private var firstClue: (name: String, clues: PluginNameCatalog.Clues)?
     private var containsApplication = false
     var incomplete: String?
 
@@ -107,8 +108,10 @@ struct AudioEvidence {
     }
 
     mutating func hint(from name: String, source: String = "") {
-        guard namesChecked.count < 64, namesChecked.insert(name).inserted,
-              let match = PluginNameCatalog.clues(for: name).match else { return }
+        guard namesChecked.count < 64, namesChecked.insert(name).inserted else { return }
+        let clues = PluginNameCatalog.clues(for: name)
+        if namesChecked.count == 1 { firstClue = (name, clues) }
+        guard let match = clues.match else { return }
         hintedFormats.formUnion(match.formats)
         for reason in match.reasons where nameEvidence.count < 4 {
             nameEvidence.append(source + reason)
@@ -190,7 +193,9 @@ struct AudioEvidence {
         if reason != nil || containsApplication {
             var all = self
             // Evaluate the outer name even when a large bundle exhausted the nested-name budget.
-            let outer = PluginNameCatalog.clues(for: name)
+            let outer: PluginNameCatalog.Clues
+            if let firstClue, firstClue.name == name { outer = firstClue.clues }
+            else { outer = PluginNameCatalog.clues(for: name) }
             if let match = outer.match {
                 all.hintedFormats.formUnion(match.formats)
                 all.nameEvidence = match.reasons + all.nameEvidence.filter { !match.reasons.contains($0) }

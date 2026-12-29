@@ -94,10 +94,13 @@ public actor ShelfStore {
             try journal.save(state)
 
             var archived: [ArchiveEntry] = []
+            var moves = DiskDirectory.MoveBatch(candidates, in: root)
             for (item, var entry) in zip(candidates, entries) {
                 do {
-                    try root.move(entry.originalName, to: archive, as: entry.archivedName,
-                                  identity: entry.identity, revision: item.disk)
+                    try moves.perform(item) { revision in
+                        try root.move(entry.originalName, to: archive, as: entry.archivedName,
+                                      identity: entry.identity, revision: revision)
+                    }
                     entry.status = .archived
                     archived.append(entry)
                 } catch {
@@ -145,6 +148,7 @@ public actor ShelfStore {
             let candidates = currentCandidates(requested, found: fresh, report: &report)
             let batchID = UUID()
             let date = Date()
+            var moves = DiskDirectory.MoveBatch(candidates, in: sourceArchive?.directory ?? root)
             for item in candidates {
                 guard !Task.isCancelled else {
                     report.issues.append(OperationIssue(item: item.name, message: "操作已取消。"))
@@ -174,9 +178,11 @@ public actor ShelfStore {
                 var attemptedMove = false
                 do {
                     try Task.checkCancellation()
-                    let url = try verifiedTrashURL(for: item, root: root, archive: sourceArchive)
-                    attemptedMove = true
-                    try trashItem(url)
+                    try moves.perform(item) { revision in
+                        let url = try verifiedTrashURL(for: item, revision: revision, root: root, archive: sourceArchive)
+                        attemptedMove = true
+                        try trashItem(url)
+                    }
                     state.batches[batchIndex].entries[entryIndex].status = .trashed
                     report.batchID = report.batchID ?? targetBatchID
                     report.count += 1
@@ -204,8 +210,7 @@ public actor ShelfStore {
         var seen = Set<String>()
         return requested.compactMap { item in
             guard seen.insert(item.name).inserted else { return nil }
-            guard let found = current[item.name], found.disk == item.disk, found.reason == item.reason,
-                  !found.isRetained else {
+            guard let found = current[item.name], item.revision.matches(found), !found.isRetained else {
                 report.issues.append(OperationIssue(item: item.name, message: ShelfError.changed.localizedDescription))
                 return nil
             }
@@ -213,7 +218,8 @@ public actor ShelfStore {
         }
     }
 
-    private func verifiedTrashURL(for item: InstallerItem, root: DiskDirectory, archive: OpenArchive?) throws -> URL {
+    private func verifiedTrashURL(for item: InstallerItem, revision: InstallerItem.Revision,
+                                  root: DiskDirectory, archive: OpenArchive?) throws -> URL {
         // Foundation needs a path. Check that it still leads to the opened directory and selected revision.
         let currentRoot = try openRoot()
         guard currentRoot.identity == root.identity else { throw ShelfError.replacedFolder }
@@ -227,7 +233,7 @@ public actor ShelfStore {
             directory = currentRoot
             parentURL = locations.downloads
         }
-        guard try directory.info(item.name) == item.disk else { throw ShelfError.changed }
+        guard let current = try directory.info(item.name), revision.matches(current) else { throw ShelfError.changed }
         return parentURL.appendingPathComponent(item.name, isDirectory: item.disk.isDirectory)
     }
 

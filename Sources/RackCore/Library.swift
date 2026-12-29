@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import os
 
 public struct ShelfError: LocalizedError {
     public let errorDescription: String?
@@ -30,10 +31,10 @@ public enum Format: String, CaseIterable, Codable, Sendable {
 
 public struct Identity: Codable, Equatable, Sendable {
     let device: Int32
+    let mode: UInt16
     let inode: UInt64
     let seconds: Int
     let nanos: Int
-    let mode: UInt16
     static func read(_ path: String) throws -> Self {
         Self(try status(at: path))
     }
@@ -66,6 +67,11 @@ public struct Plugin: Identifiable, Codable, Hashable, Sendable {
     public let modified: Date
     public let link: Bool
     public var metadata: CatalogMetadata?
+
+    package func precedesByName(_ other: Plugin) -> Bool {
+        let order = name.localizedStandardCompare(other.name)
+        return order == .orderedSame ? path < other.path : order == .orderedAscending
+    }
 }
 
 public struct Layout: Sendable {
@@ -145,35 +151,96 @@ public struct Layout: Sendable {
 func below(_ path: String, _ directory: String) -> Bool { path.hasPrefix(directory + "/") }
 
 func plainAncestors(_ url: URL) throws {
-    var parent = url.deletingLastPathComponent()
-    while parent.path != "/" && !parent.path.isEmpty {
-        if let node = try? Identity.read(parent.path), node.isLink {
-            throw ShelfError("上级目录是符号链接：" + parent.path)
+    // Check every ancestor on disk on every call. Only the path splitting is lexical.
+    var parent = url.deletingLastPathComponent().path
+    while !parent.isEmpty && parent != "/" {
+        if let node = try? Identity.read(parent), node.isLink {
+            throw ShelfError("上级目录是符号链接：" + parent)
         }
-        parent.deleteLastPathComponent()
+        guard let slash = parent.utf8.lastIndex(of: UInt8(ascii: "/")) else { break }
+        parent = String(decoding: parent.utf8[..<slash], as: UTF8.self)
     }
 }
 
 public struct Inventory: Sendable {
     public var plugins: [Plugin] = []
     public var warnings: [String] = []
+    // Only the live scan owns file identities. Saved snapshots are portable and retain their original schema.
+    fileprivate(set) var identities: [String: Identity] = [:]
     public init() {}
+
+    package func retainedSelection(_ ids: Set<String>, after previous: Inventory) -> Set<String> {
+        ids.filter { id in
+            guard let current = identities[id] else { return false }
+            return previous.identities[id] == current
+        }
+    }
+}
+
+private struct PluginDirectory: Sendable {
+    let url: URL
+    let format: Format
+    let scope: String
+
+    static func roots(in layout: Layout) -> [Self] {
+        [true, false].flatMap { user in
+            Format.allCases.map { Self(url: layout.root($0, user: user), format: $0, scope: user ? "当前用户" : "全机") }
+        }
+    }
 }
 
 public func scan(_ layout: Layout) -> Inventory {
+    let roots = PluginDirectory.roots(in: layout)
+    // Read independent roots concurrently. Merge in traversal order, including errors and duplicate paths.
+    let work = OSAllocatedUnfairLock(initialState: (next: 0, parts: Array(repeating: Inventory(), count: roots.count)))
+    let workers = min(4, max(1, ProcessInfo.processInfo.activeProcessorCount / 2))
+    DispatchQueue.concurrentPerform(iterations: workers) { _ in
+        while let index = work.withLock({ state -> Int? in
+            guard state.next < roots.count else { return nil }
+            defer { state.next += 1 }
+            return state.next
+        }) {
+            let part = scanDirectory(roots[index])
+            work.withLock { $0.parts[index] = part }
+        }
+    }
+    var result = work.withLock { state -> Inventory in
+        var result = Inventory()
+        let total = state.parts.reduce(0) { $0 + $1.plugins.count }
+        for index in state.parts.indices {
+            if result.plugins.isEmpty {
+                result.plugins = state.parts[index].plugins
+                result.identities = state.parts[index].identities
+            } else if !state.parts[index].plugins.isEmpty {
+                result.identities.reserveCapacity(total)
+                result.identities.merge(state.parts[index].identities) { first, _ in first }
+                result.plugins.reserveCapacity(total)
+                result.plugins.append(contentsOf: state.parts[index].plugins)
+            }
+            result.warnings.append(contentsOf: state.parts[index].warnings)
+            state.parts[index] = Inventory()
+        }
+        return result
+    }
+    result.plugins.sort { $0.precedesByName($1) }
+    return result
+}
+
+private func scanDirectory(_ directory: PluginDirectory) -> Inventory {
+    let rootDepth = directory.url.pathComponents.count
     var result = Inventory()
-    result.warnings = visitPluginEntries(layout, checkCancellation: {}) { url, rootDepth, format, scope, status in
+    result.warnings = visitPluginEntries(directory, checkCancellation: {}) { url, path, status in
+        let node = Identity(status)
+        result.identities[path] = node
         result.plugins.append(autoreleasepool {
-            let path = url.path
-            let node = Identity(status)
             let info = node.isDirectory ? (plist(atPath: path + "/Contents/Info.plist") ?? [:]) : [:]
-            let module = node.isDirectory && format == .vst3 ? (vstModule(in: path) ?? [:]) : [:]
+            let module = node.isDirectory && directory.format == .vst3 ? (vstModule(in: path) ?? [:]) : [:]
             let name = url.deletingPathExtension().lastPathComponent
             let created = creationDate(status.st_birthtimespec, fallback: url)
-            let metadata = CatalogMetadata(name: name, format: format, info: info, module: module,
+            let metadata = CatalogMetadata(name: name, format: directory.format, info: info, module: module,
                                            fileCreated: created,
                                            parentFolders: url.pathComponents.dropFirst(rootDepth).dropLast())
-            return Plugin(path: path, name: name, format: format, scope: scope,
+            return Plugin(path: path, name: name, format: directory.format, scope: directory.scope,
                           version: (info["CFBundleShortVersionString"] ?? info["CFBundleVersion"]) as? String
                               ?? (module["Version"] as? String ?? "—"),
                           bundleID: info["CFBundleIdentifier"] as? String ?? "",
@@ -181,62 +248,57 @@ public func scan(_ layout: Layout) -> Inventory {
                           link: node.isLink, metadata: metadata)
         })
     }
-    result.plugins.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending ||
-        ($0.name == $1.name && $0.path < $1.path) }
     return result
 }
 
 /// Preference ownership requires bundle identifiers and the same traversal boundaries as the library.
 func visitPluginIdentifiers(_ layout: Layout, _ visit: (String, String) -> Void) throws -> [String] {
-    try visitPluginEntries(layout, checkCancellation: { try Task.checkCancellation() }) { url, _, _, _, status in
-        guard status.st_mode & S_IFMT == S_IFDIR else { return }
-        let path = url.path
-        if let identifier = autoreleasepool(invoking: {
-            plist(atPath: path + "/Contents/Info.plist")?["CFBundleIdentifier"] as? String
-        }), !identifier.isEmpty {
-            visit(path, identifier)
-        }
-    }
-}
-
-private func visitPluginEntries(_ layout: Layout, checkCancellation: () throws -> Void,
-                                _ visit: (URL, Int, Format, String, stat) -> Void) rethrows -> [String] {
     var warnings: [String] = []
-    let fm = FileManager.default
-    for user in [true, false] {
-        let scope = user ? "当前用户" : "全机"
-        for format in Format.allCases {
-            try checkCancellation()
-            let root = layout.root(format, user: user)
-            let suffix = format.suffix
-            do {
-                try plainAncestors(root)
-                let identity = try Identity.read(root.path)
-                guard identity.isDirectory else { throw ShelfError("目录不是普通文件夹：" + root.path) }
-            } catch let e as POSIXError where e.code == .ENOENT { continue }
-            catch { warnings.append(root.path + " · " + error.localizedDescription); continue }
-            guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: nil,
-                options: [.skipsHiddenFiles], errorHandler: { url, error in
-                    warnings.append(url.path + " · " + error.localizedDescription); return true
-                }) else { warnings.append("未能读取 " + root.path); continue }
-            let rootDepth = root.pathComponents.count
-            for case let url as URL in walker {
-                try checkCancellation()
-                let status: stat
-                do { status = try Identity.status(at: url.path) }
-                catch let error as POSIXError where error.code == .ENOENT { continue }
-                catch { warnings.append(url.path + " · " + error.localizedDescription); continue }
-                let type = status.st_mode & S_IFMT
-                let ext = url.pathExtension.lowercased()
-                guard ext == suffix else {
-                    if type == S_IFLNK || ["app", "bundle", "framework"].contains(ext) { walker.skipDescendants() }
-                    continue
-                }
-                walker.skipDescendants()
-                guard type == S_IFDIR || type == S_IFREG || type == S_IFLNK else { continue }
-                visit(url, rootDepth, format, scope, status)
+    for directory in PluginDirectory.roots(in: layout) {
+        warnings += try visitPluginEntries(directory, checkCancellation: { try Task.checkCancellation() }) { _, path, status in
+            guard status.st_mode & S_IFMT == S_IFDIR else { return }
+            if let identifier = autoreleasepool(invoking: {
+                plist(atPath: path + "/Contents/Info.plist")?["CFBundleIdentifier"] as? String
+            }), !identifier.isEmpty {
+                visit(path, identifier)
             }
         }
+    }
+    return warnings
+}
+
+private func visitPluginEntries(_ directory: PluginDirectory, checkCancellation: () throws -> Void,
+                                _ visit: (URL, String, stat) -> Void) rethrows -> [String] {
+    try checkCancellation()
+    let root = directory.url
+    let suffix = directory.format.suffix
+    var warnings: [String] = []
+    do {
+        try plainAncestors(root)
+        let identity = try Identity.read(root.path)
+        guard identity.isDirectory else { throw ShelfError("目录不是普通文件夹：" + root.path) }
+    } catch let e as POSIXError where e.code == .ENOENT { return [] }
+    catch { return [root.path + " · " + error.localizedDescription] }
+    guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil,
+        options: [.skipsHiddenFiles], errorHandler: { url, error in
+            warnings.append(url.path + " · " + error.localizedDescription); return true
+        }) else { return ["未能读取 " + root.path] }
+    for case let url as URL in walker {
+        try checkCancellation()
+        let path = url.path
+        let status: stat
+        do { status = try Identity.status(at: path) }
+        catch let error as POSIXError where error.code == .ENOENT { continue }
+        catch { warnings.append(path + " · " + error.localizedDescription); continue }
+        let type = status.st_mode & S_IFMT
+        let ext = url.pathExtension.lowercased()
+        guard ext == suffix else {
+            if type == S_IFLNK || ["app", "bundle", "framework"].contains(ext) { walker.skipDescendants() }
+            continue
+        }
+        walker.skipDescendants()
+        guard type == S_IFDIR || type == S_IFREG || type == S_IFLNK else { continue }
+        visit(url, path, status)
     }
     return warnings
 }
@@ -310,7 +372,15 @@ public struct Snapshot: Codable, Sendable {
         changeEntries(from: old).map(\.summary)
     }
 
+    private static func unchanged(_ prior: Plugin, _ current: Plugin) -> Bool {
+        prior.name == current.name && prior.format == current.format && prior.scope == current.scope &&
+            prior.version == current.version && prior.bundleID == current.bundleID &&
+            prior.modified == current.modified && prior.link == current.link
+    }
+
     public func changeEntries(from old: Snapshot) -> [Change] {
+        if plugins.count == old.plugins.count,
+           plugins.elementsEqual(old.plugins, by: { $0.path == $1.path && Self.unchanged($0, $1) }) { return [] }
         // A negative index marks paths already compared, including newly added paths.
         let compared = -1
         var indices: [String: Int] = [:]
@@ -324,9 +394,7 @@ public struct Snapshot: Codable, Sendable {
             }
             guard index != compared else { continue }
             let prior = old.plugins[index]
-            if prior.name != current.name || prior.format != current.format || prior.scope != current.scope ||
-                prior.version != current.version || prior.bundleID != current.bundleID ||
-                prior.modified != current.modified || prior.link != current.link {
+            if !Self.unchanged(prior, current) {
                 changes.append(Change(path: current.path, kind: .modified(from: prior.version, to: current.version)))
             }
         }

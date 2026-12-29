@@ -27,6 +27,13 @@ public struct Candidate: Identifiable, Sendable {
     }
 }
 
+extension Inventory {
+    package func candidate(at path: String) throws -> Candidate {
+        guard let identity = identities[path] else { return try Candidate(path) }
+        return Candidate(path, role: .plugin, receipt: nil, identity: identity)
+    }
+}
+
 public struct PackageDetails: Sendable {
     public var candidates: [Candidate] = []
     public var retained: [String] = []

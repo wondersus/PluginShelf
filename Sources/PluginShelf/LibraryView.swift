@@ -18,20 +18,21 @@ struct LibraryView: View {
         let catalog = m.catalogIndex
         let results = m.catalogResults
         let tokens = filterTokens(in: catalog)
-        let selected = results.selected(m.selected)
+        let table = catalogTable(results, catalog: catalog, compact: layout.compactTable, narrow: layout.narrowTable)
         VStack(alignment: .leading, spacing: ShelfMetrics.gap) {
             commandBar(catalog, stacked: layout.stackedFilters).shelfGlassGroup()
             if !tokens.isEmpty { activeFilters(tokens) }
-            CatalogColumns(showsInspector: showInspector) {
-                catalogTable(results, catalog: catalog, compact: layout.compactTable, narrow: layout.narrowTable)
-                    .frame(minWidth: 0, maxWidth: .infinity)
-                ShelfInspectorPresentation(isVisible: showInspector) {
-                    inspector(selected, catalog: catalog)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+            SelectedRows(results: results) { selected in
+                CatalogColumns(showsInspector: showInspector) {
+                    table.frame(minWidth: 0, maxWidth: .infinity)
+                    ShelfInspectorPresentation(isVisible: showInspector) {
+                        inspector(selected, catalog: catalog)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
+                .frame(maxHeight: .infinity)
+                footer(results, selected: selected)
             }
-            .frame(maxHeight: .infinity)
-            footer(results, selected: selected)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: LayoutMode.self) { geometry in
@@ -52,6 +53,15 @@ struct LibraryView: View {
                            description: "同名系列仍按厂商区分。") { m.assignFamily($0, to: groupTargets) }
         }
         .popover(isPresented: $searchHelp) { searchReference }
+    }
+
+    // Only the detail pane and action bar read the selected rows. The table owns its binding.
+    private struct SelectedRows<Content: View>: View {
+        @Environment(Model.self) private var model
+        let results: CatalogResults
+        @ViewBuilder let content: ([CatalogItem]) -> Content
+
+        var body: some View { content(results.selected(model.selected)) }
     }
 
     private struct LayoutMode: Equatable {
@@ -277,7 +287,7 @@ struct LibraryView: View {
                                       tooltip: item.dateSource, style: .numeric, secondary: true)
             }
         ]
-        return ShelfNativeTable(rows: results, selection: $m.selected, sort: $m.catalogSort, columns: columns,
+        return ShelfNativeTable(rows: results, rowOrder: results.rowOrder, selection: $m.selected, sort: $m.catalogSort, columns: columns,
                                 colors: colors, protectedPaths: m.filters, rowPositions: { results.positions },
                                 contentRevision: ObjectIdentifier(catalog), menuItems: catalogActions) { ids in
             m.reveal(Array(ids))

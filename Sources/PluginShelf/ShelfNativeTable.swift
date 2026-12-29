@@ -6,8 +6,10 @@ struct ShelfTableColumn<Row> {
     let title: String
     let minWidth: CGFloat
     let width: CGFloat
-    let sort: KeyPathComparator<Row>
+    var sort: KeyPathComparator<Row>? = nil
     var hidden = false
+    var checkbox = false
+    var refreshesWithContent = true
     let content: (Row) -> ShelfTableCellContent
 }
 
@@ -18,16 +20,19 @@ struct ShelfTableCellContent {
     var style: ShelfTableCellStyle = .label
     var secondary = false
     var icon: ShelfTableIcon?
+    var subtitleSymbol: String?
+    var subtitleHelp: String?
+    var check: ShelfTableCheck?
 }
 
 enum ShelfTableCellStyle {
-    case name, body, label, numeric
+    case name, filename, body, label, numeric, identifier
 
     var font: NSFont {
         switch self {
-        case .name: return Self.nameFont
+        case .name, .filename: return Self.nameFont
         case .body: return Self.bodyFont
-        case .label: return Self.labelFont
+        case .label, .identifier: return Self.labelFont
         case .numeric: return Self.numericFont
         }
     }
@@ -51,47 +56,61 @@ struct ShelfTableIcon {
 }
 
 enum ShelfTableAction {
-    case item(String, symbol: String, () -> Void)
+    case item(String, symbol: String, enabled: Bool = true, () -> Void)
     case separator
 }
 
-struct ShelfNativeTable<Rows: RandomAccessCollection & Equatable>: NSViewRepresentable
-where Rows.Index == Int, Rows.Element: Identifiable & Equatable, Rows.Element.ID == String {
+struct ShelfTableCheck {
+    let checked: Bool
+    let enabled: Bool
+    let set: (Bool) -> Void
+}
+
+struct ShelfNativeTable<Rows: RandomAccessCollection, Order: Equatable>: NSViewRepresentable
+where Rows.Index == Int, Rows.Element: Identifiable, Rows.Element.ID == String {
     typealias Row = Rows.Element
     @Environment(\.isEnabled) private var enabled
     @Environment(\.shelfReduceMotion) private var reduceMotion
     let rows: Rows
+    // The row sequence controls recycling. A change to a badge or checkbox only refreshes visible cells.
+    let rowOrder: Order
     @Binding var selection: Set<String>
-    @Binding var sort: KeyPathComparator<Row>
+    var sort: Binding<KeyPathComparator<Row>>? = nil
     let columns: [ShelfTableColumn<Row>]
     let colors: ShelfColors
     let protectedPaths: Set<String>
     var rowPositions: (() -> [String: Int])? = nil
-    var contentRevision: ObjectIdentifier? = nil
+    var contentRevision: AnyHashable? = nil
+    var label = "插件库"
+    var rowHeight: CGFloat = 35
+    var multipleSelection = true
+    var keyAction: ((NSEvent, Int) -> Bool)?
+    var onDisplay: ((Row) -> Task<Void, Never>?)?
     let menuItems: (Set<String>, Row?) -> [ShelfTableAction]
     let open: (Set<String>) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView()
+        let scroll = TableScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
 
-        let table = MouseTable()
-        table.setAccessibilityLabel("插件库")
+        let table = InputTable()
+        table.setAccessibilityLabel(label)
         table.style = .inset
         table.backgroundColor = .clear
         table.usesAlternatingRowBackgroundColors = false
         table.gridStyleMask = .solidHorizontalGridLineMask
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
-        table.rowHeight = 35
+        table.usesAutomaticRowHeights = false
+        table.rowHeight = rowHeight
         table.intercellSpacing = NSSize(width: 5, height: 1)
-        table.allowsMultipleSelection = true
+        table.allowsMultipleSelection = multipleSelection
         table.allowsEmptySelection = true
-        table.headerView = NSTableHeaderView()
+        table.headerView = sort == nil ? nil : NSTableHeaderView()
         table.delegate = context.coordinator
         table.dataSource = context.coordinator
         table.target = context.coordinator
@@ -100,26 +119,52 @@ where Rows.Index == Int, Rows.Element: Identifiable & Equatable, Rows.Element.ID
             guard let table else { return nil }
             return coordinator?.menu(for: row, table: table)
         }
+        table.keyAction = keyAction
         scroll.documentView = table
         ShelfTableHeader.apply(to: table)
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let table = scroll.documentView as? MouseTable else { return }
+        guard let table = scroll.documentView as? InputTable else { return }
         context.coordinator.update(self, in: table)
     }
 
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
-        guard let table = scroll.documentView as? MouseTable else { return }
+        guard let table = scroll.documentView as? InputTable else { return }
         table.contextItems = nil
+        table.keyAction = nil
         table.target = nil
         table.delegate = nil
         table.dataSource = nil
     }
 
-    final class MouseTable: NSTableView {
+    final class InputTable: NSTableView {
         var contextItems: ((Int) -> NSMenu?)?
+        private var monitor: Any?
+        var keyAction: ((NSEvent, Int) -> Bool)? {
+            didSet { if (keyAction == nil) != (oldValue == nil) { updateMonitor() } }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            updateMonitor()
+        }
+
+        deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
+
+        private func updateMonitor() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard window != nil, keyAction != nil else { return }
+            // Resolve commands before the app menu, and only for this table's own first responder.
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, let window = self.window, event.window === window, window.firstResponder === self,
+                      self.isEnabled, window.attachedSheet == nil, !self.isHiddenOrHasHiddenAncestor,
+                      !ShelfMenu.isPresented(in: window) else { return event }
+                return self.keyAction?(event, self.selectedRow) == true ? nil : event
+            }
+        }
 
         override func menu(for event: NSEvent) -> NSMenu? {
             guard isEnabled else { return nil }
@@ -137,13 +182,11 @@ where Rows.Index == Int, Rows.Element: Identifiable & Equatable, Rows.Element.ID
         private var source: ShelfNativeTable
         private var rowFill: CGColor
         private var textInk: TableInk
-        private var rowIndices: [String: Int] = [:]
         private var appliedSelection: Set<String>?
         private var applying = false
         private var imageCache: [String: NSImage] = [:]
-        private var columnIDs: [String] = []
         private var columnPositions: [String: Int] = [:]
-        private var columnWidths: [String: CGFloat] = [:]
+        private var checkboxPosition: Int?
 
         init(_ source: ShelfNativeTable) {
             self.source = source
@@ -151,32 +194,55 @@ where Rows.Index == Int, Rows.Element: Identifiable & Equatable, Rows.Element.ID
             textInk = TableInk(colors: source.colors)
         }
 
-        func update(_ next: ShelfNativeTable, in table: NSTableView) {
-            let rowsChanged = source.rows != next.rows || table.tableColumns.isEmpty
+        func update(_ next: ShelfNativeTable, in table: InputTable) {
+            let rowsChanged = source.rowOrder != next.rowOrder || table.tableColumns.isEmpty
             let colorsChanged = source.colors != next.colors || table.tableColumns.isEmpty
-            let contentChanged = source.protectedPaths != next.protectedPaths || source.contentRevision != next.contentRevision
+            let contentChanged = source.protectedPaths != next.protectedPaths || source.contentRevision != next.contentRevision || source.enabled != next.enabled
             let motionChanged = source.reduceMotion != next.reduceMotion
+            let previous = source.columns
+            let pageChanged = source.label != next.label
+            // Follow a single selected row through sorting or a cleared search, but
+            // don't pull a user back when they have scrolled away from that row.
+            let followSelection = !next.multipleSelection && (table.selectedRow < 0 ||
+                (rowsChanged && table.visibleRect.intersects(table.rect(ofRow: table.selectedRow))))
+            if pageChanged { table.setAccessibilityLabel(next.label) }
             source = next
             applying = true
             defer { applying = false }
-            if rowsChanged { rowIndices = [:] }
+            table.keyAction = next.keyAction
+            if table.rowHeight != next.rowHeight { table.rowHeight = next.rowHeight }
             if colorsChanged {
                 rowFill = NSColor(next.colors.rowSelection).cgColor
                 textInk = TableInk(colors: next.colors)
                 table.gridColor = NSColor(next.colors.divider).withAlphaComponent(0.58)
             }
             if table.isEnabled != next.enabled { table.isEnabled = next.enabled }
-            let columnsChanged = updateColumns(table)
+            let columnsChanged = updateColumns(table, from: previous)
+            // Rebind existing cells when filtering or sorting. Rows with display tasks
+            // need AppKit's remove/add lifecycle so that inspections follow the new items.
             let reloaded = rowsChanged || colorsChanged || columnsChanged
-            if reloaded {
+            if colorsChanged || columnsChanged || (rowsChanged && next.onDisplay != nil) {
                 table.reloadData()
-            } else if contentChanged {
-                var available = IndexSet()
-                table.enumerateAvailableRowViews { _, row in
-                    if next.rows.indices.contains(row) { available.insert(row) }
+            } else if rowsChanged || contentChanged {
+                if table.numberOfRows != next.rows.count {
+                    // A filter replaces the data in place. Animating removal of its tail can
+                    // leave a scrolled table displaying an empty area above the new results.
+                    NSAnimationContext.runAnimationGroup { context in
+                        context.duration = 0
+                        table.noteNumberOfRowsChanged()
+                    }
                 }
-                if !available.isEmpty {
-                    table.reloadData(forRowIndexes: available, columnIndexes: IndexSet(integersIn: 0..<table.numberOfColumns))
+                let refresh = table.tableColumns.enumerated().compactMap { index, column -> (Int, ShelfTableColumn<Row>)? in
+                    guard !column.isHidden, let spec = specification(for: column), rowsChanged || spec.refreshesWithContent else { return nil }
+                    return (index, spec)
+                }
+                table.enumerateAvailableRowViews { _, row in
+                    guard next.rows.indices.contains(row) else { return }
+                    for (index, spec) in refresh {
+                        if let cell = table.view(atColumn: index, row: row, makeIfNecessary: false) {
+                            self.configure(cell, column: spec, row: row)
+                        }
+                    }
                 }
             }
             if motionChanged {
@@ -186,20 +252,18 @@ where Rows.Index == Int, Rows.Element: Identifiable & Equatable, Rows.Element.ID
             }
 
             let wanted = next.selection
-            if reloaded || contentChanged || appliedSelection != wanted {
-                if !wanted.isEmpty && rowIndices.isEmpty {
-                    rowIndices = next.rowPositions?() ?? Dictionary(next.rows.enumerated().lazy.map { ($0.element.id, $0.offset) },
-                                                                   uniquingKeysWith: { first, _ in first })
-                }
-                // AppKit coalesces ordered indexes without shifting partial ranges for each insertion.
-                let current = IndexSet(wanted.compactMap { rowIndices[$0] }.sorted())
+            if reloaded || appliedSelection != wanted {
+                let current = selectionIndices(wanted)
                 if table.selectedRowIndexes != current { table.selectRowIndexes(current, byExtendingSelection: false) }
+                if let first = current.first, followSelection || pageChanged {
+                    table.scrollRowToVisible(first)
+                } else if pageChanged, !next.rows.isEmpty { table.scrollRowToVisible(0) }
                 appliedSelection = wanted
             }
 
+            guard let sort = next.sort?.wrappedValue else { return }
             let descriptors = table.sortDescriptors
-            let sort = next.sort
-            if let column = next.columns.first(where: { $0.sort.keyPath == sort.keyPath }) {
+            if let column = next.columns.first(where: { $0.sort?.keyPath == sort.keyPath }) {
                 let ascending = sort.order == .forward
                 if descriptors.count != 1 || descriptors.first?.key != column.id || descriptors.first?.ascending != ascending {
                     table.sortDescriptors = [NSSortDescriptor(key: column.id, ascending: ascending)]
@@ -209,45 +273,61 @@ where Rows.Index == Int, Rows.Element: Identifiable & Equatable, Rows.Element.ID
             }
         }
 
-        private func updateColumns(_ table: NSTableView) -> Bool {
-            let rebuilt = !columnIDs.elementsEqual(source.columns.lazy.map(\.id))
-            var needsFit = rebuilt
-            if rebuilt {
-                for column in table.tableColumns { table.removeTableColumn(column) }
-                columnIDs = source.columns.map(\.id)
-                columnPositions = Dictionary(uniqueKeysWithValues: source.columns.enumerated().map { ($0.element.id, $0.offset) })
-                columnWidths = Dictionary(uniqueKeysWithValues: source.columns.map { ($0.id, $0.width) })
-                for column in source.columns {
-                    let native = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.id))
-                    native.title = column.title
-                    native.minWidth = column.minWidth
-                    native.width = column.width
-                    native.isHidden = column.hidden
-                    let flexible = column.id == "name" || column.id == "vendor" || source.columns.count == 1
-                    native.resizingMask = flexible ? [.autoresizingMask, .userResizingMask] : [.userResizingMask]
-                    native.sortDescriptorPrototype = NSSortDescriptor(key: column.id, ascending: column.sort.order == .forward)
-                    table.addTableColumn(native)
-                }
-            } else {
-                for native in table.tableColumns {
-                    guard let index = columnPositions[native.identifier.rawValue] else { continue }
-                    let column = source.columns[index]
-                    if native.isHidden != column.hidden {
-                        native.isHidden = column.hidden
-                        needsFit = true
-                    }
-                    let width = column.width
-                    if columnWidths[native.identifier.rawValue] != width {
-                        native.width = width
-                        columnWidths[native.identifier.rawValue] = width
-                        needsFit = true
-                    }
+        private func selectionIndices(_ ids: Set<String>) -> IndexSet {
+            guard let first = ids.first else { return [] }
+            if !source.multipleSelection {
+                guard let index = source.rows.firstIndex(where: { $0.id == first }) else { return [] }
+                return IndexSet(integer: index)
+            }
+            if let positions = source.rowPositions?() {
+                // AppKit coalesces ordered indexes without shifting partial ranges for each insertion.
+                return IndexSet(ids.compactMap { positions[$0] }.sorted())
+            }
+            return IndexSet(source.rows.indices.filter { ids.contains(source.rows[$0].id) })
+        }
+
+        private func updateColumns(_ table: NSTableView, from previous: [ShelfTableColumn<Row>]) -> Bool {
+            let columns = source.columns
+            let changed = table.tableColumns.isEmpty || !columns.elementsEqual(previous, by: { $0.id == $1.id })
+            guard changed || !columns.elementsEqual(previous, by: { $0.width == $1.width && $0.hidden == $1.hidden })
+            else { return false }
+            // An absent checkbox must not occupy an AX header slot. Restore its user-chosen position on return.
+            if changed {
+                columnPositions = Dictionary(uniqueKeysWithValues: columns.enumerated().map { ($0.element.id, $0.offset) })
+                for (index, native) in table.tableColumns.enumerated() where columnPositions[native.identifier.rawValue] == nil {
+                    if previous.contains(where: { $0.id == native.identifier.rawValue && $0.checkbox }) { checkboxPosition = index }
+                    table.removeTableColumn(native)
                 }
             }
-            if needsFit, !source.columns.isEmpty, let scroll = table.enclosingScrollView, scroll.contentSize.width > 0 {
-                table.sizeToFit()
+            for (index, column) in columns.enumerated() {
+                let id = NSUserInterfaceItemIdentifier(column.id)
+                if let native = table.tableColumns.first(where: { $0.identifier == id }) {
+                    if native.isHidden != column.hidden { native.isHidden = column.hidden }
+                    if previous.first(where: { $0.id == column.id })?.width != column.width { native.width = column.width }
+                    continue
+                }
+                let native = NSTableColumn(identifier: id)
+                native.title = column.title
+                native.minWidth = column.minWidth
+                if column.checkbox { native.maxWidth = column.width }
+                native.width = column.width
+                native.isHidden = column.hidden
+                let flexible = column.id == "name" || column.id == "vendor" || columns.count == 1
+                native.resizingMask = flexible ? [.autoresizingMask, .userResizingMask] : [.userResizingMask]
+                if let sort = column.sort {
+                    native.sortDescriptorPrototype = NSSortDescriptor(key: column.id, ascending: sort.order == .forward)
+                }
+                table.addTableColumn(native)
+                let position = column.checkbox ? checkboxPosition ?? index : index
+                if position < table.numberOfColumns - 1 { table.moveColumn(table.numberOfColumns - 1, toColumn: position) }
             }
-            return rebuilt
+            (table.enclosingScrollView as? TableScrollView)?.fitColumns()
+            return changed || !columns.elementsEqual(previous, by: { $0.hidden == $1.hidden })
+        }
+
+        private func specification(for column: NSTableColumn) -> ShelfTableColumn<Row>? {
+            guard let index = columnPositions[column.identifier.rawValue] else { return nil }
+            return source.columns[index]
         }
 
         func numberOfRows(in tableView: NSTableView) -> Int { source.rows.count }
@@ -261,7 +341,11 @@ where Rows.Index == Int, Rows.Element: Identifiable & Equatable, Rows.Element.ID
         }
 
         func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
-            (rowView as? HighlightRow)?.setDisplayed(true)
+            guard let view = rowView as? HighlightRow else { return }
+            view.setDisplayed(true)
+            if let onDisplay = source.onDisplay, source.rows.indices.contains(row) {
+                view.work = onDisplay(source.rows[row])
+            }
         }
 
         func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {
@@ -269,27 +353,38 @@ where Rows.Index == Int, Rows.Element: Identifiable & Equatable, Rows.Element.ID
         }
 
         func tableView(_ table: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
-            guard source.rows.indices.contains(row), let column, let index = columnPositions[column.identifier.rawValue] else { return nil }
-            let style = source.columns[index].content(source.rows[row])
-            let cell = (table.makeView(withIdentifier: column.identifier, owner: nil) as? TextCell) ?? TextCell()
+            guard source.rows.indices.contains(row), let column, let spec = specification(for: column) else { return nil }
+            let cell = table.makeView(withIdentifier: column.identifier, owner: nil)
+                ?? (spec.checkbox ? CheckCell() : TextCell())
             cell.identifier = column.identifier
-            let icon = style.icon.flatMap { symbol -> NSImage? in
-                if let cached = imageCache[symbol.name] { return cached }
-                let image = NSImage(systemSymbolName: symbol.name, accessibilityDescription: nil)?
-                    .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
-                imageCache[symbol.name] = image
-                return image
-            }
-            cell.configure(style, icon: icon, ink: textInk)
+            configure(cell, column: spec, row: row)
             return cell
+        }
+
+        private func configure(_ cell: NSView, column: ShelfTableColumn<Row>, row: Int) {
+            let content = column.content(source.rows[row])
+            if let check = cell as? CheckCell, let state = content.check {
+                check.configure(content.title, help: content.tooltip, state: state, enabled: source.enabled)
+            } else if let text = cell as? TextCell {
+                let icon = content.icon.flatMap { image($0.name) }
+                let symbol = content.subtitleSymbol.flatMap { image($0) }
+                text.configure(content, icon: icon, symbol: symbol, ink: textInk)
+            }
+        }
+
+        private func image(_ name: String) -> NSImage? {
+            if let cached = imageCache[name] { return cached }
+            let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
+            imageCache[name] = image
+            return image
         }
 
         func tableView(_ table: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
             guard !applying, let descriptor = table.sortDescriptors.first, let key = descriptor.key,
-                  let index = columnPositions[key] else { return }
-            var comparator = source.columns[index].sort
+                  let index = columnPositions[key], var comparator = source.columns[index].sort, let sort = source.sort else { return }
             comparator.order = descriptor.ascending ? .forward : .reverse
-            if source.sort != comparator { source.sort = comparator }
+            if sort.wrappedValue != comparator { sort.wrappedValue = comparator }
         }
 
         func tableViewSelectionDidChange(_ note: Notification) {
@@ -315,12 +410,14 @@ where Rows.Index == Int, Rows.Element: Identifiable & Equatable, Rows.Element.ID
             let items = source.menuItems(ids, clicked)
             guard !items.isEmpty else { return nil }
             let menu = NSMenu()
+            menu.autoenablesItems = false
             for action in items {
                 switch action {
                 case .separator: menu.addItem(.separator())
-                case let .item(title, symbol, invoke):
+                case let .item(title, symbol, enabled, invoke):
                     let item = NSMenuItem(title: title, action: #selector(invokeMenu(_:)), keyEquivalent: "")
                     item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+                    item.isEnabled = enabled
                     item.target = self
                     item.representedObject = invoke
                     menu.addItem(item)
@@ -335,9 +432,76 @@ where Rows.Index == Int, Rows.Element: Identifiable & Equatable, Rows.Element.ID
     }
 }
 
+extension ShelfNativeTable where Rows == Order {
+    init(rows: Rows, selection: Binding<Set<String>>, sort: Binding<KeyPathComparator<Row>>,
+         columns: [ShelfTableColumn<Row>], colors: ShelfColors, protectedPaths: Set<String>,
+         rowPositions: (() -> [String: Int])? = nil, contentRevision: ObjectIdentifier? = nil,
+         menuItems: @escaping (Set<String>, Row?) -> [ShelfTableAction], open: @escaping (Set<String>) -> Void) {
+        self.init(rows: rows, rowOrder: rows, selection: selection, sort: sort, columns: columns,
+                  colors: colors, protectedPaths: protectedPaths, rowPositions: rowPositions,
+                  contentRevision: contentRevision, menuItems: menuItems, open: open)
+    }
+}
+
+private final class TableScrollView: NSScrollView {
+    private var fittedWidth: CGFloat = 0
+
+    func fitColumns() {
+        fittedWidth = 0
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let width = contentSize.width
+        guard width > 0, fittedWidth != width, let table = documentView as? NSTableView, table.numberOfColumns > 0 else { return }
+        // Fit to the final clip view, not the width inherited from a parked page or a previous sidebar frame.
+        fittedWidth = width
+        table.setFrameSize(NSSize(width: width, height: table.frame.height))
+        table.sizeToFit()
+    }
+}
+
+private final class CheckCell: NSTableCellView {
+    private let button = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        get { .normal }
+        set { super.backgroundStyle = .normal }
+    }
+    private var set: ((Bool) -> Void)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        button.target = self
+        button.action = #selector(changed)
+        button.sizeToFit()
+        addSubview(button)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func configure(_ title: String, help: String?, state: ShelfTableCheck, enabled: Bool) {
+        set = state.set
+        button.setAccessibilityLabel(title)
+        button.toolTip = help
+        button.isEnabled = enabled && state.enabled
+        button.state = state.checked ? .on : .off
+    }
+
+    @objc private func changed() { set?(button.state == .on) }
+
+    override func layout() {
+        super.layout()
+        button.setFrameOrigin(NSPoint(x: (bounds.midX - button.frame.width / 2).rounded(),
+                                      y: (bounds.midY - button.frame.height / 2).rounded()))
+    }
+}
+
 private final class HighlightRow: NSTableRowView {
     private var fill: CGColor?
     private var reduceMotion = false
+    var work: Task<Void, Never>?
     private var displayed = false
     private var highlight = ShelfRowHighlight()
 
@@ -380,7 +544,12 @@ private final class HighlightRow: NSTableRowView {
 
     func setDisplayed(_ value: Bool) {
         displayed = value
-        if value { updateHighlight() } else { highlight.remove() }
+        if value { updateHighlight() }
+        else {
+            work?.cancel()
+            work = nil
+            highlight.remove()
+        }
     }
 
     func configure(fill: CGColor, reduceMotion: Bool) {
@@ -433,6 +602,7 @@ private final class TextCell: NSTableCellView {
 
     private let value = NSTextField(labelWithString: "")
     private var caption: NSTextField?
+    private var captionSymbol: NSImageView?
     private var titleMetrics: LabelMetrics?
     private var captionMetrics: LabelMetrics?
     private var badge: NSView?
@@ -456,7 +626,7 @@ private final class TextCell: NSTableCellView {
         didSet { if backgroundStyle != oldValue { updateInk() } }
     }
 
-    func configure(_ content: ShelfTableCellContent, icon: NSImage?, ink: TableInk) {
+    func configure(_ content: ShelfTableCellContent, icon: NSImage?, symbol status: NSImage?, ink: TableInk) {
         self.ink = ink
         secondary = content.secondary
         var geometryChanged = false
@@ -464,6 +634,8 @@ private final class TextCell: NSTableCellView {
             value.stringValue = content.title
             geometryChanged = true
         }
+        let mode: NSLineBreakMode = content.style == .filename || content.style == .identifier ? .byTruncatingMiddle : .byTruncatingTail
+        if value.lineBreakMode != mode { value.lineBreakMode = mode }
         let font = content.style.font
         if value.font != font {
             value.font = font
@@ -472,6 +644,7 @@ private final class TextCell: NSTableCellView {
         if let subtitle = content.subtitle {
             if caption == nil { geometryChanged = true }
             let label = caption ?? addCaption()
+            if label.toolTip != content.subtitleHelp { label.toolTip = content.subtitleHelp }
             if label.stringValue != subtitle {
                 label.stringValue = subtitle
                 geometryChanged = true
@@ -482,6 +655,21 @@ private final class TextCell: NSTableCellView {
             }
         } else if let caption, !caption.isHidden {
             caption.isHidden = true
+            geometryChanged = true
+        }
+        if let status {
+            if captionSymbol == nil {
+                let image = NSImageView()
+                image.cell = BadgeSymbolCell()
+                image.setAccessibilityElement(false)
+                addSubview(image)
+                captionSymbol = image
+                geometryChanged = true
+            }
+            if captionSymbol?.isHidden == true { captionSymbol?.isHidden = false; geometryChanged = true }
+            if captionSymbol?.image !== status { captionSymbol?.image = status }
+        } else if let captionSymbol, !captionSymbol.isHidden {
+            captionSymbol.isHidden = true
             geometryChanged = true
         }
         if let icon, let badgeColors = content.icon {
@@ -538,6 +726,7 @@ private final class TextCell: NSTableCellView {
         if let caption {
             let captionInk = selected ? ink.selected : ink.secondary
             if caption.textColor != captionInk { caption.textColor = captionInk }
+            if let captionSymbol, captionSymbol.contentTintColor != captionInk { captionSymbol.contentTintColor = captionInk }
         }
     }
 
@@ -599,8 +788,12 @@ private final class TextCell: NSTableCellView {
             captionMetrics = subtitle
             position(value, x: start, width: width, metrics: title,
                      center: bounds.midY + (subtitle.height + gap) / 2, scale: scale)
-            position(caption, x: start, width: width, metrics: subtitle,
-                     center: bounds.midY - (title.height + gap) / 2, scale: scale)
+            let center = bounds.midY - (title.height + gap) / 2
+            let dx: CGFloat = captionSymbol?.isHidden == false ? 17 : 0
+            if let captionSymbol, dx > 0 {
+                captionSymbol.frame = NSRect(x: start, y: (center - 6).rounded(), width: 12, height: 12)
+            }
+            position(caption, x: start + dx, width: max(0, width - dx), metrics: subtitle, center: center, scale: scale)
         } else {
             position(value, x: start, width: width, metrics: title, center: bounds.midY, scale: scale)
         }

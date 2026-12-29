@@ -116,16 +116,43 @@ enum PluginNameCatalog {
         let match: Match?
     }
 
+    // For ASCII, split camel-case and letter/number boundaries without round trips through NSString.
+    private static func words(in text: String, ascii: Bool) -> [String] {
+        guard ascii else {
+            let separated = wordBreak.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: " ")
+            return separated.lowercased().components(separatedBy: separators).filter { !$0.isEmpty }
+        }
+        var result: [String] = []
+        var token: [UInt8] = []
+        var wasLower = false, wasDigit = false
+        for byte in text.utf8 {
+            let digit = (48...57).contains(byte)
+            let upper = (65...90).contains(byte)
+            let lower = (97...122).contains(byte)
+            let word = digit || upper || lower
+            if !token.isEmpty && (!word || wasLower && upper || digit != wasDigit) {
+                result.append(String(decoding: token, as: UTF8.self))
+                token.removeAll(keepingCapacity: true)
+            }
+            if word { token.append(upper ? byte + 32 : byte) }
+            wasLower = lower
+            wasDigit = digit
+        }
+        if !token.isEmpty { result.append(String(decoding: token, as: UTF8.self)) }
+        return result
+    }
+
     static func clues(for name: String) -> Clues {
         let file = name as NSString
         let suffix = file.pathExtension.lowercased()
         guard !resourceSuffixes.contains(suffix) else { return Clues(excluded: true, match: nil) }
         // Only strip known container extensions. A dotted version may itself be the end of a folder name.
         let stem = containers.contains(suffix) ? file.deletingPathExtension : name
-        let text = stem.folding(options: [.diacriticInsensitive, .widthInsensitive], locale: locale)
-        let separated = wordBreak.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: " ")
-        let words = separated.lowercased().components(separatedBy: separators).filter { !$0.isEmpty }
+        let ascii = stem.utf8.allSatisfy { $0 < 128 }
+        let text = ascii ? stem : stem.folding(options: [.diacriticInsensitive, .widthInsensitive], locale: locale)
+        let words = words(in: text, ascii: ascii)
         var terms = Set<String>()
+        terms.reserveCapacity(min(28, words.count * 3))
         for start in words.indices {
             var term = ""
             for word in words[start...].prefix(7) {
@@ -134,17 +161,21 @@ enum PluginNameCatalog {
             }
         }
         func matches(_ key: String) -> Bool {
-            terms.contains(key) || (key.first.map { !$0.isASCII } == true && text.contains(key))
+            terms.contains(key) || (!ascii && key.first?.isASCII == false && text.contains(key))
         }
-        guard accessoryKeys.isDisjoint(with: terms), !unicodeAccessoryKeys.contains(where: text.contains)
+        guard accessoryKeys.isDisjoint(with: terms), ascii || !unicodeAccessoryKeys.contains(where: text.contains)
         else { return Clues(excluded: true, match: nil) }
 
         var reasons: [String] = []
         // Keep the catalog's original priority when one name contains several products.
-        let candidates = terms.union(unicodeProductKeys.filter(text.contains))
-        let first = candidates.lazy.flatMap { productsByKey[$0] ?? [] }.filter { hit in
-            !hit.needsBrand || products[hit.index].brandKeys.contains(where: matches)
-        }.map(\.index).min()
+        let candidates = ascii ? terms : terms.union(unicodeProductKeys.filter(text.contains))
+        var first: Int?
+        for term in candidates {
+            guard let hits = productsByKey[term] else { continue }
+            for hit in hits where hit.index < (first ?? .max) {
+                if !hit.needsBrand || products[hit.index].brandKeys.contains(where: matches) { first = hit.index }
+            }
+        }
         if let first {
             let product = products[first]
             reasons.append("产品名匹配 \(product.brand) \(product.name)")

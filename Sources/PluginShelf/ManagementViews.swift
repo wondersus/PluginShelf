@@ -22,7 +22,7 @@ struct ReceiptView: View {
             } else {
                 HSplitView {
                     receiptIndex
-                        .frame(minWidth: 200, idealWidth: 268, maxWidth: 344)
+                        .frame(minWidth: 252, idealWidth: 268, maxWidth: 344)
                         .padding(.trailing, 5)
                     receiptDetail
                         .frame(minWidth: 285, maxWidth: .infinity, maxHeight: .infinity)
@@ -47,9 +47,7 @@ struct ReceiptView: View {
 
     private var receiptIndex: some View {
         @Bindable var m = m
-        let receipts = m.receipts.filter {
-            !m.ignored.contains($0.id) && (m.receiptQuery.isEmpty || $0.id.localizedCaseInsensitiveContains(m.receiptQuery))
-        }
+        let receipts = m.visibleReceipts
         return VStack(alignment: .leading, spacing: 8) {
             ShelfSearchField(text: $m.receiptQuery, prompt: "查找安装包", label: "查找安装收据",
                              shortcut: "⌘ F", focusRequest: $m.receiptSearchRequest)
@@ -57,31 +55,27 @@ struct ReceiptView: View {
             if receipts.isEmpty {
                 ShelfEmptyState(title: m.receiptQuery.isEmpty ? "没有可显示的收据" : "没有匹配的收据", symbol: "doc.text.magnifyingglass")
             } else {
-                List(receipts, selection: $m.selectedPackage) { receipt in
-                    let selected = m.selectedPackage == receipt.id
-                    HStack(spacing: 8) {
-                        ShelfSymbol(name: "shippingbox", fill: colors.secondaryContainer,
-                                    ink: colors.onSecondaryContainer, size: 28)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(receipt.id).shelfType(.label).lineLimit(1).truncationMode(.middle).help(receipt.id)
-                            Text([receipt.version, receipt.date?.formatted(date: .numeric, time: .omitted),
-                                  "\(receipt.plugins.count) 个插件"].compactMap { $0 }.filter { !$0.isEmpty }
-                                .joined(separator: " · "))
-                                .shelfType(.supporting).foregroundStyle(colors.rowInk(selected: selected, secondary: true))
-                        }
-                    }
-                    .padding(.vertical, 4)
-                    .modifier(ShelfRowSelection(selected: selected))
-                    .tag(receipt.id)
-                    .contextMenu { Button("忽略这张收据") { m.ignore(receipt.id, value: true) } }
+                let choice = Binding<Set<String>>(get: { m.visibleSelectedReceipt.map { [$0.id] } ?? [] },
+                                                  set: { m.selectedPackage = $0.first })
+                let column = ShelfTableColumn<Receipt>(id: "receipt", title: "安装收据", minWidth: 150, width: 240) { receipt in
+                    let details = ["\(receipt.plugins.count) 个插件", receipt.version, receipt.date?.formatted(date: .numeric, time: .omitted)]
+                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                    return ShelfTableCellContent(title: receipt.id, subtitle: details, tooltip: receipt.id, style: .identifier,
+                                                 icon: ShelfTableIcon(name: "shippingbox", fill: colors.secondaryContainer,
+                                                                      ink: colors.onSecondaryContainer), subtitleHelp: details)
                 }
-                .listStyle(.inset).scrollContentBackground(.hidden)
+                ShelfNativeTable(rows: receipts, rowOrder: receipts, selection: choice, columns: [column],
+                                 colors: colors, protectedPaths: [], label: "安装收据", rowHeight: 48,
+                                 multipleSelection: false, menuItems: { _, receipt in
+                    guard let receipt else { return [] }
+                    return [.item("忽略这张收据", symbol: "eye.slash") { m.ignore(receipt.id, value: true) }]
+                }, open: { _ in })
             }
         }.modifier(ShelfCard())
     }
 
     @ViewBuilder private var receiptDetail: some View {
-        if let id = m.selectedPackage {
+        if let id = m.visibleSelectedReceipt?.id {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(id).shelfType(.title).foregroundStyle(colors.ink).textSelection(.enabled)
@@ -332,11 +326,17 @@ struct SnapshotView: View {
                                 description: "安装完成后按 ⌘R 刷新，即可查看变化。")
                     .modifier(ShelfCard())
             } else if let changes, !changes.isEmpty {
-                List(changes, selection: $m.snapshotSelectedPath) { change in
-                    changeRow(change)
-                        .modifier(ShelfRowSelection(selected: m.snapshotSelectedPath == change.id))
-                        .tag(change.id)
-                }.shelfList()
+                Table(changes, selection: $m.snapshotSelectedPath) {
+                    TableColumn("清单变化") { change in
+                        changeRow(change).modifier(ShelfRowSelection(selected: m.snapshotSelectedPath == change.id))
+                    }
+                }
+                .tableStyle(.inset)
+                .tableColumnHeaders(.hidden)
+                .alternatingRowBackgrounds(.disabled)
+                .scrollContentBackground(.hidden)
+                .accessibilityLabel("清单变化")
+                .modifier(ShelfCard())
             } else if changes == nil {
                 ProgressView("正在比较清单")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

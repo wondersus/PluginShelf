@@ -18,24 +18,20 @@ enum ShelfTableHeader {
 struct ShelfRowSelection: ViewModifier {
     @Environment(\.shelfColors) private var colors
     let selected: Bool
-    var uniformRowHeight: CGFloat?
 
     func body(content: Content) -> some View {
         content
             .foregroundStyle(colors.rowInk(selected: selected))
-            .modifier(ShelfSelectionBackground(fill: selected ? colors.rowSelection : nil, uniformRowHeight: uniformRowHeight))
+            .modifier(ShelfSelectionBackground(fill: selected ? colors.rowSelection : nil))
     }
 }
 
 private struct RowSelectionAnchor: NSViewRepresentable {
     let fill: CGColor?
     let reduceMotion: Bool
-    let uniformRowHeight: CGFloat?
 
     func makeNSView(context: Context) -> Anchor {
-        let view = Anchor()
-        view.uniformRowHeight = uniformRowHeight
-        return view
+        Anchor()
     }
 
     func updateNSView(_ view: Anchor, context: Context) {
@@ -50,7 +46,6 @@ private struct RowSelectionAnchor: NSViewRepresentable {
         private static let pendingStyleUpdates = NSHashTable<NSTableView>(options: [.weakMemory, .objectPointerPersonality])
 
         private var fill: CGColor?
-        var uniformRowHeight: CGFloat?
         private weak var row: NSTableRowView?
         private var highlight = ShelfRowHighlight()
 
@@ -104,7 +99,7 @@ private struct RowSelectionAnchor: NSViewRepresentable {
             if !sameRow {
                 detach()
                 guard let table = containingRow.enclosingScrollView?.documentView as? NSTableView else { return }
-                Self.scheduleTableStyle(for: table, uniformRowHeight: uniformRowHeight)
+                Self.scheduleTableStyle(for: table)
                 row = containingRow
             }
             let continuesOnScreen = animate && sameRow && !containingRow.isHiddenOrHasHiddenAncestor
@@ -115,15 +110,13 @@ private struct RowSelectionAnchor: NSViewRepresentable {
             }
         }
 
-        private static func scheduleTableStyle(for table: NSTableView, uniformRowHeight: CGFloat?) {
+        private static func scheduleTableStyle(for table: NSTableView) {
             guard table.selectionHighlightStyle != .none, !pendingStyleUpdates.contains(table) else { return }
             pendingStyleUpdates.add(table)
             // AppKit can attach a row while its table delegate is still creating cells.
             DispatchQueue.main.async { [weak table] in
                 guard let table else { return }
                 pendingStyleUpdates.remove(table)
-                // Let SwiftUI set the scaled two-line height before turning off reentrant row measurement.
-                if let uniformRowHeight, table.rowHeight >= uniformRowHeight { table.usesAutomaticRowHeights = false }
                 if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
                 ShelfTableHeader.apply(to: table)
             }
@@ -221,11 +214,10 @@ extension View {
 private struct ShelfSelectionBackground: ViewModifier {
     @Environment(\.shelfReduceMotion) private var reduceMotion
     let fill: Color?
-    var uniformRowHeight: CGFloat?
 
     func body(content: Content) -> some View {
         content.background {
-            RowSelectionAnchor(fill: fill.map { NSColor($0).cgColor }, reduceMotion: reduceMotion, uniformRowHeight: uniformRowHeight)
+            RowSelectionAnchor(fill: fill.map { NSColor($0).cgColor }, reduceMotion: reduceMotion)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }

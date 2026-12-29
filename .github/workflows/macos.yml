@@ -29,7 +29,7 @@ concurrency:
 jobs:
   package:
     if: ${{ !inputs.release_tag }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel_15 && 'macos-15-intel' || 'macos-26' }}
     steps:
       - uses: actions/checkout@v4
         with:

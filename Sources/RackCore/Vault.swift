@@ -53,16 +53,18 @@ public struct Vault: Sendable {
         self.registry = registry ?? (systemLibraries ? .system : .empty)
     }
     private var fm: FileManager { .default }
-    private var batches: URL { layout.store.appendingPathComponent("Batches") }
-    private func folder(_ id: UUID) -> URL { batches.appendingPathComponent(id.uuidString) }
-    private func manifest(_ id: UUID) -> URL { folder(id).appendingPathComponent("manifest.json") }
+    private var batches: URL { layout.store.appendingPathComponent("Batches", isDirectory: true) }
+    private func folder(_ id: UUID) -> URL { batches.appendingPathComponent(id.uuidString, isDirectory: true) }
+    private func manifest(_ id: UUID) -> URL { folder(id).appendingPathComponent("manifest.json", isDirectory: false) }
     public func payload(_ batch: UUID, _ item: Entry) -> URL {
         if item.staysOnSourceVolume == true {
             return URL(fileURLWithPath: item.original).deletingLastPathComponent()
                 .appendingPathComponent(".PluginShelf-" + item.id.uuidString + ".disabled")
         }
         if let path = item.organizedPath { return URL(fileURLWithPath: path) }
-        return folder(batch).appendingPathComponent(item.id.uuidString).appendingPathComponent(URL(fileURLWithPath: item.original).lastPathComponent)
+        let name = URL(fileURLWithPath: item.original, isDirectory: item.identity.isDirectory).lastPathComponent
+        return folder(batch).appendingPathComponent(item.id.uuidString, isDirectory: true)
+            .appendingPathComponent(name, isDirectory: item.identity.isDirectory)
     }
     private func lock<T>(_ body: () throws -> T) throws -> T {
         try plainAncestors(batches.appendingPathComponent("lock"))
@@ -241,8 +243,8 @@ public struct Vault: Sendable {
         for item in items {
             try validatePath(item.path, item.role, item.receipt, session: batch.hostSession)
             let external = batch.hostSession != nil && storeDevice != item.identity.device
-            let parent = URL(fileURLWithPath: item.path).deletingLastPathComponent()
-            let volume = external ? try? parent.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString : nil
+            let volume = external ? try? URL(fileURLWithPath: item.path).deletingLastPathComponent()
+                .resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString : nil
             batch.entries.append(Entry(id: UUID(), original: item.path, role: item.role, receipt: item.receipt,
                                        identity: item.identity, state: .planned, note: "",
                                        staysOnSourceVolume: external ? true : nil, volumeUUID: volume))

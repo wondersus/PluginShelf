@@ -102,6 +102,7 @@
       "tests": [
         "Tests/PluginShelfTests/SortTests.swift",
         "Tests/RackCoreTests/LibraryPerformanceTests.swift",
+        "Tests/PluginShelfTests/CatalogPropertyTests.swift",
         "Tests/RackCoreTests/ShelfTests.swift"
       ]
     },
@@ -114,6 +115,7 @@
       ],
       "tests": [
         "Tests/RackCoreTests/ReceiptListingTests.swift",
+        "Tests/PluginShelfTests/SelectionBoundaryTests.swift",
         "Tests/RackCoreTests/ShelfTests.swift"
       ]
     },
@@ -201,7 +203,8 @@
       ],
       "tests": [
         "Tests/InstallerShelfTests/ManagedFolderTests.swift",
-        "Tests/InstallerShelfTests/ShelfStoreTests.swift"
+        "Tests/InstallerShelfTests/ShelfStoreTests.swift",
+        "Tests/InstallerShelfTests/InstallerPropertyTests.swift"
       ]
     },
     {
@@ -232,6 +235,7 @@
       "tests": [
         "Tests/PluginShelfTests/AppearanceIntegrationTests.swift",
         "Tests/PluginShelfTests/DropdownMotionTests.swift",
+        "Tests/PluginShelfTests/ControlPropertyTests.swift",
         "Tests/PluginShelfTests/MotionTests.swift"
       ]
     },
@@ -246,7 +250,8 @@
       "tests": [
         "Tests/PluginShelfTests/FileRowRenderingTests.swift",
         "Tests/PluginShelfTests/KeyboardTests.swift",
-        "Tests/PluginShelfTests/InstallerKeyboardTests.swift"
+        "Tests/PluginShelfTests/InstallerKeyboardTests.swift",
+        "Tests/PluginShelfTests/InstallerTablePropertyTests.swift"
       ]
     },
     {
@@ -418,14 +423,19 @@
           "line": 5
         },
         {
+          "name": "Batch",
+          "kind": "struct",
+          "line": 8
+        },
+        {
           "name": "AudioContentScan",
           "kind": "class",
-          "line": 35
+          "line": 47
         },
         {
           "name": "Member",
           "kind": "typealias",
-          "line": 237
+          "line": 259
         }
       ],
       "tests": []
@@ -442,7 +452,12 @@
         {
           "name": "DiskDirectory",
           "kind": "class",
-          "line": 44
+          "line": 46
+        },
+        {
+          "name": "MoveBatch",
+          "kind": "struct",
+          "line": 148
         }
       ],
       "tests": []
@@ -581,17 +596,17 @@
         {
           "name": "OpenArchive",
           "kind": "struct",
-          "line": 285
+          "line": 291
         },
         {
           "name": "Journal",
           "kind": "struct",
-          "line": 362
+          "line": 368
         },
         {
           "name": "State",
           "kind": "struct",
-          "line": 363
+          "line": 369
         }
       ],
       "tests": []
@@ -631,59 +646,64 @@
           "line": 69
         },
         {
+          "name": "Revision",
+          "kind": "struct",
+          "line": 90
+        },
+        {
           "name": "ArchiveOrigin",
           "kind": "struct",
-          "line": 103
+          "line": 128
         },
         {
           "name": "ArchiveBatch",
           "kind": "struct",
-          "line": 110
+          "line": 135
         },
         {
           "name": "InstallerTrashSource",
           "kind": "enum",
-          "line": 116
+          "line": 141
         },
         {
           "name": "ArchiveEntry",
           "kind": "struct",
-          "line": 120
+          "line": 145
         },
         {
           "name": "Status",
           "kind": "enum",
-          "line": 132
+          "line": 157
         },
         {
           "name": "TrashOrigin",
           "kind": "enum",
-          "line": 136
+          "line": 161
         },
         {
           "name": "ArchiveAvailability",
           "kind": "enum",
-          "line": 141
+          "line": 166
         },
         {
           "name": "ShelfSnapshot",
           "kind": "struct",
-          "line": 145
+          "line": 170
         },
         {
           "name": "OperationIssue",
           "kind": "struct",
-          "line": 172
+          "line": 197
         },
         {
           "name": "OperationReport",
           "kind": "struct",
-          "line": 183
+          "line": 208
         },
         {
           "name": "ShelfError",
           "kind": "enum",
-          "line": 189
+          "line": 214
         }
       ],
       "tests": []
@@ -767,49 +787,44 @@
           "line": 116
         },
         {
-          "name": "FileListOrder",
+          "name": "FileListFilter",
           "kind": "struct",
           "line": 124
         },
         {
           "name": "VisibleFiles",
           "kind": "struct",
-          "line": 133
+          "line": 135
         },
         {
           "name": "ShelfModel",
           "kind": "class",
-          "line": 189
+          "line": 202
         },
         {
           "name": "AudioKey",
           "kind": "struct",
-          "line": 236
+          "line": 263
         },
         {
-          "name": "NameClue",
-          "kind": "struct",
-          "line": 252
+          "name": "FileSort",
+          "kind": "typealias",
+          "line": 290
         },
         {
           "name": "AudioRetention",
           "kind": "enum",
-          "line": 822
+          "line": 921
         },
         {
           "name": "Check",
-          "kind": "struct",
-          "line": 901
+          "kind": "enum",
+          "line": 1002
         },
         {
           "name": "CachedAudioInspection",
           "kind": "struct",
-          "line": 918
-        },
-        {
-          "name": "FileRevision",
-          "kind": "struct",
-          "line": 923
+          "line": 1022
         }
       ],
       "tests": []
@@ -841,32 +856,47 @@
         {
           "name": "CatalogRequest",
           "kind": "struct",
-          "line": 154
+          "line": 162
         },
         {
           "name": "CatalogResults",
           "kind": "class",
-          "line": 168
+          "line": 176
+        },
+        {
+          "name": "RowOrder",
+          "kind": "struct",
+          "line": 178
         },
         {
           "name": "CatalogIndex",
           "kind": "class",
-          "line": 211
+          "line": 234
         },
         {
           "name": "CatalogData",
           "kind": "struct",
-          "line": 300
+          "line": 335
         },
         {
           "name": "FamilyMembers",
           "kind": "struct",
-          "line": 305
+          "line": 342
+        },
+        {
+          "name": "SortLabel",
+          "kind": "struct",
+          "line": 400
         },
         {
           "name": "FormatEvidence",
           "kind": "struct",
-          "line": 415
+          "line": 473
+        },
+        {
+          "name": "ProductKey",
+          "kind": "struct",
+          "line": 492
         }
       ],
       "tests": []
@@ -925,34 +955,34 @@
           "line": 6
         },
         {
-          "name": "InstallerFileKeyboard",
+          "name": "RowOrder",
           "kind": "struct",
-          "line": 365
+          "line": 102
         },
         {
-          "name": "Action",
+          "name": "RowContent",
+          "kind": "struct",
+          "line": 108
+        },
+        {
+          "name": "FileKey",
           "kind": "enum",
-          "line": 366
-        },
-        {
-          "name": "Anchor",
-          "kind": "class",
-          "line": 393
+          "line": 357
         },
         {
           "name": "AudioRequest",
           "kind": "struct",
-          "line": 426
+          "line": 376
         },
         {
           "name": "InstallerFileInspector",
           "kind": "struct",
-          "line": 432
+          "line": 382
         },
         {
           "name": "InstallerInspectorPanel",
           "kind": "struct",
-          "line": 554
+          "line": 507
         }
       ],
       "tests": []
@@ -981,7 +1011,7 @@
         {
           "name": "InstallerFolderButtons",
           "kind": "struct",
-          "line": 111
+          "line": 110
         }
       ],
       "tests": []
@@ -1015,37 +1045,37 @@
         {
           "name": "ShelfInspectorHeading",
           "kind": "struct",
-          "line": 159
+          "line": 157
         },
         {
           "name": "ShelfInspectorDivider",
           "kind": "struct",
-          "line": 175
+          "line": 173
         },
         {
           "name": "ShelfInspectorIdentity",
           "kind": "struct",
-          "line": 183
+          "line": 181
         },
         {
           "name": "ShelfInspectorField",
           "kind": "struct",
-          "line": 208
+          "line": 206
         },
         {
           "name": "ShelfInspectorReference",
           "kind": "struct",
-          "line": 230
+          "line": 228
         },
         {
           "name": "ShelfInspectorActionLabel",
           "kind": "struct",
-          "line": 249
+          "line": 247
         },
         {
           "name": "ShelfInspectorFileActions",
           "kind": "struct",
-          "line": 263
+          "line": 261
         }
       ],
       "tests": []
@@ -1060,19 +1090,24 @@
           "line": 5
         },
         {
+          "name": "SelectedRows",
+          "kind": "struct",
+          "line": 59
+        },
+        {
           "name": "LayoutMode",
           "kind": "struct",
-          "line": 57
+          "line": 67
         },
         {
           "name": "CatalogColumns",
           "kind": "struct",
-          "line": 63
+          "line": 73
         },
         {
           "name": "FilterToken",
           "kind": "struct",
-          "line": 199
+          "line": 209
         }
       ],
       "tests": []
@@ -1089,12 +1124,12 @@
         {
           "name": "HistoryView",
           "kind": "struct",
-          "line": 133
+          "line": 127
         },
         {
           "name": "SnapshotView",
           "kind": "struct",
-          "line": 306
+          "line": 300
         }
       ],
       "tests": []
@@ -1121,7 +1156,7 @@
         {
           "name": "ProgressCadence",
           "kind": "struct",
-          "line": 476
+          "line": 505
         }
       ],
       "tests": []
@@ -1229,32 +1264,47 @@
         {
           "name": "ShelfChoiceSlider",
           "kind": "struct",
-          "line": 56
+          "line": 59
         },
         {
           "name": "Slot",
           "kind": "typealias",
-          "line": 57
+          "line": 60
+        },
+        {
+          "name": "Drag",
+          "kind": "struct",
+          "line": 61
+        },
+        {
+          "name": "ShelfChoiceRail",
+          "kind": "struct",
+          "line": 117
         },
         {
           "name": "ShelfChoiceTrack",
           "kind": "struct",
-          "line": 131
+          "line": 156
         },
         {
           "name": "Slot",
           "kind": "struct",
-          "line": 132
+          "line": 157
+        },
+        {
+          "name": "Lens",
+          "kind": "class",
+          "line": 165
         },
         {
           "name": "Track",
           "kind": "class",
-          "line": 150
+          "line": 181
         },
         {
           "name": "Segment",
           "kind": "class",
-          "line": 162
+          "line": 193
         }
       ],
       "tests": []
@@ -1378,42 +1428,42 @@
         {
           "name": "ShelfMenu",
           "kind": "struct",
-          "line": 53
+          "line": 60
         },
         {
           "name": "ShelfDropdownAnchor",
           "kind": "struct",
-          "line": 104
+          "line": 116
         },
         {
           "name": "Handle",
           "kind": "class",
-          "line": 105
+          "line": 117
         },
         {
           "name": "AnchorView",
           "kind": "class",
-          "line": 116
+          "line": 128
         },
         {
           "name": "ShelfDropdownPalette",
           "kind": "struct",
-          "line": 132
+          "line": 144
         },
         {
           "name": "ShelfDropdown",
           "kind": "class",
-          "line": 154
+          "line": 166
         },
         {
           "name": "ShelfDropdownRow",
           "kind": "class",
-          "line": 602
+          "line": 629
         },
         {
           "name": "ShelfDropdownCell",
           "kind": "class",
-          "line": 673
+          "line": 700
         }
       ],
       "tests": []
@@ -1479,67 +1529,82 @@
         {
           "name": "ShelfTableCellContent",
           "kind": "struct",
-          "line": 14
+          "line": 16
         },
         {
           "name": "ShelfTableCellStyle",
           "kind": "enum",
-          "line": 23
+          "line": 28
         },
         {
           "name": "ShelfTableIcon",
           "kind": "struct",
-          "line": 47
+          "line": 52
         },
         {
           "name": "ShelfTableAction",
           "kind": "enum",
-          "line": 53
+          "line": 58
+        },
+        {
+          "name": "ShelfTableCheck",
+          "kind": "struct",
+          "line": 63
         },
         {
           "name": "ShelfNativeTable",
           "kind": "struct",
-          "line": 58
+          "line": 69
         },
         {
           "name": "Row",
           "kind": "typealias",
-          "line": 60
+          "line": 71
         },
         {
-          "name": "MouseTable",
+          "name": "InputTable",
           "kind": "class",
-          "line": 121
+          "line": 142
         },
         {
           "name": "Coordinator",
           "kind": "class",
-          "line": 136
+          "line": 181
+        },
+        {
+          "name": "TableScrollView",
+          "kind": "class",
+          "line": 446
+        },
+        {
+          "name": "CheckCell",
+          "kind": "class",
+          "line": 465
         },
         {
           "name": "HighlightRow",
           "kind": "class",
-          "line": 338
+          "line": 501
         },
         {
           "name": "TableInk",
           "kind": "struct",
-          "line": 409
+          "line": 578
         },
         {
           "name": "TextCell",
           "kind": "class",
-          "line": 421
+          "line": 590
         },
         {
           "name": "LabelMetrics",
           "kind": "struct",
-          "line": 422
+          "line": 591
         },
         {
           "name": "BadgeSymbolCell",
           "kind": "class",
-          "line": 555
+          "line": 744
         }
       ],
       "tests": []
@@ -1608,22 +1673,22 @@
         {
           "name": "RowSelectionAnchor",
           "kind": "struct",
-          "line": 30
+          "line": 29
         },
         {
           "name": "Anchor",
           "kind": "class",
-          "line": 49
+          "line": 45
         },
         {
           "name": "ShelfRowHighlight",
           "kind": "struct",
-          "line": 137
+          "line": 130
         },
         {
           "name": "ShelfSelectionBackground",
           "kind": "struct",
-          "line": 221
+          "line": 214
         }
       ],
       "tests": []
@@ -1737,12 +1802,6 @@
       "tests": []
     },
     {
-      "path": "Sources/PluginShelf/ShelfTableSort.swift",
-      "kind": "source",
-      "types": [],
-      "tests": []
-    },
-    {
       "path": "Sources/PluginShelf/ShelfTypography.swift",
       "kind": "source",
       "types": [
@@ -1833,27 +1892,32 @@
         {
           "name": "CatalogOverride",
           "kind": "struct",
-          "line": 118
+          "line": 144
         },
         {
           "name": "CatalogItem",
           "kind": "struct",
-          "line": 128
+          "line": 154
+        },
+        {
+          "name": "Preparation",
+          "kind": "struct",
+          "line": 174
         },
         {
           "name": "CatalogQuery",
           "kind": "struct",
-          "line": 192
+          "line": 231
         },
         {
           "name": "Term",
           "kind": "struct",
-          "line": 193
+          "line": 232
         },
         {
           "name": "Target",
           "kind": "enum",
-          "line": 194
+          "line": 233
         }
       ],
       "tests": []
@@ -1919,52 +1983,57 @@
         {
           "name": "ShelfError",
           "kind": "struct",
-          "line": 4
+          "line": 5
         },
         {
           "name": "Format",
           "kind": "enum",
-          "line": 9
+          "line": 10
         },
         {
           "name": "Identity",
           "kind": "struct",
-          "line": 31
+          "line": 32
         },
         {
           "name": "Plugin",
           "kind": "struct",
-          "line": 58
+          "line": 59
         },
         {
           "name": "Layout",
           "kind": "struct",
-          "line": 71
+          "line": 77
         },
         {
           "name": "FormatDirectory",
           "kind": "struct",
-          "line": 133
+          "line": 139
         },
         {
           "name": "Inventory",
           "kind": "struct",
-          "line": 157
+          "line": 165
+        },
+        {
+          "name": "PluginDirectory",
+          "kind": "struct",
+          "line": 180
         },
         {
           "name": "Snapshot",
           "kind": "struct",
-          "line": 287
+          "line": 349
         },
         {
           "name": "Change",
           "kind": "struct",
-          "line": 288
+          "line": 350
         },
         {
           "name": "Kind",
           "kind": "enum",
-          "line": 289
+          "line": 351
         }
       ],
       "tests": []
@@ -1996,12 +2065,12 @@
         {
           "name": "Sibling",
           "kind": "struct",
-          "line": 143
+          "line": 148
         },
         {
           "name": "SiblingIndex",
           "kind": "struct",
-          "line": 157
+          "line": 162
         }
       ],
       "tests": []
@@ -2046,37 +2115,37 @@
         {
           "name": "PackageDetails",
           "kind": "struct",
-          "line": 30
+          "line": 37
         },
         {
           "name": "Receipts",
           "kind": "struct",
-          "line": 37
+          "line": 44
         },
         {
           "name": "ReceiptQueryResult",
           "kind": "struct",
-          "line": 148
+          "line": 155
         },
         {
           "name": "ReceiptListing",
           "kind": "class",
-          "line": 287
+          "line": 294
         },
         {
           "name": "Entry",
           "kind": "struct",
-          "line": 288
+          "line": 295
         },
         {
           "name": "Version",
           "kind": "struct",
-          "line": 293
+          "line": 300
         },
         {
           "name": "FileVersion",
           "kind": "struct",
-          "line": 298
+          "line": 305
         }
       ],
       "tests": []
@@ -2222,6 +2291,45 @@
         {
           "name": "packageReadsUnicodeComponentMetadataInProcess",
           "line": 68
+        }
+      ]
+    },
+    {
+      "path": "Tests/InstallerShelfTests/InstallerPropertyTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "installerAsciiAndUnicodeNamesShareWordBoundaries",
+          "line": 6
+        },
+        {
+          "name": "installerSeededFiltersAndChecksMatchDirectEvaluation",
+          "line": 23
+        },
+        {
+          "name": "installerAudioAndOrdinaryChecksStayIndependentWhenSorted",
+          "line": 99
+        },
+        {
+          "name": "installerManualChecksDetectRewritesWithRestoredDates",
+          "line": 123
+        },
+        {
+          "name": "installerBatchMovesHardLinksInRequestedOrder",
+          "line": 157
+        },
+        {
+          "name": "installerHardLinksRejectRewritesDuringOrAfterMove",
+          "line": 190
+        },
+        {
+          "name": "installerDirectoryAudioEvidenceExpiresAcrossSnapshots",
+          "line": 218
+        },
+        {
+          "name": "installerSparseFormatOrderMatchesFullOrderBeforeAndAfterChecks",
+          "line": 254
         }
       ]
     },
@@ -2486,6 +2594,60 @@
       ]
     },
     {
+      "path": "Tests/PluginShelfTests/CatalogPropertyTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "catalogBatchMovesKeepSequentialSemanticsAndPersistOnlyFinalValues",
+          "line": 7
+        },
+        {
+          "name": "catalogPreparedFieldsMatchIndependentUnicodeFolding",
+          "line": 38
+        },
+        {
+          "name": "catalogTypeEvidenceKeepsVendorAndProductBoundaries",
+          "line": 83
+        },
+        {
+          "name": "catalogSparseFavoritesKeepHiddenAndDuplicateRowsConsistent",
+          "line": 97
+        },
+        {
+          "name": "catalogScanPreservesWarningOrderAcrossIndependentRoots",
+          "line": 129
+        },
+        {
+          "name": "catalogGroupingPreservesTheSystemOrderOfEquivalentSpellings",
+          "line": 162
+        },
+        {
+          "name": "catalogRefreshKeepsNaturalTieBreaksForEveryStartingColumn",
+          "line": 183
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/ControlPropertyTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "choiceRailKeepsVariableWidthSegmentsReachableInBothDirections",
+          "line": 6
+        },
+        {
+          "name": "menuFocusSkipsDisabledItemsAndFallsBackToBackOnlyWhenNeeded",
+          "line": 61
+        },
+        {
+          "name": "menuCanReturnFromALongerSubmenuDuringLayout",
+          "line": 80
+        }
+      ]
+    },
+    {
       "path": "Tests/PluginShelfTests/DropdownMotionTests.swift",
       "kind": "test",
       "types": [
@@ -2608,6 +2770,17 @@
         {
           "name": "installerExclusionButtonFiltersConfirmedPackagesBesideRecognitionResults",
           "line": 325
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/InstallerTablePropertyTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "installerTableKeepsChecksAndColumnOrderAcrossReuseAndPageChanges",
+          "line": 28
         }
       ]
     },
@@ -2789,6 +2962,29 @@
         {
           "name": "performanceRecognitionWithPackageAndZIPPayloads",
           "line": 8
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/SelectionBoundaryTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "catalogFamilyBoundariesSurviveEmbeddedSeparatorsAndUnicode",
+          "line": 7
+        },
+        {
+          "name": "receiptFilteringHidesActionsAndRestoresThePreviousSelection",
+          "line": 19
+        },
+        {
+          "name": "scannedFileIdentitySurvivesFavoritesButRejectsSamePathReplacement",
+          "line": 43
+        },
+        {
+          "name": "everyAncestorIsCheckedAcrossMissingPathsAndLinkReplacement",
+          "line": 93
         }
       ]
     },

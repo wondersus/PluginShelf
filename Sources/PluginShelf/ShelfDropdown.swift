@@ -21,6 +21,13 @@ enum ShelfMenuItem {
         .action(title, selected: selection.wrappedValue) { selection.wrappedValue.toggle() }
     }
 
+    static func initialFocus(in items: [Self]) -> Int? {
+        let hasBack = if case .back = items.first { true } else { false }
+        let choices = items.indices.dropFirst(hasBack ? 1 : 0)
+        return choices.first { items[$0].selected && items[$0].enabled }
+            ?? choices.first { items[$0].enabled } ?? (hasBack ? 0 : nil)
+    }
+
     fileprivate var title: String {
         switch self {
         case let .action(title, _, _, _, _, _), let .submenu(title, _, _), let .heading(title), let .back(title): title
@@ -61,6 +68,11 @@ struct ShelfMenu: View {
     var active = false
     var iconOnly = false
     let choices: () -> [ShelfMenuItem]
+
+    // A non-activating menu leaves its parent's table as first responder.
+    @MainActor static func isPresented(in window: NSWindow) -> Bool {
+        ShelfDropdown.isPresented(in: window)
+    }
 
     var body: some View {
         Group {
@@ -174,7 +186,7 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
     private let scroll = NSScrollView()
     private let table = NSTableView()
     private let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("option"))
-    private var items: [ShelfMenuItem]
+    private var items: [ShelfMenuItem] = []
     private var levels: [([ShelfMenuItem], Int)] = []
     private var palette: ShelfDropdownPalette
     private var reduceMotion: Bool
@@ -183,7 +195,6 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
     private var pivot = NSPoint.zero
     private var generation = 0
     private var monitor: Any?
-    private var observers: [NSObjectProtocol] = []
     private var search = ""
     private var lastSearch = -TimeInterval.infinity
 
@@ -192,29 +203,34 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         return active
     }
 
+    static func isPresented(in window: NSWindow) -> Bool {
+        guard let active else { return false }
+        return active.isOpen && active.parent === window
+    }
+
     static func toggle(from anchor: NSView, title: String, colors: ShelfColors, reduceMotion: Bool,
                        items: () -> [ShelfMenuItem], onPresentation: @escaping (Bool) -> Void) {
-        if let popup = current(for: anchor) {
-            if popup.isOpen { popup.dismiss() }
-            else { popup.open(reversing: true) }
-            return
-        }
+        let existing = current(for: anchor)
+        if let existing, existing.isOpen { existing.dismiss(); return }
         guard let window = anchor.window, let screen = window.screen ?? NSScreen.main else { return }
         let options = items()
         guard !options.isEmpty else { return }
-        active?.dismiss(immediately: true)
-        let popup = ShelfDropdown(anchor: anchor, parent: window, title: title, items: options,
-                                  colors: colors, reduceMotion: reduceMotion, onPresentation: onPresentation)
+        if existing == nil { active?.dismiss(immediately: true) }
+        let popup = existing ?? ShelfDropdown(anchor: anchor, parent: window, colors: colors,
+                                              reduceMotion: reduceMotion, onPresentation: onPresentation)
         active = popup
-        popup.layout(in: screen.visibleFrame)
-        popup.open(reversing: false)
+        // Reverse the surface animation, never the previous action snapshot or submenu.
+        popup.levels.removeAll()
+        popup.surface.setAccessibilityLabel(title)
+        popup.table.setAccessibilityLabel(title)
+        popup.show(options, in: screen.visibleFrame, focused: nil)
+        popup.open(reversing: existing != nil)
     }
 
-    private init(anchor: NSView, parent: NSWindow, title: String, items: [ShelfMenuItem], colors: ShelfColors,
+    private init(anchor: NSView, parent: NSWindow, colors: ShelfColors,
                  reduceMotion: Bool, onPresentation: @escaping (Bool) -> Void) {
         self.anchor = anchor
         self.parent = parent
-        self.items = items
         palette = ShelfDropdownPalette(colors)
         self.reduceMotion = reduceMotion
         self.onPresentation = onPresentation
@@ -234,7 +250,6 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         surface.layer?.masksToBounds = true
         surface.setAccessibilityElement(true)
         surface.setAccessibilityRole(.menu)
-        surface.setAccessibilityLabel(title)
 
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -254,7 +269,6 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         table.delegate = self
         table.target = self
         table.action = #selector(clickRow)
-        table.setAccessibilityLabel(title)
     }
 
     private var anchorRect: NSRect {
@@ -262,7 +276,8 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         return parent.convertToScreen(anchor.convert(anchor.bounds, to: nil))
     }
 
-    private func layout(in screen: NSRect) {
+    private func show(_ items: [ShelfMenuItem], in screen: NSRect, focused: Int?) {
+        search = ""
         let visible = screen.insetBy(dx: 8, dy: 8)
         let button = anchorRect
         let gap: CGFloat = 4
@@ -292,8 +307,12 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         pivot = NSPoint(x: min(width, max(0, button.midX - x)), y: opensAbove ? 0 : height)
         scroll.frame = surface.bounds.insetBy(dx: Self.margin, dy: Self.margin)
         column.width = scroll.contentSize.width
+        // Resizing the panel can synchronously lay out the previous rows.
+        // Publish the new snapshot only when the table can reload its count.
+        self.items = items
         table.reloadData()
         table.sizeLastColumnToFit()
+        highlight(focused ?? ShelfMenuItem.initialFocus(in: items))
     }
 
     private func open(reversing: Bool) {
@@ -301,10 +320,11 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         isOpen = true
         panel.ignoresMouseEvents = false
         onPresentation(true)
-        if !reversing {
+        if reversing {
+            scroll.layer?.removeAnimation(forKey: Self.levelKey)
+        } else {
             parent.addChildWindow(panel, ordered: .above)
             panel.orderFront(nil)
-            highlight(items.firstIndex(where: \.selected) ?? items.firstIndex(where: \.enabled))
             installDismissal(for: parent)
         }
         animate(opening: true, startingClosed: !reversing)
@@ -347,10 +367,10 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         palette = ShelfDropdownPalette(colors)
         applySurface(colors)
         table.enumerateAvailableRowViews { row, index in
-            guard self.items.indices.contains(index) else { return }
-            (row as? ShelfDropdownRow)?.configure(self.items[index], palette: self.palette, reduceMotion: self.reduceMotion)
+            guard let item = self.item(at: index) else { return }
+            (row as? ShelfDropdownRow)?.configure(item, palette: self.palette, reduceMotion: self.reduceMotion)
             if let cell = self.table.view(atColumn: 0, row: index, makeIfNecessary: false) as? ShelfDropdownCell {
-                cell.configure(self.items[index], palette: self.palette)
+                cell.configure(item, palette: self.palette)
             }
         }
     }
@@ -378,8 +398,7 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
 
     private func finishDismissal() {
         if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
-        observers.forEach(NotificationCenter.default.removeObserver)
-        observers.removeAll()
+        NotificationCenter.default.removeObserver(self)
         if Self.active === self { Self.active = nil }
         surface.layer?.removeAnimation(forKey: Self.animationKey)
         scroll.layer?.removeAnimation(forKey: Self.levelKey)
@@ -452,13 +471,13 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         let names: [Notification.Name] = [NSWindow.willCloseNotification, NSWindow.didResignKeyNotification,
             NSWindow.didResizeNotification, NSWindow.didMoveNotification, NSWindow.willBeginSheetNotification,
             NSApplication.didResignActiveNotification]
-        observers = names.map { name in
+        for name in names {
             let source: NSObject = name == NSApplication.didResignActiveNotification ? NSApp : parent
-            return NotificationCenter.default.addObserver(forName: name, object: source, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.dismiss(immediately: true) }
-            }
+            NotificationCenter.default.addObserver(self, selector: #selector(parentChanged(_:)), name: name, object: source)
         }
     }
+
+    @objc private func parentChanged(_ notification: Notification) { dismiss(immediately: true) }
 
     private func handle(_ event: NSEvent) -> NSEvent? {
         guard isOpen else { return event }
@@ -471,9 +490,14 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         case .mouseMoved:
             if event.window === panel {
                 let row = table.row(at: table.convert(event.locationInWindow, from: nil))
-                if items.indices.contains(row), items[row].enabled { highlight(row, scroll: false) }
+                if item(at: row)?.enabled == true { highlight(row, scroll: false) }
             }
         case .keyDown:
+            guard let parent, event.window === parent || event.window === panel else { return event }
+            if (parent.firstResponder as? NSTextView)?.hasMarkedText() == true {
+                dismiss()
+                return event
+            }
             if handleKey(event) { return nil }
         default: break
         }
@@ -491,7 +515,7 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         case 119: highlight(items.lastIndex(where: \.enabled))
         case 123: if !levels.isEmpty { goBack() }
         case 124:
-            if items.indices.contains(table.selectedRow), case .submenu = items[table.selectedRow] { choose(table.selectedRow) }
+            if case .submenu = item(at: table.selectedRow) { choose(table.selectedRow) }
         case 36, 49, 76: choose(table.selectedRow)
         default:
             guard let characters = event.charactersIgnoringModifiers,
@@ -532,8 +556,8 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
     @objc private func clickRow() { choose(table.clickedRow) }
 
     private func choose(_ row: Int) {
-        guard isOpen, items.indices.contains(row), items[row].enabled else { return }
-        switch items[row] {
+        guard isOpen, let item = item(at: row), item.enabled else { return }
+        switch item {
         case let .action(_, _, _, _, _, action):
             dismiss()
             action()
@@ -551,11 +575,8 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
     }
 
     private func showLevel(_ items: [ShelfMenuItem], focused: Int?) {
-        self.items = items
-        search = ""
-        if let screen = parent?.screen ?? NSScreen.main { layout(in: screen.visibleFrame) }
-        highlight(focused ?? items.dropFirst().indices.first { items[$0].selected }
-                  ?? items.dropFirst().indices.first { items[$0].enabled } ?? 0)
+        guard let screen = parent?.screen ?? NSScreen.main else { dismiss(immediately: true); return }
+        show(items, in: screen.visibleFrame, focused: focused)
         panel.invalidateShadow()
         guard !reduceMotion, let layer = scroll.layer else { return }
         let current = layer.animation(forKey: Self.levelKey) == nil ? nil : layer.presentation()
@@ -574,23 +595,29 @@ private final class ShelfDropdown: NSObject, NSTableViewDataSource, NSTableViewD
         layer.add(arrival, forKey: Self.levelKey)
     }
 
+    private func item(at row: Int) -> ShelfMenuItem? {
+        items.indices.contains(row) ? items[row] : nil
+    }
+
     func numberOfRows(in tableView: NSTableView) -> Int { items.count }
-    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { items[row].height }
-    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { items[row].enabled }
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { item(at: row)?.height ?? tableView.rowHeight }
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { item(at: row)?.enabled == true }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        guard let item = item(at: row) else { return nil }
         let identifier = NSUserInterfaceItemIdentifier("menu state")
         let view = tableView.makeView(withIdentifier: identifier, owner: nil) as? ShelfDropdownRow ?? ShelfDropdownRow()
         view.identifier = identifier
-        view.configure(items[row], palette: palette, reduceMotion: reduceMotion)
+        view.configure(item, palette: palette, reduceMotion: reduceMotion)
         return view
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard let item = item(at: row) else { return nil }
         let identifier = NSUserInterfaceItemIdentifier("menu item")
         let cell = tableView.makeView(withIdentifier: identifier, owner: nil) as? ShelfDropdownCell ?? ShelfDropdownCell()
         cell.identifier = identifier
-        cell.configure(items[row], palette: palette)
+        cell.configure(item, palette: palette)
         cell.perform = { [weak self, weak cell] in
             guard let self, let cell else { return }
             self.choose(self.table.row(for: cell))

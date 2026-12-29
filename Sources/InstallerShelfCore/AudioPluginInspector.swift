@@ -5,18 +5,30 @@ import Foundation
 public actor AudioPluginInspector {
     public init() {}
 
+    public struct Batch: Sendable {
+        fileprivate var listings: [Data: String] = [:]
+        public init() {}
+    }
+
     public func inspect(_ item: InstallerItem, at url: URL, includingDiskImage: Bool = false) -> AudioPluginInspection {
+        var batch = Batch()
+        return inspect(item, at: url, includingDiskImage: includingDiskImage, batch: &batch)
+    }
+
+    public func inspect(_ item: InstallerItem, at url: URL, includingDiskImage: Bool,
+                        batch: inout Batch) -> AudioPluginInspection {
         let changed = AudioPluginInspection(verdict: .unknown, formats: [], evidence: ["项目已变化或移走，请刷新后检查。"])
         func matchesRevision(_ lhs: DiskInfo, _ rhs: DiskInfo) -> Bool {
             // Attaching an image read-only can still update its metadata change time.
-            item.isDiskImage ? lhs == rhs : lhs.matchesAudioRevision(rhs)
+            item.isDiskImage ? lhs == rhs : lhs.matchesIncludingChangeTime(rhs)
         }
         guard url.lastPathComponent == item.name, let parent = try? DiskDirectory(url.deletingLastPathComponent()),
               let before = try? parent.info(item.name), matchesRevision(before, item.disk) else { return changed }
         guard item.canInspectAudio else { return .unsupported }
         if item.isDiskImage && !includingDiskImage { return .initial(for: item) }
 
-        let scan = AudioContentScan(includingDiskImages: includingDiskImage)
+        let scan = AudioContentScan(includingDiskImages: includingDiskImage, batch: batch)
+        defer { batch = scan.batch }
         if item.isDiskImage {
             scan.inspectImage(at: url)
         } else if item.kind == .other {
@@ -34,6 +46,7 @@ public actor AudioPluginInspector {
 
 private final class AudioContentScan {
     var evidence = AudioEvidence()
+    var batch: AudioPluginInspector.Batch
     private let deadline: ContinuousClock.Instant
     private var entriesLeft = 12_000
     private var containersLeft = 12
@@ -45,8 +58,9 @@ private final class AudioContentScan {
     private(set) var hasEmbeddedDiskImage = false
     var isComplete: Bool { inTime && evidence.incomplete == nil }
 
-    init(includingDiskImages: Bool) {
+    init(includingDiskImages: Bool, batch: AudioPluginInspector.Batch) {
         self.includingDiskImages = includingDiskImages
+        self.batch = batch
         deadline = .now + .seconds(includingDiskImages ? 35 : 10)
         embeddedBytesLeft = (includingDiskImages ? 512 : 192) * 1024 * 1024
     }
@@ -189,12 +203,20 @@ private final class AudioContentScan {
     }
 
     private func regularFiles(inBOM data: Data) -> String? {
+        guard inTime else { return nil }
+        // Reuse only successful lsbom output for byte-identical small BOMs in this batch.
+        // Every component still checks its own PackageInfo, install root and payload budget.
+        let small = data.count <= 64 * 1024
+        if small, let cached = batch.listings[data] { return cached }
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".bom")
         do {
             try data.write(to: temporary, options: .withoutOverwriting)
             defer { try? FileManager.default.removeItem(at: temporary) }
-            return InspectionCommand.output("/usr/bin/lsbom", ["-f", "-s", temporary.path], limit: 3 * 1024 * 1024,
-                                            deadline: deadline).flatMap { String(data: $0, encoding: .utf8) }
+            guard let output = InspectionCommand.output("/usr/bin/lsbom", ["-f", "-s", temporary.path],
+                                                         limit: 3 * 1024 * 1024, deadline: deadline),
+                  let list = String(data: output, encoding: .utf8), inTime else { return nil }
+            if small, output.count <= 64 * 1024, batch.listings.count < 4 { batch.listings[data] = list }
+            return list
         } catch { return nil }
     }
 

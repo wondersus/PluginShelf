@@ -7,6 +7,7 @@ struct DiskInfo: Equatable, Sendable {
     let modifiedSeconds: Int
     let modifiedNanoseconds: Int
     let type: mode_t
+    let hasHardLinks: Bool
     private let changeSeconds: Int
     private let changeNanoseconds: Int
 
@@ -17,6 +18,7 @@ struct DiskInfo: Equatable, Sendable {
         modifiedSeconds = info.st_mtimespec.tv_sec
         modifiedNanoseconds = info.st_mtimespec.tv_nsec
         type = info.st_mode & S_IFMT
+        hasHardLinks = type == S_IFREG && info.st_nlink > 1
         changeSeconds = info.st_ctimespec.tv_sec
         changeNanoseconds = info.st_ctimespec.tv_nsec
     }
@@ -26,7 +28,7 @@ struct DiskInfo: Equatable, Sendable {
             lhs.modifiedSeconds == rhs.modifiedSeconds && lhs.modifiedNanoseconds == rhs.modifiedNanoseconds
     }
 
-    func matchesAudioRevision(_ other: Self) -> Bool {
+    func matchesIncludingChangeTime(_ other: Self) -> Bool {
         self == other && changeSeconds == other.changeSeconds && changeNanoseconds == other.changeNanoseconds
     }
 
@@ -131,13 +133,61 @@ final class DiskDirectory {
     }
 
     func move(_ name: String, to destination: DiskDirectory, as newName: String,
-              identity: FileIdentity, revision: DiskInfo? = nil) throws {
+              identity: FileIdentity, revision: InstallerItem.Revision? = nil) throws {
         try Self.validate(newName)
         guard let current = try info(name), current.identity == identity,
-              revision == nil || revision == current else { throw ShelfError.changed }
+              revision?.matches(current) ?? true else { throw ShelfError.changed }
         guard renameatx_np(descriptor, name, destination.descriptor, newName, UInt32(RENAME_EXCL)) == 0 else {
             if errno == EEXIST || errno == ENOTEMPTY { throw ShelfError.occupied }
             throw diskError()
+        }
+    }
+
+    // On APFS a rename updates ctime on every hard link. Advance only the siblings
+    // in this batch, and only if the pinned file saw a pure rename and no writes.
+    struct MoveBatch {
+        private let source: DiskDirectory
+        private var links: [FileIdentity: (remaining: Int, renamed: DiskInfo?)] = [:]
+
+        init(_ items: [InstallerItem], in source: DiskDirectory) {
+            self.source = source
+            for item in items where item.disk.hasHardLinks {
+                links[item.identity, default: (0, nil)].remaining += 1
+            }
+        }
+
+        mutating func perform(_ item: InstallerItem, move: (InstallerItem.Revision) throws -> Void) throws {
+            guard let pending = links[item.identity] else { return try move(item.revision) }
+            let revision = item.revision.afterRename(pending.renamed)
+            guard pending.remaining > 1 else { return try move(revision) }
+            links[item.identity]?.remaining -= 1
+
+            // If the volume cannot report vnode events, retain the original checks.
+            try DiskDirectory.validate(item.name)
+            let file = openat(source.descriptor, item.name, O_EVTONLY | O_NOFOLLOW | O_CLOEXEC)
+            guard file >= 0 else { return try move(revision) }
+            defer { close(file) }
+            let queue = kqueue()
+            guard queue >= 0 else { return try move(revision) }
+            defer { close(queue) }
+            var event = kevent64_s()
+            event.ident = UInt64(file)
+            event.filter = Int16(EVFILT_VNODE)
+            event.flags = UInt16(EV_ADD)
+            let changes = NOTE_WRITE | NOTE_EXTEND | NOTE_ATTRIB | NOTE_LINK | NOTE_DELETE | NOTE_REVOKE
+            event.fflags = UInt32(NOTE_RENAME | changes)
+            var info = stat()
+            guard kevent64(queue, &event, 1, nil, 0, 0, nil) == 0,
+                  fstat(file, &info) == 0, revision.disk.matchesIncludingChangeTime(DiskInfo(info))
+            else { return try move(revision) }
+
+            try move(revision)
+            var timeout = timespec()
+            guard fstat(file, &info) == 0,
+                  kevent64(queue, nil, 0, &event, 1, 0, &timeout) == 1,
+                  event.flags & UInt16(EV_ERROR) == 0, event.fflags == UInt32(NOTE_RENAME) else { return }
+            let renamed = DiskInfo(info)
+            if renamed == revision.disk { links[item.identity]?.renamed = renamed }
         }
     }
 

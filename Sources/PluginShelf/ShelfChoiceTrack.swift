@@ -26,6 +26,7 @@ struct ShelfChoiceTabs<Value: Hashable>: NSViewRepresentable {
     func makeNSView(context: Context) -> NSSegmentedControl {
         let control = NSSegmentedControl(labels: choices.map(\.0), trackingMode: .selectOne,
                                          target: context.coordinator, action: #selector(Coordinator.selectTab(_:)))
+        control.setAccessibilityLabel(label)
         control.controlSize = .large
         control.segmentDistribution = .fillProportionally
         #if SHELF_MACOS27_SDK
@@ -40,12 +41,14 @@ struct ShelfChoiceTabs<Value: Hashable>: NSViewRepresentable {
     }
 
     func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        let previous = context.coordinator.parent
         context.coordinator.parent = self
-        control.setAccessibilityLabel(label)
-        control.isEnabled = context.environment.isEnabled
-        if control.segmentCount != choices.count { control.segmentCount = choices.count }
-        for index in choices.indices where control.label(forSegment: index) != choices[index].0 {
-            control.setLabel(choices[index].0, forSegment: index)
+        if previous.label != label { control.setAccessibilityLabel(label) }
+        let enabled = context.environment.isEnabled
+        if control.isEnabled != enabled { control.isEnabled = enabled }
+        if !previous.choices.elementsEqual(choices, by: { $0.0 == $1.0 }) {
+            if control.segmentCount != choices.count { control.segmentCount = choices.count }
+            for (index, choice) in choices.enumerated() { control.setLabel(choice.0, forSegment: index) }
         }
         let index = choices.firstIndex { $0.1 == selection } ?? -1
         if control.selectedSegment != index { control.selectedSegment = index }
@@ -55,35 +58,46 @@ struct ShelfChoiceTabs<Value: Hashable>: NSViewRepresentable {
 /// The preview never writes to the filter binding. A single release commits the target.
 struct ShelfChoiceSlider: View {
     typealias Slot = ShelfChoiceTrack.Slot
+    private struct Drag: Equatable { let target: Int? }
     @Environment(\.isEnabled) private var enabled
     @Environment(\.shelfReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var activeState
-    @GestureState private var drag: DragGesture.Value?
+    @GestureState private var drag: Drag?
+    @State private var lens = ShelfChoiceTrack.Lens()
     @State private var hover: Int?
     @State private var cancelled = false
     let slots: [Slot]
     let choose: (Int) -> Void
 
     var body: some View {
-        let target = drag.flatMap { cancelled ? nil : index(at: $0.location) }
+        let rail = ShelfChoiceRail(slots: slots)
+        let target = enabled && !cancelled ? drag?.target : nil
         let preview = target.map { index in
             slots.indices.map { i in
                 Slot(title: slots[i].title, rect: slots[i].rect, selected: i == index,
                      pressed: false, highlight: i == index ? 0.16 : 0)
             }
         }
-        ShelfChoiceTrack(slots: preview ?? restingSlots, lens: lens(for: target))
+        ShelfChoiceTrack(slots: preview ?? restingSlots, lens: target != nil && !reduceMotion ? lens : nil)
             .contentShape(Rectangle())
             .onContinuousHover { phase in
                 let next: Int?
-                if case .active(let location) = phase { next = index(at: location) }
+                if enabled, case .active(let location) = phase { next = rail.index(at: location) }
                 else { next = nil }
                 if next != hover { hover = next }
             }
             .gesture(DragGesture(minimumDistance: 0)
-                .updating($drag) { value, state, _ in state = value }
+                .updating($drag) { value, state, _ in
+                    let sample = enabled && !cancelled
+                        ? rail.preview(from: value.startLocation, to: value.location, reduceMotion: reduceMotion) : nil
+                    // SwiftUI can coalesce a change of segment and its reversal into a single frame.
+                    lens.frame = sample?.frame
+                    if let frame = sample?.frame { lens.track?.moveLens(to: frame) }
+                    let next = Drag(target: sample?.target)
+                    if state != next { state = next }
+                }
                 .onEnded { value in
-                    guard !cancelled, let target = index(at: value.location) else { return }
+                    guard enabled, !cancelled, let target = rail.index(at: value.location) else { return }
                     choose(target)
                 })
             .allowsWindowActivationEvents(true)
@@ -98,22 +112,33 @@ struct ShelfChoiceSlider: View {
         result[hover].highlight = max(slots[hover].highlight, 0.08)
         return result
     }
+}
 
-    private func index(at point: CGPoint) -> Int? {
-        guard enabled, let first = slots.first, let last = slots.last,
+struct ShelfChoiceRail {
+    let slots: [ShelfChoiceTrack.Slot]
+
+    func index(at point: CGPoint) -> Int? {
+        guard let first = slots.first, let last = slots.last,
               first.rect.union(last.rect).insetBy(dx: -2, dy: -2).contains(point) else { return nil }
-        return slots.indices.first { slots[$0].rect.insetBy(dx: -1, dy: -2).contains(point) }
-            ?? (abs(first.rect.midX - point.x) < abs(last.rect.midX - point.x) ? 0 : slots.count - 1)
+        var nearest: Int?
+        var distance = CGFloat.infinity
+        for index in slots.indices {
+            let rect = slots[index].rect
+            let gap = max(rect.minX - point.x, point.x - rect.maxX)
+            if gap <= 0 { return index }
+            if gap < distance { nearest = index; distance = gap }
+        }
+        return nearest
     }
 
-    private func lens(for target: Int?) -> CGRect? {
-        guard let target, let drag, !reduceMotion else { return nil }
-        let start = index(at: drag.startLocation) ?? target
-        let origin = slots[start].rect
+    func preview(from start: CGPoint, to location: CGPoint, reduceMotion: Bool) -> (target: Int, frame: CGRect?)? {
+        guard let target = index(at: location) else { return nil }
+        guard !reduceMotion else { return (target, nil) }
+        let origin = slots[index(at: start) ?? target].rect
         // Preserve the grab point initially and center the lens as it enters a new slot.
-        let dx = drag.translation.width
+        let dx = location.x - start.x
         let weight = max(0, 1 - abs(dx) / max(origin.width, 1))
-        let x = drag.location.x + (origin.midX - drag.startLocation.x) * weight
+        let x = location.x + (origin.midX - start.x) * weight
         var rect = slots[target].rect
         for i in slots.indices.dropFirst() {
             let a = slots[i - 1].rect, b = slots[i].rect
@@ -123,7 +148,7 @@ struct ShelfChoiceSlider: View {
             rect = CGRect(x: x - width / 2, y: a.minY, width: width, height: a.height)
             break
         }
-        return rect.insetBy(dx: 0, dy: -1)
+        return (target, rect.insetBy(dx: 0, dy: -1))
     }
 }
 
@@ -137,14 +162,20 @@ struct ShelfChoiceTrack: NSViewRepresentable {
         var highlight: Double
     }
 
+    final class Lens {
+        weak var track: Track?
+        var frame: CGRect?
+    }
+
     @Environment(\.shelfColors) private var colors
     @Environment(\.shelfReduceMotion) private var reduceMotion
     let slots: [Slot]
-    var lens: CGRect? = nil
+    let lens: Lens?
 
     func makeNSView(context: Context) -> Track { Track(frame: .zero) }
     func updateNSView(_ view: Track, context: Context) {
-        view.update(slots, colors: colors, reduceMotion: reduceMotion, lens: lens)
+        lens?.track = view
+        view.update(slots, colors: colors, reduceMotion: reduceMotion, lens: lens?.frame)
     }
 
     final class Track: NSView {
@@ -263,7 +294,7 @@ struct ShelfChoiceTrack: NSViewRepresentable {
             } else {
                 duration = 0
             }
-            let trackingChanged = (lens == nil) != (previousLens == nil)
+            let lensChanged = previousLens != lens || paletteChanged
             for (i, slot) in slots.enumerated() where !sameLayout || previous[i] != slot {
                 let label = segments[i]
                 let surface = label.surface
@@ -273,7 +304,7 @@ struct ShelfChoiceTrack: NSViewRepresentable {
                     label.text.bounds = CGRect(x: 0, y: 0, width: slot.rect.width, height: 16)
                     label.text.position = CGPoint(x: slot.rect.midX, y: slot.rect.midY)
                 }
-                if !sameLayout || previous[i].pressed != slot.pressed || previous[i].selected != slot.selected {
+                if !sameLayout || previous[i].pressed != slot.pressed {
                     let inset = border / 2 + (slot.pressed ? 1 : 0)
                     let rect = slot.rect.insetBy(dx: inset, dy: inset)
                     let radius = rect.height / 2
@@ -296,10 +327,8 @@ struct ShelfChoiceTrack: NSViewRepresentable {
                 label.text.foregroundColor = ink
             }
             if let current, let lens {
-                let rect = lens.insetBy(dx: border / 2, dy: border / 2)
-                let shape = CGPath(roundedRect: rect, cornerWidth: rect.height / 2, cornerHeight: rect.height / 2, transform: nil)
-                set(shape, on: selection, duration: previousLens == nil ? duration : 0)
-                if trackingChanged || paletteChanged {
+                if lensChanged { positionLens(lens, border: border, duration: previousLens == nil ? duration : 0) }
+                if previousLens == nil || paletteChanged {
                     tint(selection, base: colors.panel, ink: colors.primary,
                          highlight: slots[current].highlight, animated: continuous)
                 }
@@ -314,10 +343,27 @@ struct ShelfChoiceTrack: NSViewRepresentable {
             } else {
                 set(nil, on: selection, duration: 0)
             }
-            updateGlassLens(colors.usesControlGlass ? lens : nil)
+            if lensChanged { updateGlassLens(colors.usesControlGlass ? lens : nil) }
             previousLens = lens
             previous = slots
             palette = colors
+        }
+
+        fileprivate func moveLens(to frame: CGRect) {
+            guard let previousLens, previousLens != frame, let palette, !reduced else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            positionLens(frame, border: selection.lineWidth, duration: 0)
+            if palette.usesControlGlass { updateGlassLens(frame) }
+            self.previousLens = frame
+            CATransaction.commit()
+        }
+
+        private func positionLens(_ frame: CGRect, border: CGFloat, duration: TimeInterval) {
+            let rect = frame.insetBy(dx: border / 2, dy: border / 2)
+            let radius = rect.height / 2
+            let shape = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            set(shape, on: selection, duration: duration)
         }
 
         private func updateGlassLens(_ rect: CGRect?) {
@@ -328,13 +374,14 @@ struct ShelfChoiceTrack: NSViewRepresentable {
                     addSubview(glass)
                     glassLens = glass
                 }
-                glass.cornerRadius = rect.height / 2
-                glass.frame = rect
-                glass.isHidden = false
-                selection.isHidden = true
+                if glass.cornerRadius != rect.height / 2 { glass.cornerRadius = rect.height / 2 }
+                if glass.frame != rect { glass.frame = rect }
+                if glass.isHidden { glass.isHidden = false }
+                if !selection.isHidden { selection.isHidden = true }
                 return
             }
             #endif
+            guard selection.isHidden else { return }
             glassLens?.isHidden = true
             selection.isHidden = false
         }

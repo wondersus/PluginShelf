@@ -83,8 +83,33 @@ public struct InstallerItem: Identifiable, Sendable {
 
     /// Also detects edits that restore the file's modification date.
     public func matchesAudioRevision(_ previous: InstallerItem) -> Bool {
-        disk.matchesAudioRevision(previous.disk)
+        name == previous.name && kind == previous.kind && reason == previous.reason &&
+            disk.matchesIncludingChangeTime(previous.disk)
     }
+
+    public struct Revision: Sendable {
+        let disk: DiskInfo
+        fileprivate let image: Bool
+        fileprivate let reason: MatchReason
+
+        public func matches(_ item: InstallerItem) -> Bool {
+            // A change inside a nested folder may leave the top-level directory date intact.
+            reason == item.reason && matches(item.disk)
+        }
+
+        func matches(_ current: DiskInfo) -> Bool {
+            // A read-only mount can change image metadata. Directories retain their existing move checks.
+            if image || disk.isDirectory { return disk == current }
+            return disk.matchesIncludingChangeTime(current)
+        }
+
+        func afterRename(_ renamed: DiskInfo?) -> Self {
+            guard let renamed, renamed == disk else { return self }
+            return Self(disk: renamed, image: image, reason: reason)
+        }
+    }
+
+    public var revision: Revision { Revision(disk: disk, image: isDiskImage, reason: reason) }
 
     init(name: String, kind: InstallerKind, reason: MatchReason, isRetained: Bool, origin: ArchiveOrigin?, disk: DiskInfo) {
         self.name = name

@@ -23,6 +23,11 @@ else
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { printf 'Invalid app version: %s\n' "$version" >&2; exit 1; }
     versioned_archive="$app_name-$version-universal.zip"
 fi
+# Keep test builds and toolchains without SwiftPM link-time optimization on the normal path.
+lto=false
+if [[ "$(swift build --help-hidden 2>/dev/null)" == *--experimental-lto-mode* ]]; then
+    lto=true
+fi
 bins=()
 for arch in "${architectures[@]}"; do
     triple="$arch-apple-macosx$MACOSX_DEPLOYMENT_TARGET"
@@ -31,6 +36,9 @@ for arch in "${architectures[@]}"; do
     build_flags=(--scratch-path "$scratch_path" --triple "$triple"
         -Xswiftc -Osize -Xlinker -no_exported_symbols
         -Xlinker -platform_version -Xlinker macos -Xlinker "$MACOSX_DEPLOYMENT_TARGET" -Xlinker "$sdk_version")
+    if $lto; then
+        build_flags+=(--experimental-lto-mode full -Xswiftc -gnone)
+    fi
     scripts/swift-project.sh build -c release "${build_flags[@]}" --product PluginShelf
     bin_dir=$(scripts/swift-project.sh build -c release "${build_flags[@]}" --show-bin-path)
     bins+=("$bin_dir/PluginShelf")

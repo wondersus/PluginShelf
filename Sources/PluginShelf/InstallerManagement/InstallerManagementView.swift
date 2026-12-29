@@ -70,7 +70,6 @@ struct InstallerManagementView: View {
                         InstallerHistoryView()
                     } else {
                         InstallerFilesView(page: model.page)
-                            .id(model.page)
                     }
                 }
                 .shelfArrival(on: model.page)

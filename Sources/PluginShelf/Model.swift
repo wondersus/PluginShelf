@@ -58,7 +58,8 @@ final class Model {
     var overrides: [String: CatalogOverride] = [:] { didSet { invalidateCatalog() } }
     var favorites = Set<String>() {
         didSet {
-            cachedCatalog = cachedCatalog?.updatingFavorites(favorites)
+            guard oldValue != favorites else { return }
+            cachedCatalog = cachedCatalog?.updatingFavorites(favorites, replacing: oldValue)
             catalogRevision &+= 1
         }
     }
@@ -213,16 +214,18 @@ final class Model {
         let revision = catalogRevision
         let dates = receiptDates, overrides = self.overrides, favorites = self.favorites
         let sort = catalogSort
-        let (scanned, data, indices) = await Task.detached {
+        let (scanned, data, nameOrder, indices) = await Task.detached {
             let scanned = scan(layout)
             let data = CatalogData(scanned.plugins, receiptDates: dates, overrides: overrides, favorites: favorites)
-            return (scanned, data, data.indices(sortedBy: sort))
+            // scan() already applies the same natural name and path tie-breaks as the catalog.
+            let nameOrder = Array(scanned.plugins.indices)
+            return (scanned, data, nameOrder, data.indices(sortedBy: sort, nameOrder: nameOrder))
         }.value
         let inputsMatch = revision == catalogRevision
+        if !selected.isEmpty { selected = scanned.retainedSelection(selected, after: inventory) }
         inventory = scanned
-        if inputsMatch { cachedCatalog = CatalogIndex(data, preparedOrder: (sort, indices)) }
+        if inputsMatch { cachedCatalog = CatalogIndex(data, preparedOrder: (sort, indices), nameOrder: nameOrder) }
         inventoryReady = true
-        selected.formIntersection(scanned.plugins.map(\.id))
     }
 
     func loadReceipts() {
@@ -268,11 +271,12 @@ final class Model {
             let plugins = inventory.plugins
             let overrides = self.overrides, favorites = self.favorites, sort = catalogSort
             let existing = cachedCatalog?.data
+            let nameOrder = cachedCatalog?.preparedOrder(for: CatalogOrder.name.comparator)
             let unchangedOrder = sort.keyPath == \CatalogItem.date ? nil : cachedCatalog?.preparedOrder(for: sort)
             let worker = Task.detached(priority: .utility) {
                 if var data = existing {
                     data.updateReceiptDates(dates)
-                    return (data, unchangedOrder ?? data.indices(sortedBy: sort))
+                    return (data, unchangedOrder ?? data.indices(sortedBy: sort, nameOrder: nameOrder))
                 }
                 let data = CatalogData(plugins, receiptDates: dates, overrides: overrides, favorites: favorites)
                 return (data, data.indices(sortedBy: sort))
@@ -282,9 +286,23 @@ final class Model {
             // Keep concurrent edits and inventory refreshes in the rebuilt index.
             guard revision == catalogRevision else { continue }
             receiptDates = dates
-            cachedCatalog = CatalogIndex(data, preparedOrder: (sort, indices))
+            cachedCatalog = CatalogIndex(data, preparedOrder: (sort, indices), nameOrder: nameOrder)
         }
     }
+    private func matchesReceipt(_ id: String) -> Bool {
+        !ignored.contains(id) && (receiptQuery.isEmpty || id.localizedCaseInsensitiveContains(receiptQuery))
+    }
+
+    var visibleReceipts: [Receipt] {
+        if ignored.isEmpty && receiptQuery.isEmpty { return receipts }
+        return receipts.filter { matchesReceipt($0.id) }
+    }
+
+    var visibleSelectedReceipt: Receipt? {
+        guard let id = selectedPackage, !scanningReceipts, matchesReceipt(id) else { return nil }
+        return receipts.first { $0.id == id }
+    }
+
     func showPackage(_ id: String?) {
         detailsTask?.cancel(); details = PackageDetails(); packageSelection = []
         guard let receipt = receipts.first(where: { $0.id == id }) else { return }
@@ -305,7 +323,7 @@ final class Model {
             var items: [Candidate] = []
             for row in catalogResults.selected(ids ?? selected) {
                 if locked(row.id) { protected.append(row.id) }
-                else { items.append(try Candidate(row.id)) }
+                else { items.append(try inventory.candidate(at: row.id)) }
             }
             makePlan(items, receipt: false, protected: protected)
         } catch { message = "预览失败，请刷新插件库。\n" + error.localizedDescription }
@@ -313,9 +331,9 @@ final class Model {
     func previewOrganization(_ rule: OrganizationRule) {
         let catalog = selectedCatalog
         let protected = filters
-        run("正在检查插件目录") { [layout] in
+        run("正在检查插件目录") { [layout, inventory] in
             self.organizePlan = try await Task.detached {
-                try Organizer(layout).plan(catalog, rule: rule, protected: protected)
+                try Organizer(layout, inventory: inventory).plan(catalog, rule: rule, protected: protected)
             }.value
         }
     }
@@ -323,21 +341,33 @@ final class Model {
         organizePlan = nil
         run("正在整理插件目录") { [layout] in
             let result = try await Task.detached { try Vault(layout).organize(plan) }.value
-            for entry in result.entries where entry.state == .organized {
-                if let destination = entry.organizedPath { self.transferCatalogSettings(from: entry.original, to: destination) }
-            }
+            self.transferCatalogSettings(result.entries)
             self.scanAfterOperation(result)
         }
     }
-    private func transferCatalogSettings(from old: String, to new: String) {
-        if let value = overrides.removeValue(forKey: old) { applyOverride(value, path: new) }
-        if favorites.remove(old) != nil {
-            favorites.insert(new)
-            defaults.set(favorites.sorted(), forKey: "catalogFavorites")
+    func transferCatalogSettings(_ entries: [Entry], restoring ids: Set<UUID>? = nil) {
+        guard !overrides.isEmpty || !favorites.isEmpty else { return }
+        var edits = overrides
+        var stars = favorites
+        // Later moves can refer to earlier destinations. Preserve batch order but publish each setting once.
+        for entry in entries {
+            guard let destination = entry.organizedPath else { continue }
+            let old: String, new: String
+            if let ids {
+                guard ids.contains(entry.id), entry.state == .restored else { continue }
+                (old, new) = (destination, entry.original)
+            } else {
+                guard entry.state == .organized else { continue }
+                (old, new) = (entry.original, destination)
+            }
+            if let value = edits.removeValue(forKey: old) { edits[new] = value.isEmpty ? nil : value }
+            if stars.remove(old) != nil { stars.insert(new) }
         }
+        if edits != overrides { overrides = edits; saveOverrides() }
+        if stars != favorites { favorites = stars; saveFavorites() }
     }
     func prepareForget() {
-        guard let receipt = receipts.first(where: { $0.id == selectedPackage }) else { return }
+        guard let receipt = visibleSelectedReceipt else { return }
         run("正在核查剩余安装文件") { [layout] in
             try await Task.detached { try Receipts().checkForget(receipt, layout: layout) }.value
             self.forgetConfirm = receipt
@@ -351,6 +381,7 @@ final class Model {
         }
     }
     func previewPackage() {
+        guard visibleSelectedReceipt != nil else { return }
         let items = details.candidates.filter { packageSelection.contains($0.path) && !locked($0.path) }
         makePlan(items, receipt: true)
     }
@@ -397,9 +428,7 @@ final class Model {
                 try Vault(layout).finish(batch.id, entries: ids, trash: trash, finder: finder, authorizationProgress: authorizationProgress)
             }
             let result = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
-            for entry in result.entries where ids.contains(entry.id) && entry.state == .restored {
-                if let destination = entry.organizedPath { self.transferCatalogSettings(from: destination, to: entry.original) }
-            }
+            self.transferCatalogSettings(result.entries, restoring: ids)
             self.scanAfterOperation(result, affected: ids)
         }
     }

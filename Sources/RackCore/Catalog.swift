@@ -34,18 +34,30 @@ public struct CatalogMetadata: Hashable, Codable, Sendable {
             ?? VendorCatalog.nearestParent(in: parentFolders())
         vendor = evidence?.name
         vendorSource = evidence?.source
-        let kindCodes = Set(au.compactMap { ($0["type"] as? String)?.lowercased() })
-        let groups = classes.compactMap { $0["Sub Categories"] as? [String] }
-        let vst: [String] = groups.joined().flatMap { category in
-            category.split(separator: "|").map(String.init)
-        }
-        let categories = Set(vst.map { $0.lowercased() })
         var kinds = Set<PluginKind>()
-        if !kindCodes.isDisjoint(with: ["aumu"]) || categories.contains("instrument") { kinds.insert(.instrument) }
-        if !kindCodes.isDisjoint(with: ["aufx", "aumf", "aupn"]) || categories.contains("fx") { kinds.insert(.effect) }
-        if kindCodes.contains("aumi") { kinds.insert(.midi) }
+        for component in au {
+            switch (component["type"] as? String)?.lowercased() {
+            case "aumu": kinds.insert(.instrument)
+            case "aufx", "aumf", "aupn": kinds.insert(.effect)
+            case "aumi": kinds.insert(.midi)
+            default: break
+            }
+        }
+        var labels = Set<String>()
+        for entry in classes {
+            guard let categories = entry["Sub Categories"] as? [String] else { continue }
+            for category in categories {
+                for token in category.split(separator: "|") {
+                    switch token.lowercased() {
+                    case "instrument": kinds.insert(.instrument)
+                    case "fx": kinds.insert(.effect)
+                    default: labels.insert(String(token))
+                    }
+                }
+            }
+        }
         kind = kinds.count > 1 ? .mixed : (kinds.first ?? .unknown)
-        tags = Array(Set(vst.filter { !["fx", "instrument"].contains($0.lowercased()) })).sorted()
+        tags = labels.sorted()
         if vendor == "Acustica Audio" {
             (family, variant) = acquaFamily(name)
         } else {
@@ -115,6 +127,20 @@ func folded(_ value: String) -> String {
     return value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
 }
 
+private func canMatchLiterally(_ text: String) -> Bool {
+    text.unicodeScalars.allSatisfy { $0.isASCII || (0x4e00...0x9fff).contains($0.value) }
+}
+
+private func containsLiteral(_ text: String, _ value: String) -> Bool {
+    guard !text.isEmpty else { return false }
+    let match = text.utf8.withContiguousStorageIfAvailable { haystack in
+        value.utf8.withContiguousStorageIfAvailable { needle in
+            memmem(haystack.baseAddress, haystack.count, needle.baseAddress, needle.count) != nil
+        }
+    } ?? nil
+    return match ?? text.contains(value)
+}
+
 public struct CatalogOverride: Hashable, Codable, Sendable {
     public var vendor: String?
     public var kind: PluginKind?
@@ -127,13 +153,15 @@ public struct CatalogOverride: Hashable, Codable, Sendable {
 
 public struct CatalogItem: Identifiable, Equatable, Sendable {
     public let plugin: Plugin
-    public let vendor: String
-    public let vendorSource: VendorSource?
+    private let manualVendor: Bool
     public let kind: PluginKind
+    public let vendor: String
+    public var vendorSource: VendorSource? { manualVendor ? .manual : plugin.metadata?.vendorSource }
     public let family: String
-    public let variant: String?
+    public var variant: String? { plugin.metadata?.variant }
     public package(set) var receiptDate: Date?
     public package(set) var favorite: Bool
+    private let simpleText: Bool
     public var id: String { plugin.id }
     public var date: Date? { receiptDate ?? plugin.metadata?.fileCreated }
     public var dateSource: String { receiptDate != nil ? "安装收据" : date != nil ? "文件创建时间" : "无日期记录" }
@@ -141,45 +169,56 @@ public struct CatalogItem: Identifiable, Equatable, Sendable {
     public let canonicalVendor: String
     fileprivate static let searchSeparator = "\u{1f}"
     fileprivate let searchableText: String
-    private let simpleText: Bool
+
+    // Adjacent formats often share a product. Keep only the last key.
+    package struct Preparation {
+        fileprivate var product: (vendor: String, family: String, canonical: String, key: String)?
+        package init() {}
+    }
 
     public init(_ plugin: Plugin, receiptDate: Date? = nil, override: CatalogOverride? = nil, favorite: Bool = false,
                 relatedKind: PluginKind? = nil) {
+        var preparation = Preparation()
+        self.init(plugin, receiptDate: receiptDate, override: override, favorite: favorite, relatedKind: relatedKind,
+                  preparation: &preparation)
+    }
+
+    package init(_ plugin: Plugin, receiptDate: Date?, override: CatalogOverride?, favorite: Bool,
+                 relatedKind: PluginKind?, preparation: inout Preparation) {
         self.plugin = plugin; self.receiptDate = receiptDate; self.favorite = favorite
         vendor = override?.vendor ?? plugin.metadata?.vendor ?? "未识别"
-        vendorSource = override?.vendor == nil ? plugin.metadata?.vendorSource : .manual
+        manualVendor = override?.vendor != nil || plugin.metadata?.vendorSource == .manual
         let detectedKind = plugin.metadata?.kind ?? .unknown
         kind = override?.kind ?? (detectedKind == .unknown ? relatedKind ?? .unknown : detectedKind)
         family = override?.family ?? plugin.metadata?.family ?? plugin.name
-        familyKey = folded(vendor) + "\u{1f}" + folded(family)
-        canonicalVendor = VendorCatalog.canonicalName(vendor)
-        variant = plugin.metadata?.variant
-        searchableText = folded(Self.searchValues(plugin, vendor: vendor, family: family, kind: kind, variant: variant)
-                                     .joined(separator: Self.searchSeparator))
-        simpleText = searchableText.unicodeScalars.allSatisfy { $0.isASCII || (0x4e00...0x9fff).contains($0.value) }
+        if let product = preparation.product, product.vendor == vendor, product.family == family {
+            canonicalVendor = product.canonical
+            familyKey = product.key
+        } else {
+            let maker = folded(vendor)
+            // Metadata can itself contain the search separator. Prefix the vendor length to preserve the boundary.
+            familyKey = "\(maker.count):" + maker + Self.searchSeparator + folded(family)
+            canonicalVendor = VendorCatalog.canonicalName(vendor)
+            preparation.product = (vendor, family, canonicalVendor, familyKey)
+        }
+        let fields = Self.searchValues(plugin, vendor: vendor, family: family)
+        searchableText = folded(fields.joined(separator: Self.searchSeparator))
+        simpleText = canMatchLiterally(searchableText)
     }
 
-    fileprivate func matchesText(_ value: String, literalSeparator: Bool) -> Bool {
-        if simpleText, !literalSeparator, !value.isEmpty, value.utf8.allSatisfy({ $0 < 128 }) {
-            // ASCII cannot split a multibyte Han scalar. Keep canonical matching for other scripts.
-            if let found = searchableText.utf8.withContiguousStorageIfAvailable({ text in
-                value.utf8.withContiguousStorageIfAvailable { term in
-                    memmem(text.baseAddress, text.count, term.baseAddress, term.count) != nil
-                }
-            }) ?? nil { return found }
-        }
+    fileprivate func matchesText(_ value: String, literalSeparator: Bool, simpleQuery: Bool) -> Bool {
+        // ASCII and basic Han need no canonical decomposition. Preserve normal matching elsewhere.
+        if simpleText && simpleQuery { return containsLiteral(searchableText, value) }
         if !literalSeparator { return searchableText.contains(value) }
-        return Self.searchValues(plugin, vendor: vendor, family: family, kind: kind, variant: variant)
+        return Self.searchValues(plugin, vendor: vendor, family: family)
             .contains { folded($0).contains(value) }
     }
 
-    private static func searchValues(_ plugin: Plugin, vendor: String, family: String, kind: PluginKind, variant: String?) -> [String] {
+    private static func searchValues(_ plugin: Plugin, vendor: String, family: String) -> [String] {
         var values = [plugin.name, plugin.bundleID, plugin.path, plugin.version, plugin.format.rawValue, vendor]
         // The default family repeats the plugin name in the searchable text for nearly every row.
         if family != plugin.name { values.append(family) }
-        if let variant, !variant.isEmpty { values.append(variant) }
-        values.append(kind.rawValue)
-        values.append(contentsOf: kind.synonyms)
+        if let variant = plugin.metadata?.variant, !variant.isEmpty { values.append(variant) }
         if let tags = plugin.metadata?.tags { values.append(contentsOf: tags) }
         return values
     }
@@ -192,7 +231,7 @@ public struct CatalogItem: Identifiable, Equatable, Sendable {
 public struct CatalogQuery {
     private struct Term {
         enum Target {
-            case all, vendor, vendorAlias(String), kind(Set<PluginKind>), format(Set<Format>)
+            case all([PluginKind]), vendor, vendorAlias(String), kind([PluginKind]), format([Format])
             case version, family, path, identifier
             case date(DateInterval?, ComparisonResult)
         }
@@ -201,18 +240,24 @@ public struct CatalogQuery {
         let value: String
         let negative: Bool
         let literalSeparator: Bool
+        let simpleQuery: Bool
 
         init(field: String, value: String, negative: Bool) {
             self.negative = negative
+            // Match the five type labels once per query instead of storing them in every search index row.
+            func kinds(containing term: String) -> [PluginKind] {
+                PluginKind.allCases.filter { kind in
+                    folded(kind.rawValue).contains(term) || kind.synonyms.contains { folded($0).contains(term) }
+                }
+            }
+            var text = value
             switch field {
             case "vendor", "厂家", "厂商":
                 target = VendorCatalog.recognizedName(value).map(Target.vendorAlias) ?? .vendor
             case "type", "类型":
-                target = .kind(Set(PluginKind.allCases.filter { kind in
-                    folded(kind.rawValue).contains(value) || kind.synonyms.contains { folded($0).contains(value) }
-                }))
+                target = .kind(kinds(containing: value))
             case "format", "格式":
-                target = .format(Set(Format.allCases.filter { folded($0.rawValue).contains(value) }))
+                target = .format(Format.allCases.filter { folded($0.rawValue).contains(value) })
             case "version", "版本": target = .version
             case "family", "产品": target = .family
             case "path", "路径": target = .path
@@ -220,16 +265,23 @@ public struct CatalogQuery {
             case "after", "晚于": target = .date(dayInterval(value), .orderedDescending)
             case "before", "早于": target = .date(dayInterval(value), .orderedAscending)
             case "date", "日期": target = .date(dayInterval(value), .orderedSame)
-            default: target = .all
+            default:
+                if !field.isEmpty { text = field + ":" + value }
+                target = .all(kinds(containing: text))
             }
-            if case .all = target, !field.isEmpty { self.value = field + ":" + value }
-            else { self.value = value }
-            literalSeparator = self.value.contains(CatalogItem.searchSeparator)
+            self.value = text
+            literalSeparator = text.contains(CatalogItem.searchSeparator)
+            simpleQuery = !literalSeparator && !text.isEmpty && canMatchLiterally(text)
         }
 
         func matches(_ item: CatalogItem) -> Bool {
             let plugin = item.plugin
-            func contains(_ input: String) -> Bool { folded(input).contains(value) }
+            func contains(_ input: String) -> Bool {
+                if simpleQuery, input.utf8.allSatisfy({ $0 < 128 && $0 != 73 }) {
+                    return containsLiteral(input.lowercased(), value)
+                }
+                return folded(input).contains(value)
+            }
             switch target {
             case .vendor: return contains(item.vendor)
             case .vendorAlias(let name): return item.canonicalVendor == name
@@ -246,7 +298,9 @@ public struct CatalogQuery {
                 case .orderedDescending: return date >= threshold.end
                 case .orderedSame: return date >= threshold.start && date < threshold.end
                 }
-            case .all: return item.matchesText(value, literalSeparator: literalSeparator)
+            case .all(let kinds):
+                return kinds.contains(item.kind) ||
+                    item.matchesText(value, literalSeparator: literalSeparator, simpleQuery: simpleQuery)
             }
         }
     }

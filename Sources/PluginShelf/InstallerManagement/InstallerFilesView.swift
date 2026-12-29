@@ -12,15 +12,18 @@ struct InstallerFilesView: View {
 
     var body: some View {
         let rows = model.visibleRows
+        let order = RowOrder(page: page, generation: model.audioGeneration, ids: model.visibleFileIDs)
+        let content = RowContent(revision: model.fileContentRevision, scope: model.scope,
+                                 audio: model.format == .audioPlugins, locked: selectionLocked)
         let selected = showInspector || page == .archive ? model.selectedItemID.flatMap { id in
-            rows.first { $0.id == id }?.item
+            order.ids.firstIndex(of: id).map { rows[$0].item }
         } : nil
         GeometryReader { geometry in
             let inspectorWidth = min(272, max(202, geometry.size.width * 0.30))
             let inspectorSpace = showInspector ? inspectorWidth + ShelfMetrics.gap : 0
             VStack(alignment: .leading, spacing: ShelfMetrics.gap) {
                 commandBar.shelfGlassGroup()
-                fileTable(rows, compact: geometry.size.width - inspectorSpace < 470)
+                fileTable(rows, order: order, content: content, compact: geometry.size.width - inspectorSpace < 470)
                     .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.trailing, inspectorSpace)
                     .overlay(alignment: .trailing) {
@@ -34,8 +37,10 @@ struct InstallerFilesView: View {
                 footer(resultCount: rows.count, selected: selected)
             }
         }
-        .onChange(of: model.visibleFileIDs, initial: true) { _, ids in
-            if model.selectedItemID.map(ids.contains) != true { model.selectedItemID = ids.first }
+        .onChange(of: order, initial: true) { old, next in
+            guard next.page == model.page else { return }
+            if old.generation != next.generation, old.page == next.page, old.ids == next.ids { return }
+            if model.selectedItemID.map(next.ids.contains) != true { model.selectedItemID = next.ids.first }
         }
     }
 
@@ -94,117 +99,109 @@ struct InstallerFilesView: View {
         .accessibilityLabel("压缩包格式").accessibilityValue(all ? "全部压缩格式" : model.format.rawValue)
     }
 
-    @ViewBuilder
-    private func rowStatus(_ item: InstallerItem) -> some View {
+    private struct RowOrder: Equatable {
+        let page: ShelfPage
+        let generation: Int
+        let ids: [String]
+    }
+
+    private struct RowContent: Hashable {
+        let revision: UInt
+        let scope: ShelfScope
+        let audio: Bool
+        let locked: Bool
+    }
+
+    private func nameCell(_ item: InstallerItem) -> ShelfTableCellContent {
         let audio = model.audioResult(item, on: page)
         let review = page == .inbox && model.scope == .pending && model.format != .audioPlugins && item.needsReview
-        let ink = colors.rowInk(selected: item.id == model.selectedItemID, secondary: true)
+        let style = colors.kind(item.kind)
+        var content = ShelfTableCellContent(title: item.name, tooltip: item.name, style: .filename,
+                                            icon: ShelfTableIcon(name: item.kind.symbol, fill: style.fill, ink: style.ink))
         if audio.verdict == .confirmed || audio.verdict == .possible {
             let badge = audio.verdict == .confirmed ? "音频插件" : "疑似插件"
-            let status = item.isRetained ? " · 已保留" : review ? " · 待确认" : ""
-            Label(badge + status, systemImage: audio.verdict == .confirmed ? "waveform" : "questionmark.circle")
-                .shelfType(.supporting).foregroundStyle(ink).lineLimit(1)
-                .help(([audio.verdict.rawValue] + audio.evidence.prefix(1)).joined(separator: " · "))
+            content.subtitle = badge + (item.isRetained ? " · 已保留" : review ? " · 待确认" : "")
+            content.subtitleSymbol = audio.verdict == .confirmed ? "waveform" : "questionmark.circle"
+            content.subtitleHelp = ([audio.verdict.rawValue] + audio.evidence.prefix(1)).joined(separator: " · ")
         } else if review {
-            Label("待确认", systemImage: ShelfScope.review.symbol)
-                .shelfType(.supporting).foregroundStyle(ink)
+            content.subtitle = "待确认"
+            content.subtitleSymbol = ShelfScope.review.symbol
         }
+        return content
     }
 
-    private func fileTable(_ rows: [InstallerFileRow], compact: Bool) -> some View {
-        let rowHeight = max(44, scaledRowHeight)
-        return Table(rows, selection: $model.selectedItemID, sortOrder: $model.fileSort.tableSortOrder) {
-            if showsChecks {
-                TableColumn(Text("勾选").shelfType(.label), sortUsing: ShelfOrder.checked.comparator) { row in
-                    let item = row.item
-                    Toggle("归档 \(item.name)", isOn: Binding(get: { row.isChecked },
-                        set: { model.setChecked($0, for: item) }))
-                        .labelsHidden()
-                        .toggleStyle(.checkbox)
-                        .tint(colors.primary)
-                        .accessibilityLabel("归档 \(item.name)")
-                        .disabled(item.isRetained || selectionLocked)
-                        .help(item.isRetained ? "已保留，可在详情中重新纳入整理" : model.isChecked(item) ? "取消勾选" : "勾选以归档")
-                }
-                .width(32)
-            }
-            TableColumn(Text("名称").shelfType(.label), sortUsing: ShelfOrder.name.comparator) { row in
+    private func fileTable(_ rows: [InstallerFileRow], order: RowOrder, content: RowContent, compact: Bool) -> some View {
+        let selected = Binding<Set<String>>(get: { model.selectedItemID.map { [$0] } ?? [] },
+                                            set: { model.selectedItemID = $0.first })
+        let columns: [ShelfTableColumn<InstallerFileRow>] = [
+            ShelfTableColumn(id: "checked", title: "勾选", minWidth: 32, width: 32,
+                             sort: ShelfOrder.checked.comparator, hidden: !showsChecks, checkbox: true) { row in
                 let item = row.item
-                let style = colors.kind(item.kind)
-                HStack(spacing: 9) {
-                    ShelfSymbol(name: item.kind.symbol, fill: style.fill, ink: style.ink, size: 28)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(item.name).shelfType(.control)
-                            .lineLimit(1).truncationMode(.middle)
-                        rowStatus(item)
-                    }
-                }
-                .task(id: AudioRequest(item: item.id, page: page, generation: model.audioGeneration)) {
-                    await model.checkAudio(item, on: page)
-                }
-                .padding(.vertical, 2)
-                .help(item.name)
-                .modifier(ShelfRowSelection(selected: item.id == model.selectedItemID, uniformRowHeight: rowHeight))
+                let help = item.isRetained ? "已保留，可在详情中重新纳入整理" : row.isChecked ? "取消勾选" : "勾选以归档"
+                return ShelfTableCellContent(title: "归档 \(item.name)", tooltip: help,
+                                             check: ShelfTableCheck(checked: row.isChecked, enabled: !item.isRetained && !selectionLocked) {
+                    model.setChecked($0, for: item)
+                })
+            },
+            ShelfTableColumn(id: "name", title: "名称", minWidth: 125, width: compact ? 175 : 325,
+                             sort: ShelfOrder.name.comparator) { nameCell($0.item) },
+            ShelfTableColumn(id: "format", title: "格式", minWidth: 49, width: 60,
+                             sort: ShelfOrder.format.comparator, refreshesWithContent: false) {
+                ShelfTableCellContent(title: $0.item.format, secondary: true)
+            },
+            ShelfTableColumn(id: "size", title: "大小", minWidth: 57, width: 72,
+                             sort: ShelfOrder.largest.comparator, hidden: compact, refreshesWithContent: false) {
+                ShelfTableCellContent(title: $0.item.displaySize, style: .numeric, secondary: true)
+            },
+            ShelfTableColumn(id: "date", title: "修改日期", minWidth: 80, width: 96,
+                             sort: ShelfOrder.recent.comparator, hidden: compact, refreshesWithContent: false) {
+                ShelfTableCellContent(title: $0.item.displayDate, style: .numeric, secondary: true)
             }
-            .width(min: 125, ideal: compact ? 175 : 325)
-            TableColumn(Text("格式").shelfType(.label), sortUsing: ShelfOrder.format.comparator) { row in
-                let item = row.item
-                rowValue(item.format, item)
-            }
-            .width(min: 49, ideal: 60)
-            if !compact {
-                TableColumn(Text("大小").shelfType(.label), sortUsing: ShelfOrder.largest.comparator) { row in
-                    let item = row.item
-                    rowValue(item.displaySize, item)
-                }
-                .width(min: 57, ideal: 72)
-                TableColumn(Text("修改日期").shelfType(.label), sortUsing: ShelfOrder.recent.comparator) { row in
-                    let item = row.item
-                    rowValue(item.displayDate, item)
-                }
-                .width(min: 80, ideal: 96)
-            }
-        }
-        .tableStyle(.inset)
-        .environment(\.defaultMinListRowHeight, rowHeight)
-        .alternatingRowBackgrounds(.disabled)
-        .scrollContentBackground(.hidden)
-        .background {
-            InstallerFileKeyboard { action, index in
-                handleShortcut(action, at: index, in: rows)
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-        .overlay {
-            if rows.isEmpty { emptyState }
-        }
-        .modifier(ShelfCard())
-        .contextMenu(forSelectionType: String.self) { ids in
-            if let item = rows.first(where: { ids.contains($0.id) })?.item {
-                Button("在 Finder 中显示") { model.reveal(item, on: page) }
-                Button("复制文件") { copyInstallerFile(model.itemURL(item, on: page)) }
-                Button("复制路径") { model.copyPath(item, on: page) }
-                if page == .inbox {
-                    Divider()
-                    Button(item.isRetained ? "重新纳入" : model.retainAction) { model.toggleRetained(item) }
-                        .disabled(model.busy != nil || model.snapshot?.journalWarning != nil)
-                } else {
-                    Divider()
-                    if let origin = item.origin {
-                        Button(model.restoreAction) { model.restore(batchID: origin.batchID, entryID: origin.entryID) }
-                            .disabled(model.busy != nil || model.snapshot?.journalWarning != nil)
-                    }
-                    Button("移到废纸篓…", role: .destructive) { model.requestTrash([item], from: .archive) }
-                        .disabled(!model.canTrash(from: .archive))
-                }
-            }
-        } primaryAction: { ids in
+        ]
+        return ShelfNativeTable(rows: rows, rowOrder: order, selection: selected, sort: $model.fileSort,
+                                columns: columns.filter { !$0.checkbox || !$0.hidden }, colors: colors, protectedPaths: [], contentRevision: content,
+                                label: page == .inbox ? "待整理安装包" : "已归档安装包", rowHeight: max(44, scaledRowHeight),
+                                multipleSelection: false, keyAction: { event, index in
+            guard let action = FileKey(event: event) else { return false }
+            return event.isARepeat || handleShortcut(action, at: index, in: rows)
+        }, onDisplay: { row in
+            model.inspectVisibleRow(row.item, on: page)
+        }, menuItems: { _, row in
+            guard let row else { return [] }
+            return actions(for: row.item)
+        }) { ids in
             if let item = rows.first(where: { ids.contains($0.id) })?.item { model.reveal(item, on: page) }
         }
+        .overlay { if rows.isEmpty { emptyState } }
+        .modifier(ShelfCard())
     }
 
-    private func handleShortcut(_ action: InstallerFileKeyboard.Action, at index: Int, in rows: [InstallerFileRow]) -> Bool {
+    private func actions(for item: InstallerItem) -> [ShelfTableAction] {
+        var actions: [ShelfTableAction] = [
+            .item("在 Finder 中显示", symbol: "folder") { model.reveal(item, on: page) },
+            .item("复制文件", symbol: "doc.on.doc") { copyInstallerFile(model.itemURL(item, on: page)) },
+            .item("复制路径", symbol: "link") { model.copyPath(item, on: page) },
+            .separator
+        ]
+        let canMove = model.busy == nil && model.snapshot?.journalWarning == nil
+        if page == .inbox {
+            actions.append(.item(item.isRetained ? "重新纳入" : model.retainAction, symbol: "tray", enabled: canMove) {
+                model.toggleRetained(item)
+            })
+        } else {
+            if let origin = item.origin {
+                actions.append(.item(model.restoreAction, symbol: "arrow.uturn.backward", enabled: canMove) {
+                    model.restore(batchID: origin.batchID, entryID: origin.entryID)
+                })
+            }
+            actions.append(.item("移到废纸篓…", symbol: "trash", enabled: model.canTrash(from: .archive)) {
+                model.requestTrash([item], from: .archive)
+            })
+        }
+        return actions
+    }
+
+    private func handleShortcut(_ action: FileKey, at index: Int, in rows: [InstallerFileRow]) -> Bool {
         guard model.page == page else { return false }
         if action == .checkAll {
             guard showsChecks else { return false }
@@ -230,11 +227,6 @@ struct InstallerFilesView: View {
             if !item.isRetained { model.requestTrash([item], from: page == .archive ? .archive : .downloads) }
         }
         return true
-    }
-
-    private func rowValue(_ value: String, _ item: InstallerItem) -> some View {
-        Text(value).shelfType(.label).monospacedDigit().lineLimit(1)
-            .foregroundStyle(colors.rowInk(selected: item.id == model.selectedItemID, secondary: true))
     }
 
     private var selectionLocked: Bool {
@@ -362,63 +354,21 @@ func copyInstallerFile(_ url: URL, to pasteboard: NSPasteboard = .general) -> Bo
     return pasteboard.writeObjects([url as NSURL])
 }
 
-private struct InstallerFileKeyboard: NSViewRepresentable {
-    enum Action {
-        case checkAll, toggleCheck, reveal, copyFile, copyPath, trash
+private enum FileKey {
+    case checkAll, toggleCheck, reveal, copyFile, copyPath, trash
 
-        init?(event: NSEvent) {
-            let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
-            switch (modifiers, event.charactersIgnoringModifiers?.lowercased()) {
-            case (.command, "a"): self = .checkAll
-            case ([], " "): self = .toggleCheck
-            case ([], "\r"), ([], "\u{3}"): self = .reveal
-            case (.command, "c"): self = .copyFile
-            case ([.command, .option], "c"): self = .copyPath
-            case (.command, "\u{7f}"): self = .trash
-            default:
-                guard modifiers == .command, event.specialKey == .downArrow else { return nil }
-                self = .reveal
-            }
-        }
-    }
-
-    let invoke: (Action, Int) -> Bool
-
-    func makeNSView(context: Context) -> Anchor { Anchor() }
-
-    func updateNSView(_ anchor: Anchor, context: Context) { anchor.invoke = invoke }
-
-    static func dismantleNSView(_ anchor: Anchor, coordinator: ()) { anchor.stopMonitoring() }
-
-    final class Anchor: NSView {
-        var invoke: ((Action, Int) -> Bool)?
-        private var monitor: Any?
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            stopMonitoring()
-            guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                self?.handle(event) == true ? nil : event
-            }
-        }
-
-        deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
-
-        func stopMonitoring() {
-            if let monitor { NSEvent.removeMonitor(monitor) }
-            monitor = nil
-        }
-
-        private func handle(_ event: NSEvent) -> Bool {
-            // Only the installer file list owns these keys. Field editors and other tables keep their native bindings.
-            guard let window, event.window === window, window.attachedSheet == nil,
-                  !isHiddenOrHasHiddenAncestor, let action = Action(event: event),
-                  let table = window.firstResponder as? NSTableView, table.isEnabled,
-                  let scroll = table.enclosingScrollView, !table.isHiddenOrHasHiddenAncestor,
-                  convert(bounds, to: nil).insetBy(dx: -2, dy: -2).contains(scroll.convert(scroll.bounds, to: nil))
-            else { return false }
-            return event.isARepeat || invoke?(action, table.selectedRow) == true
+    init?(event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        switch (modifiers, event.charactersIgnoringModifiers?.lowercased()) {
+        case (.command, "a"): self = .checkAll
+        case ([], " "): self = .toggleCheck
+        case ([], "\r"), ([], "\u{3}"): self = .reveal
+        case (.command, "c"): self = .copyFile
+        case ([.command, .option], "c"): self = .copyPath
+        case (.command, "\u{7f}"): self = .trash
+        default:
+            guard modifiers == .command, event.specialKey == .downArrow else { return nil }
+            self = .reveal
         }
     }
 }
@@ -530,11 +480,14 @@ private struct InstallerFileInspector: View {
                 }
             }
             if item.isDiskImage || audio.hasEmbeddedDiskImage {
-                Button(item.isDiskImage ? "检查映像内容" : "检查内部映像", systemImage: "opticaldisc") {
+                let title = item.isDiskImage ? "检查映像内容" : "检查内部映像"
+                let scanning = model.activeRecognition != nil
+                Button(scanning ? "正在批量识别…" : title, systemImage: "opticaldisc") {
                     Task { await model.checkAudio(item, on: page, includingDiskImage: true) }
                 }
                 .buttonStyle(ShelfButtonStyle(.outlined, compact: true))
-                .disabled(checking)
+                .disabled(checking || scanning)
+                .help(scanning ? "批量识别已包含映像检查，可在上方查看识别进度。" : "只读检查映像内的插件和安装包")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

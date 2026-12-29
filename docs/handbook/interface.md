@@ -13,7 +13,7 @@
 - [PluginShelfApp](../../Sources/PluginShelf/PluginShelfApp.swift) 创建窗口、环境和菜单命令。先查它能判断命令由工具栏、当前页面还是系统菜单发起。窗口本身保留系统的缩放、分栏和快捷键语义。
 - [ShelfDesign](../../Sources/PluginShelf/ShelfDesign.swift) 定义颜色角色、形状、按钮和分段控件等共用元素。[ShelfAppearance](../../Sources/PluginShelf/ShelfAppearance.swift) 处理外观选择和存储。[ShelfTypography](../../Sources/PluginShelf/ShelfTypography.swift) 管理字体回退。
 - [ShelfGlass](../../Sources/PluginShelf/ShelfGlass.swift) 统一控件材质。相邻的独立按钮用 `shelfGlassGroup()` 分组。侧栏和底栏通过 `shelfSharesSurface` 共用外层材质。分段控件独立管理材质，外侧不叠加玻璃。弹窗用 `shelfDialogButton` 保留按钮角色与键盘操作。低版本系统或需要实色边界时使用原有底色与标准按钮。
-- [ShelfNativeTable](../../Sources/PluginShelf/ShelfNativeTable.swift) 将行模型接到 AppKit 表格。[ShelfRowSelection](../../Sources/PluginShelf/ShelfRowSelection.swift) 管理选择的显示。[ShelfTableSort](../../Sources/PluginShelf/ShelfTableSort.swift) 关联表头与排序。
+- 插件库和安装包列表共用 [ShelfNativeTable](../../Sources/PluginShelf/ShelfNativeTable.swift)。表头直接使用各列的排序规则。顺序变化时重新匹配选区，勾选和识别结果更新时只重绘可见单元格。[ShelfRowSelection](../../Sources/PluginShelf/ShelfRowSelection.swift) 管理选择的显示。
 - [ShelfChoiceTrack](../../Sources/PluginShelf/ShelfChoiceTrack.swift) 封装系统标签式分段控件与低版本拖选。[ShelfDropdown](../../Sources/PluginShelf/ShelfDropdown.swift) 管理屏幕上的临时面板与键盘导航。
 - [ShelfPageViewport](../../Sources/PluginShelf/ShelfPageViewport.swift) 管理页面的原生宿主和几何变化。[ShelfMotion](../../Sources/PluginShelf/ShelfMotion.swift) 集中常用时间参数和到达效果。
 
@@ -53,7 +53,8 @@
 | --- | --- | --- |
 | 可用内容宽度小于 700 点 | 筛选区上下排布 | 清除条件的操作仍可发现，搜索框保留可编辑宽度 |
 | 显示详情检查器 | 宽度按可用宽度 30% 计算，限制在 202 至 272 点 | 真实路径和格式仍能核对，操作按钮能点击 |
-| 表格宽度小于 716 点 | 使用紧凑列布局 | 当前排序和选中项仍然有效 |
+| 安装包表格宽度小于 470 点 | 隐藏大小和修改日期 | 详情面板仍可查看，两列恢复时沿用原先顺序 |
+| 插件库表格宽度小于 716 点 | 使用紧凑列布局 | 当前排序和选中项仍然有效 |
 | 显示检查器且表宽小于 510 点 | 进一步收缩表格 | 不得用列位置代替列身份 |
 | 分段组无法放下所有文本 | `ShelfAdaptiveChoices` 通过 `ViewThatFits` 使用菜单 | 选择值、标题和键盘语义保持一致 |
 
@@ -90,6 +91,8 @@ SDK 27 使用有类型的 `.tabs`。项目脚本以 SDK 26 构建时，代码在
 配色或布局发生变化、窗口隐藏、实时缩放或系统减弱动态效果生效时，不继续依赖旧坐标插值。屏幕缩放倍率变化同步更新文字与图层的比例。检查 [MotionTests](../../Tests/PluginShelfTests/MotionTests.swift) 中的 `formatChoicesRetargetOneHighlightAndRespectReducedMotion` 和 `formatChoiceHoverChangesOnlyTheFillOfTheExistingOutline`，一个覆盖运动中改变目标，另一个约束悬停只改填充。
 
 ## 五、下拉面板的几何、生命周期与键盘
+
+打开新菜单时重新绑定当前操作及勾选状态。调整面板尺寸前先同步行数，防止 AppKit 在改尺寸时回调上个子菜单的行号。只在所属面板内接管方向键，输入法组字期间由输入法处理。
 
 厂商和类型可以快速来回切换，候选数量可能从两行变为数百行。`ShelfDropdown` 使用原生面板和表格控制滚动与复用。计算屏幕空间时要考虑可见区域，留出边缘，容纳不下时选择可用方向和高度，长列表滚动。菜单当前勾选项代表已提交的筛选条件，键盘焦点只是下一次准备提交的位置。移动焦点不应提前清除勾。
 
