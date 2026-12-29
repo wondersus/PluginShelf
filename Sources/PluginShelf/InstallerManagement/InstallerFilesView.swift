@@ -47,14 +47,14 @@ struct InstallerFilesView: View {
                 if model.format.category == .compressed { compressionMenu }
                 if page == .inbox && model.format != .audioPlugins {
                     let count = model.count(in: .review)
-                    if model.scope == .ready && count > 0 {
+                    if model.scope == .pending && model.format == .all && count > 0 && model.count(in: .ready) > 0 {
                         Button("待确认 \(count)", systemImage: "questionmark.circle") { model.scope = .review }
                             .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
                             .fixedSize()
                     }
-                    ShelfMenu(title: scopeTitle(model.scope), symbol: model.scope.symbol, active: model.scope != .ready) {
+                    ShelfMenu(title: model.scope.rawValue, symbol: model.scope.symbol, active: model.scope != .pending) {
                         ShelfScope.allCases.map { scope in
-                            .action(scopeTitle(scope), symbol: scope.symbol, selected: scope == model.scope,
+                            .action("\(scope.rawValue) · \(model.count(in: scope))", symbol: scope.symbol, selected: scope == model.scope,
                                     run: { model.scope = scope })
                         }
                     }
@@ -94,9 +94,21 @@ struct InstallerFilesView: View {
         .accessibilityLabel("压缩包格式").accessibilityValue(all ? "全部压缩格式" : model.format.rawValue)
     }
 
-    private func scopeTitle(_ scope: ShelfScope) -> String {
-        if scope != .ready && model.format != .iso { return "\(scope.rawValue) · \(model.count(in: scope))" }
-        return scope.rawValue
+    @ViewBuilder
+    private func rowStatus(_ item: InstallerItem) -> some View {
+        let audio = model.audioResult(item, on: page)
+        let review = page == .inbox && model.scope == .pending && model.format != .audioPlugins && item.needsReview
+        let ink = colors.rowInk(selected: item.id == model.selectedItemID, secondary: true)
+        if audio.verdict == .confirmed || audio.verdict == .possible {
+            let badge = audio.verdict == .confirmed ? "音频插件" : "疑似插件"
+            let status = item.isRetained ? " · 已保留" : review ? " · 待确认" : ""
+            Label(badge + status, systemImage: audio.verdict == .confirmed ? "waveform" : "questionmark.circle")
+                .shelfType(.supporting).foregroundStyle(ink).lineLimit(1)
+                .help(([audio.verdict.rawValue] + audio.evidence.prefix(1)).joined(separator: " · "))
+        } else if review {
+            Label("待确认", systemImage: ShelfScope.review.symbol)
+                .shelfType(.supporting).foregroundStyle(ink)
+        }
     }
 
     private func fileTable(_ rows: [InstallerFileRow], compact: Bool) -> some View {
@@ -124,15 +136,7 @@ struct InstallerFilesView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.name).shelfType(.control)
                             .lineLimit(1).truncationMode(.middle)
-                        let audio = model.audioResult(item, on: page)
-                        if audio.verdict == .confirmed || audio.verdict == .possible {
-                            let badge = audio.verdict == .confirmed ? "音频插件" : "疑似插件"
-                            Label(model.format == .audioPlugins && item.isRetained ? badge + " · 已保留" : badge,
-                                  systemImage: audio.verdict == .confirmed ? "waveform" : "questionmark.circle")
-                                .shelfType(.supporting)
-                                .foregroundStyle(colors.rowInk(selected: item.id == model.selectedItemID, secondary: true))
-                                .help(([audio.verdict.rawValue] + audio.evidence.prefix(1)).joined(separator: " · "))
-                        }
+                        rowStatus(item)
                     }
                 }
                 .task(id: AudioRequest(item: item.id, page: page, generation: model.audioGeneration)) {
@@ -204,7 +208,7 @@ struct InstallerFilesView: View {
         guard model.page == page else { return false }
         if action == .checkAll {
             guard showsChecks else { return false }
-            if !selectionLocked && model.visibleCheckedCount < model.visibleEligibleCount {
+            if !selectionLocked && model.hasUncheckedBulkItems {
                 model.toggleAll(model.visibleItems)
             }
             return true
@@ -254,28 +258,28 @@ struct InstallerFilesView: View {
                         .buttonStyle(ShelfButtonStyle(.tonal, compact: true)).disabled(model.busy != nil)
                 }
             }
-        } else if !model.query.isEmpty || model.format != .all || model.excludesAudioPlugins {
+        } else if page == .inbox && model.format != .audioPlugins && model.scope != .pending && model.count(in: .pending) > 0 {
+            VStack(spacing: 0) {
+                ShelfEmptyState(title: "没有「\(model.scope.rawValue)」项目", symbol: model.scope.symbol).frame(maxHeight: 120)
+                Button("显示全部待整理项目") { model.scope = .pending }
+                    .buttonStyle(ShelfButtonStyle(.tonal, compact: true))
+            }
+        } else if page == .inbox && model.format != .audioPlugins && model.count(in: .kept) > 0 {
+            VStack(spacing: 0) {
+                ShelfEmptyState(title: "匹配的项目都已保留", symbol: "pin").frame(maxHeight: 120)
+                Button("查看已保留项目") { model.scope = .kept }
+                    .buttonStyle(ShelfButtonStyle(.tonal, compact: true))
+            }
+        } else if !model.query.isEmpty || model.format != .all || model.excludesAudioPlugins || (page == .inbox && model.scope != .pending) {
             VStack(spacing: 0) {
                 ShelfEmptyState(title: "没有匹配的安装包", symbol: "magnifyingglass").frame(maxHeight: 120)
-                Button("清除筛选") {
-                    if model.excludesAudioPlugins { model.toggleAudioPluginExclusion() }
-                    model.query = ""
-                    model.format = .all
-                }
-                .buttonStyle(ShelfButtonStyle(.tonal, compact: true))
+                Button("清除筛选", action: model.clearFilters)
+                    .buttonStyle(ShelfButtonStyle(.tonal, compact: true))
             }
         } else if page == .archive {
             ShelfEmptyState(title: "归档为空", symbol: "archivebox", description: "归档后的项目会显示在这里。")
         } else {
-            let title = model.scope == .kept ? "暂无保留项目"
-                : model.scope == .review ? "没有待确认项目" : "没有待归档的安装包"
-            VStack(spacing: 0) {
-                ShelfEmptyState(title: title, symbol: model.scope.symbol).frame(maxHeight: 123)
-                if model.scope == .ready && model.count(in: .review) > 0 {
-                    Button("查看待确认项目", systemImage: "questionmark.circle") { model.scope = .review }
-                        .buttonStyle(ShelfButtonStyle(.tonal, compact: true))
-                }
-            }
+            ShelfEmptyState(title: "没有待整理的安装包", symbol: "tray")
         }
     }
 
@@ -303,7 +307,7 @@ struct InstallerFilesView: View {
 
     private func footer(resultCount: Int, selected: InstallerItem?) -> some View {
         let checked = model.visibleCheckedCount
-        let eligible = model.visibleEligibleCount
+        let canSelectMore = model.hasUncheckedBulkItems
         return HStack(spacing: 8) {
             Text("\(resultCount) 项结果").shelfType(.label).foregroundStyle(colors.muted)
             if checked > 0 {
@@ -312,16 +316,17 @@ struct InstallerFilesView: View {
             }
             Spacer(minLength: 0)
             if page == .inbox {
-                if let count = model.snapshot?.pendingDownloads, count > 0, model.scope == .ready, model.format != .audioPlugins {
+                if let count = model.snapshot?.pendingDownloads, count > 0, model.scope == .pending, model.format == .all {
                     Label("跳过 \(count) 项未完成下载", systemImage: "hourglass")
                         .shelfType(.supporting).foregroundStyle(colors.muted)
                         .lineLimit(1)
                 }
-                if eligible > 0 && (model.scope == .ready || model.format == .audioPlugins) {
-                    Button(checked == eligible ? "取消全选" : "全选结果") { model.toggleAll(model.visibleItems) }
+                if (canSelectMore || checked > 0) && (model.scope != .review || model.format == .audioPlugins) {
+                    let mixed = model.scope == .pending && model.format != .audioPlugins && model.count(in: .review) > 0
+                    Button(canSelectMore ? (mixed ? "全选可归档项" : "全选结果") : "取消全选") { model.toggleAll(model.visibleItems) }
                         .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
                         .disabled(selectionLocked)
-                        .help("只影响当前列表中的勾选项，按 ⌘A 全选可整理的结果")
+                        .help(mixed ? "⌘A 只勾选可归档项，待确认项须单独勾选。取消全选会清空当前列表的勾选。" : "只影响当前列表中的勾选项，按 ⌘A 全选可整理的结果")
                 }
                 if showsChecks {
                     Button("移到废纸篓…", systemImage: "trash") {

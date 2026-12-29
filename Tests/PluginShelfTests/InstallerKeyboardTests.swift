@@ -14,7 +14,7 @@ func installerFileListKeyCommandsRespectFocusAndEligibility() async throws {
     try manager.createDirectory(at: downloads, withIntermediateDirectories: true)
     defer { try? manager.removeItem(at: fixture) }
 
-    let names = ["A Keyboard.pkg", "B Keyboard.pkg", "Other Installer.pkg", "Retained Keyboard.pkg"]
+    let names = ["A Keyboard.pkg", "B Keyboard.pkg", "Other Installer.pkg", "Retained Keyboard.pkg", "Studio Keyboard.ISO"]
     let urls = names.map { downloads.appendingPathComponent($0) }
     for file in urls { try Data(file.lastPathComponent.utf8).write(to: file) }
     let archiveName = "Previously Archived.pkg"
@@ -69,12 +69,12 @@ func installerFileListKeyCommandsRespectFocusAndEligibility() async throws {
         application.sendEvent(event)
     }
 
-    let table = try await waitForInstallerKeyboard("三项待整理结果") {
-        installerTable(in: host).flatMap { $0.numberOfRows == 3 ? $0 : nil }
+    let table = try await waitForInstallerKeyboard("四项待整理结果") {
+        installerTable(in: host).flatMap { $0.numberOfRows == 4 ? $0 : nil }
     }
     try #require(window.makeFirstResponder(table))
     table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
-    #expect(model.visibleItems.map(\.name) == Array(names.prefix(3)))
+    #expect(model.visibleFileIDs == Array(names.prefix(3)) + [names[4]])
     try send(125, "\u{f701}")
     _ = try await waitForInstallerKeyboard("方向键移到第二行") {
         table.selectedRow == 1 && model.selectedItemID == second.id ? true : nil
@@ -88,8 +88,8 @@ func installerFileListKeyCommandsRespectFocusAndEligibility() async throws {
     #expect(!model.isChecked(second))
 
     model.query = "Keyboard"
-    let filtered = try await waitForInstallerKeyboard("筛选后的两个可勾选结果") {
-        installerTable(in: host).flatMap { $0.numberOfRows == 2 ? $0 : nil }
+    let filtered = try await waitForInstallerKeyboard("筛选后的两个可归档项和待确认 ISO") {
+        installerTable(in: host).flatMap { $0.numberOfRows == 3 ? $0 : nil }
     }
     try #require(window.makeFirstResponder(filtered))
     try send(0, "a", modifiers: .command)
@@ -97,6 +97,13 @@ func installerFileListKeyCommandsRespectFocusAndEligibility() async throws {
     try send(0, "a", modifiers: .command)
     #expect(Set(model.checkedItems.map(\.id)) == [first.id, second.id])
     #expect(!model.isChecked(excluded) && !model.isChecked(retained))
+    filtered.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+    _ = try await waitForInstallerKeyboard("选中待确认 ISO") { model.selectedItemID == names[4] ? true : nil }
+    try send(49, " ")
+    try send(0, "a", modifiers: .command)
+    #expect(model.checkedItems.map(\.name) == [first.name, second.name, names[4]])
+    try send(49, " ")
+    #expect(model.checkedItems.map(\.name) == [first.name, second.name])
 
     model.setChecked(false, for: first)
     model.focusSearch()
@@ -111,7 +118,7 @@ func installerFileListKeyCommandsRespectFocusAndEligibility() async throws {
 
     model.query = "Keyboard"
     let focusedTable = try await waitForInstallerKeyboard("恢复筛选后的安装包列表") {
-        installerTable(in: host).flatMap { $0.numberOfRows == 2 ? $0 : nil }
+        installerTable(in: host).flatMap { $0.numberOfRows == 3 ? $0 : nil }
     }
     focusedTable.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
     try #require(window.makeFirstResponder(focusedTable))

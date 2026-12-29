@@ -137,6 +137,9 @@ func installerNavigationAndActionsInSameWindow() async throws {
     #expect(plugins.favorites == ["/Button 2"])
     catalogTable.selectRowIndexes(IndexSet(integersIn: 0..<2), byExtendingSelection: false)
     #expect(plugins.selected == ["/Button 2", "/Button 10"])
+    // The window returns to this size. Use the actual selected row instead of OCR on the inactive label.
+    let sidebar = try #require(views(host).compactMap { $0 as? SidebarHighlightView }.first)
+    let libraryPoint = sidebar.convert(sidebar.selectionLayer.position, to: nil)
     try await pressFixtureButton("安装包", in: window, leading: 174)
     try await Task.sleep(for: .milliseconds(450))
     #expect(plugins.page == .installers)
@@ -301,7 +304,7 @@ func installerNavigationAndActionsInSameWindow() async throws {
     try await press(suffix: "恢复默认")
     try await Task.sleep(for: .milliseconds(350))
     #expect(installers.isDefaultFolder && installers.snapshot?.downloads.contains { $0.name == file.lastPathComponent } == true)
-    try await pressFixtureButton("插件库", in: window, leading: 174)
+    try pressFixtureButton(at: libraryPoint, in: window)
     try await Task.sleep(for: .milliseconds(250))
     #expect(plugins.page == .library && host.window === window)
     let returnedTable = try #require(views(host).compactMap { $0 as? NSTableView }.first {

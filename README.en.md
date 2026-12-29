@@ -11,7 +11,7 @@
 </p>
 <p align="center">macOS 15.0 or later · Apple silicon and Intel · Simplified Chinese interface</p>
 
-**2.0 development preview** · The installer filter now separates ISO images from DMGs. Selecting ISO shows images for manual review without mounting them. A floating notice lets you undo an archive or review errors without shifting the list. [Preview](website/assets/installers.webp) · [Build notes](docs/release-2.0.0.md) · The stable download remains 1.6.1.
+**2.0 development preview** · All Formats now includes installers awaiting review, including ISO images. In this combined view, Select All checks only items ready to archive. You can check individual images after reviewing them and undo an archive from the floating notice. [Preview](website/assets/installers.webp) · [Build notes](docs/release-2.0.0.md) · The stable download remains 1.6.1.
 
 ![PluginShelf's dark plug-in library, with navigation at left, the plug-in table, and file details at right](docs/media/plugin-library.png)
 

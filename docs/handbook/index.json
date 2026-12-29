@@ -744,72 +744,72 @@
         {
           "name": "ShelfFormat",
           "kind": "enum",
-          "line": 43
+          "line": 50
         },
         {
           "name": "InstallerFileRow",
           "kind": "struct",
-          "line": 77
+          "line": 84
         },
         {
           "name": "ShelfOrder",
           "kind": "enum",
-          "line": 84
+          "line": 91
         },
         {
           "name": "ShelfNotice",
           "kind": "struct",
-          "line": 102
+          "line": 109
         },
         {
           "name": "InstallerTrashRequest",
           "kind": "struct",
-          "line": 109
+          "line": 116
         },
         {
           "name": "FileListOrder",
           "kind": "struct",
-          "line": 117
+          "line": 124
         },
         {
           "name": "VisibleFiles",
           "kind": "struct",
-          "line": 127
+          "line": 133
         },
         {
           "name": "ShelfModel",
           "kind": "class",
-          "line": 155
+          "line": 189
         },
         {
           "name": "AudioKey",
           "kind": "struct",
-          "line": 212
+          "line": 236
         },
         {
           "name": "NameClue",
           "kind": "struct",
-          "line": 228
+          "line": 252
         },
         {
           "name": "AudioRetention",
           "kind": "enum",
-          "line": 791
+          "line": 822
         },
         {
           "name": "Check",
           "kind": "struct",
-          "line": 870
+          "line": 901
         },
         {
           "name": "CachedAudioInspection",
           "kind": "struct",
-          "line": 875
+          "line": 918
         },
         {
           "name": "FileRevision",
           "kind": "struct",
-          "line": 880
+          "line": 923
         }
       ],
       "tests": []
@@ -927,32 +927,32 @@
         {
           "name": "InstallerFileKeyboard",
           "kind": "struct",
-          "line": 360
+          "line": 365
         },
         {
           "name": "Action",
           "kind": "enum",
-          "line": 361
+          "line": 366
         },
         {
           "name": "Anchor",
           "kind": "class",
-          "line": 388
+          "line": 393
         },
         {
           "name": "AudioRequest",
           "kind": "struct",
-          "line": 421
+          "line": 426
         },
         {
           "name": "InstallerFileInspector",
           "kind": "struct",
-          "line": 427
+          "line": 432
         },
         {
           "name": "InstallerInspectorPanel",
           "kind": "struct",
-          "line": 549
+          "line": 554
         }
       ],
       "tests": []
@@ -2239,8 +2239,16 @@
           "line": 65
         },
         {
-          "name": "installerSortUsesBytesAndDatesAndKeepsCheckedIdentities",
+          "name": "allInstallerFormatsCoverEveryPendingCandidateExactlyOnce",
           "line": 134
+        },
+        {
+          "name": "mixedSelectionNeverOptsInReviewOrReusesStaleConsent",
+          "line": 182
+        },
+        {
+          "name": "installerSortUsesBytesAndDatesAndKeepsCheckedIdentities",
+          "line": 231
         }
       ]
     },
@@ -2573,7 +2581,7 @@
         },
         {
           "name": "installerFileCopyPublishesAFileURLToAnIsolatedPasteboard",
-          "line": 149
+          "line": 156
         }
       ]
     },
@@ -2599,7 +2607,7 @@
         },
         {
           "name": "installerExclusionButtonFiltersConfirmedPackagesBesideRecognitionResults",
-          "line": 322
+          "line": 325
         }
       ]
     },

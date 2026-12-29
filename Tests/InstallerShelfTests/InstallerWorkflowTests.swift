@@ -76,15 +76,19 @@ import Testing
     let model = ShelfModel(store: f.store)
     try #require(await model.readSnapshot())
     #expect(ShelfFormat.categories.map(\.rawValue) == ["全部格式", "音频插件", "DMG", "ISO", "PKG", "压缩包", "文件夹", "其他"])
-    #expect(model.visibleFileIDs == ["Folder.iso", "Keys.dmg"])
+    let all = ["Folder.iso", "Keys.dmg", "Library.iSo", "Studio.ISO"]
+    #expect(model.visibleFileIDs == all)
+    #expect(model.checkedItems.map(\.name) == ["Folder.iso", "Keys.dmg"])
     #expect(model.snapshot?.pendingDownloads == 2)
     model.chooseCategory(.iso)
-    #expect(model.scope == .review && model.checkedItems.isEmpty)
+    #expect(model.scope == .pending && model.checkedItems.isEmpty && !model.hasUncheckedBulkItems)
     #expect(model.visibleFileIDs == ["Library.iSo", "Studio.ISO"])
     #expect(model.visibleItems.allSatisfy { $0.isDiskImage && $0.format == "ISO" && $0.needsReview })
     #expect(model.busy == nil && model.activeRecognition == nil)
     model.chooseCategory(.disk)
-    #expect(model.scope == .ready && model.visibleFileIDs == ["Keys.dmg"])
+    #expect(model.scope == .pending && model.visibleFileIDs == ["Keys.dmg"])
+    model.chooseCategory(.all)
+    #expect(model.visibleFileIDs == all)
     model.chooseCategory(.iso)
     model.query = "studio"
     let item = try #require(model.visibleItems.first)
@@ -94,6 +98,7 @@ import Testing
     try await waitForWork(model)
     let batch = try #require(model.notice?.batchID)
     model.page = .archive
+    #expect(model.visibleFileIDs == ["Studio.ISO"])
     for format in [ShelfFormat.disk, .other, .compressed] {
         model.chooseCategory(format)
         #expect(model.visibleItems.isEmpty)
@@ -111,6 +116,7 @@ import Testing
     try await waitForWork(model)
     #expect(try f.contents("Studio.ISO") == "original")
     model.page = .inbox
+    #expect(model.visibleFileIDs == all)
     model.chooseCategory(.iso)
     #expect(model.visibleFileIDs == ["Library.iSo", "Studio.ISO"] && model.checkedItems.isEmpty)
     let kept = try #require(model.visibleItems.first)
@@ -119,7 +125,98 @@ import Testing
     model.scope = .kept
     #expect(model.format == .iso && model.visibleFileIDs == [kept.name] && model.checkedItems.isEmpty)
     model.scope = .ready
-    #expect(model.format == .all && model.visibleFileIDs == ["Folder.iso", "Keys.dmg"])
+    #expect(model.format == .iso && model.visibleItems.isEmpty)
+    #expect(model.count(in: .review) == 1 && model.count(in: .kept) == 1)
+    model.clearFilters()
+    #expect(model.visibleFileIDs == ["Folder.iso", "Keys.dmg", "Studio.ISO"])
+}
+
+@MainActor @Test func allInstallerFormatsCoverEveryPendingCandidateExactlyOnce() async throws {
+    let f = try ShelfFixture()
+    for path in ["Disc.DmG", "Disc.iSO", "Tools.pkg", "Suite.MPKG", "Library.XIP", "Samples.RAR",
+                 "Samples.7Z", "Samples.zip", "Nested/Sub/Setup.pkg", "Folder.iso/Setup.pkg",
+                 "Editor.app/Contents/Info.plist", "Delay.clap/Contents/MacOS/Delay", "Notes.txt"] {
+        try f.file(path)
+    }
+    try f.zip("Tools.ZIP", entries: ["Tools.pkg": "setup"])
+    let model = ShelfModel(store: f.store)
+    try #require(await model.readSnapshot())
+    let partitions: [(ShelfFormat, Set<String>)] = [
+        (.disk, ["Disc.DmG"]), (.iso, ["Disc.iSO"]), (.package, ["Tools.pkg", "Suite.MPKG"]),
+        (.compressed, ["Library.XIP", "Samples.RAR", "Samples.7Z", "Samples.zip", "Tools.ZIP"]),
+        (.folder, ["Nested", "Folder.iso"]), (.other, ["Editor.app", "Delay.clap"])
+    ]
+    let all = model.visibleFileIDs
+    let snapshot = try #require(model.snapshot)
+    #expect(Set(all) == Set(snapshot.downloads.map(\.name)))
+    #expect(model.count(in: .pending) == all.count)
+    var seen: [String] = []
+    for (category, expected) in partitions {
+        model.chooseCategory(category)
+        #expect(Set(model.visibleFileIDs) == expected)
+        seen += model.visibleFileIDs
+        for scope in [ShelfScope.ready, .review, .kept, .pending] {
+            let count = model.count(in: scope)
+            model.scope = scope
+            #expect(model.format == category && model.visibleFileIDs.count == count)
+        }
+    }
+    #expect(seen.sorted() == all.sorted())
+    for (format, count) in [(ShelfFormat.zip, 2), (.rar, 1), (.sevenZip, 1), (.xip, 1)] {
+        model.format = format
+        #expect(model.visibleFileIDs.count == count && model.count(in: .review) == 1)
+        #expect(model.visibleItems.allSatisfy { $0.format == format.rawValue })
+    }
+    model.chooseCategory(.all)
+    #expect(model.visibleFileIDs == all)
+    model.query = "  Disc  "
+    #expect(model.count(in: .pending) == 2 && model.count(in: .review) == 1 && model.count(in: .ready) == 1)
+    model.scope = .review
+    #expect(model.visibleFileIDs == ["Disc.iSO"])
+    model.query = "missing"
+    #expect(model.count(in: .pending) == 0)
+    model.clearFilters()
+    #expect(model.visibleFileIDs == all)
+}
+
+@MainActor @Test func mixedSelectionNeverOptsInReviewOrReusesStaleConsent() async throws {
+    let f = try ShelfFixture()
+    try f.file("Setup.pkg")
+    let image = try f.file("Studio.iso")
+    try f.file("Review.xip")
+    let model = ShelfModel(store: f.store)
+    try #require(await model.readSnapshot())
+    let iso = try #require(model.visibleItems.first { $0.name == "Studio.iso" })
+    #expect(!model.hasUncheckedBulkItems && model.checkedItems.map(\.name) == ["Setup.pkg"])
+    model.toggleAll(model.visibleItems)
+    #expect(model.checkedItems.isEmpty && model.hasUncheckedBulkItems)
+    model.setChecked(true, for: iso)
+    #expect(model.visibleCheckedCount == 1 && model.hasUncheckedBulkItems)
+    model.toggleAll(model.visibleItems)
+    #expect(model.checkedItems.map(\.name) == ["Setup.pkg", "Studio.iso"] && !model.hasUncheckedBulkItems)
+    model.query = "Setup"
+    model.requestTrash(model.checkedItems, from: .downloads)
+    #expect(model.trashRequest?.items.map(\.name) == ["Setup.pkg"])
+    model.trashRequest = nil
+    model.clearFilters()
+    try #require(await model.readSnapshot())
+    #expect(model.isChecked(iso))
+    try Data("different bytes in the same file".utf8).write(to: image)
+    try #require(await model.readSnapshot())
+    let changed = try #require(model.visibleItems.first { $0.name == iso.name })
+    #expect(changed.identity == iso.identity && !model.isChecked(changed))
+    model.setChecked(true, for: changed)
+    model.toggleRetained(changed)
+    try await waitForWork(model)
+    #expect(!model.visibleFileIDs.contains(iso.name))
+    model.scope = .kept
+    let kept = try #require(model.visibleItems.first)
+    model.setChecked(true, for: kept)
+    #expect(model.checkedItems.isEmpty)
+    model.toggleRetained(kept)
+    try await waitForWork(model)
+    model.clearFilters()
+    #expect(model.visibleFileIDs.contains(iso.name) && model.checkedItems.map(\.name) == ["Setup.pkg"])
 }
 
 @MainActor

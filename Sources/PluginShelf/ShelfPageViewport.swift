@@ -502,10 +502,12 @@ private struct InstallerPageHeading: View {
         case .inbox:
             if installers.format != .audioPlugins {
                 if installers.scope == .kept { return "已保留的项目不会被勾选，可在详情中重新纳入整理。" }
-                if installers.scope == .review {
-                    return installers.format == .iso
-                        ? "ISO 映像默认不勾选。核对内容后，手动勾选需要整理的映像。"
-                        : "核对识别依据后，手动勾选需要整理的项目。"
+                if installers.format == .iso && installers.scope != .ready {
+                    return "ISO 映像默认不勾选。核对内容后，手动勾选需要整理的映像。"
+                }
+                if installers.scope == .review { return "核对识别依据后，手动勾选需要整理的项目。" }
+                if installers.scope == .pending && installers.count(in: .review) > 0 {
+                    return "勾选后可归档或移到废纸篓。待确认项需核对后单独勾选。"
                 }
             }
             return "勾选项目后，可归档或移到废纸篓。"
