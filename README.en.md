@@ -11,6 +11,8 @@
 </p>
 <p align="center">macOS 15.0 or later · Apple silicon and Intel · Simplified Chinese interface</p>
 
+**2.0 development preview** · The installer filter now separates ISO images from DMGs. Selecting ISO shows images for manual review without mounting them. A compact status bar keeps undo and error details within reach. [Preview](website/assets/installers.webp) · [Build notes](docs/release-2.0.0.md) · The stable download remains 1.6.1.
+
 ![PluginShelf's dark plug-in library, with navigation at left, the plug-in table, and file details at right](docs/media/plugin-library.png)
 
 ## What it does

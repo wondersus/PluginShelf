@@ -39,6 +39,8 @@ import Testing
     #expect(Set(model.visibleItems.map(\.name)) == ["Sound Library.zip", "Signed Tools.xip"])
     #expect(model.checkedItems.isEmpty)
     model.format = .other
+    #expect(model.visibleItems.isEmpty)
+    model.format = .iso
     #expect(model.visibleItems.map(\.name) == ["System Image.iso"])
     model.format = .zip
     let manual = try #require(model.visibleItems.first)
@@ -58,6 +60,66 @@ import Testing
     #expect(model.snapshot?.archived.map(\.name) == ["Alpha.dmg"])
     #expect(model.visibleItems.map(\.name) == ["Sound Library.zip"])
     #expect(model.checkedItems.isEmpty)
+}
+
+@MainActor @Test func isoFilterSeparatesImagesAndKeepsReviewAcrossArchiveAndRestore() async throws {
+    let f = try ShelfFixture()
+    try f.file("Keys.dmg")
+    let image = try f.file("Studio.ISO", contents: "original")
+    try f.file("Library.iSo")
+    try f.file("Empty.iso", contents: "")
+    try f.file("Pending.iso")
+    try f.file("Pending.iso.random.part")
+    try f.file("Folder.iso/Setup.pkg")
+    try f.file("Samples/Library.iso")
+    try FileManager.default.createSymbolicLink(at: f.downloads.appendingPathComponent("Alias.iso"), withDestinationURL: image)
+    let model = ShelfModel(store: f.store)
+    try #require(await model.readSnapshot())
+    #expect(ShelfFormat.categories.map(\.rawValue) == ["全部格式", "音频插件", "DMG", "ISO", "PKG", "压缩包", "文件夹", "其他"])
+    #expect(model.visibleFileIDs == ["Folder.iso", "Keys.dmg"])
+    #expect(model.snapshot?.pendingDownloads == 2)
+    model.chooseCategory(.iso)
+    #expect(model.scope == .review && model.checkedItems.isEmpty)
+    #expect(model.visibleFileIDs == ["Library.iSo", "Studio.ISO"])
+    #expect(model.visibleItems.allSatisfy { $0.isDiskImage && $0.format == "ISO" && $0.needsReview })
+    #expect(model.busy == nil && model.activeRecognition == nil)
+    model.chooseCategory(.disk)
+    #expect(model.scope == .ready && model.visibleFileIDs == ["Keys.dmg"])
+    model.chooseCategory(.iso)
+    model.query = "studio"
+    let item = try #require(model.visibleItems.first)
+    #expect(item.name == "Studio.ISO")
+    model.setChecked(true, for: item)
+    model.archiveChecked()
+    try await waitForWork(model)
+    let batch = try #require(model.notice?.batchID)
+    model.page = .archive
+    for format in [ShelfFormat.disk, .other, .compressed] {
+        model.chooseCategory(format)
+        #expect(model.visibleItems.isEmpty)
+    }
+    model.chooseCategory(.iso)
+    #expect(model.visibleFileIDs == ["Studio.ISO"] && model.visibleItems.first?.kind == .diskImage)
+    try f.file("Studio.ISO", contents: "collision")
+    model.restore(batchID: batch)
+    try await waitForWork(model)
+    #expect(model.notice?.issues.count == 1)
+    #expect(try f.contents("Studio.ISO") == "collision")
+    #expect(try f.contents("Studio.ISO", archived: true) == "original")
+    try FileManager.default.removeItem(at: image)
+    model.restore(batchID: batch)
+    try await waitForWork(model)
+    #expect(try f.contents("Studio.ISO") == "original")
+    model.page = .inbox
+    model.chooseCategory(.iso)
+    #expect(model.visibleFileIDs == ["Library.iSo", "Studio.ISO"] && model.checkedItems.isEmpty)
+    let kept = try #require(model.visibleItems.first)
+    model.toggleRetained(kept)
+    try await waitForWork(model)
+    model.scope = .kept
+    #expect(model.format == .iso && model.visibleFileIDs == [kept.name] && model.checkedItems.isEmpty)
+    model.scope = .ready
+    #expect(model.format == .all && model.visibleFileIDs == ["Folder.iso", "Keys.dmg"])
 }
 
 @MainActor

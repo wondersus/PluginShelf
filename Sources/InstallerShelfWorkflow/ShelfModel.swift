@@ -44,6 +44,7 @@ public enum ShelfFormat: String, Hashable {
     case all = "全部格式"
     case audioPlugins = "音频插件"
     case disk = "DMG"
+    case iso = "ISO"
     case package = "PKG"
     case compressed = "压缩包"
     case zip = "ZIP"
@@ -53,7 +54,7 @@ public enum ShelfFormat: String, Hashable {
     case folder = "文件夹"
     case other = "其他"
 
-    public static let categories: [Self] = [.all, .audioPlugins, .disk, .package, .compressed, .folder, .other]
+    public static let categories: [Self] = [.all, .audioPlugins, .disk, .iso, .package, .compressed, .folder, .other]
     public static let compressionFormats: [Self] = [.zip, .rar, .sevenZip, .xip]
 
     public var category: Self { Self.compressionFormats.contains(self) ? .compressed : self }
@@ -61,7 +62,7 @@ public enum ShelfFormat: String, Hashable {
     func matches(_ item: InstallerItem) -> Bool {
         switch self {
         case .all, .audioPlugins: return true
-        case .disk: return item.kind == .diskImage
+        case .disk, .iso: return item.kind == .diskImage && item.format == rawValue
         case .package: return item.kind == .package
         case .compressed: return Self.compressionFormats.contains { $0.matches(item) }
         case .zip, .rar, .sevenZip, .xip: return item.kind == .compressed && item.format == rawValue
@@ -161,10 +162,17 @@ public final class ShelfModel: ObservableObject {
             if order == .checked && page != .inbox { order = .name }
         }
     }
-    @Published public var scope: ShelfScope = .ready {
-        didSet {
-            if scope != oldValue && format.category != .compressed { format = .all }
-            if scope == .kept && order == .checked { order = .name }
+    @Published private var preferredScope: ShelfScope = .ready
+    public var scope: ShelfScope {
+        get {
+            // ISO files always require review. Preserve the previous scope for the next format.
+            page == .inbox && format == .iso && preferredScope == .ready ? .review : preferredScope
+        }
+        set {
+            guard newValue != scope else { return }
+            if format.category != .compressed && (format != .iso || newValue == .ready) { format = .all }
+            preferredScope = newValue
+            if newValue == .kept && order == .checked { order = .name }
         }
     }
     @Published public var format: ShelfFormat = .all {

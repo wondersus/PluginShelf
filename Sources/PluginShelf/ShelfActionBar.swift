@@ -7,13 +7,14 @@ extension View {
             .padding(.trailing, 6)
             .padding(.vertical, 6)
             .frame(minHeight: 46)
-            .modifier(ShelfActionSurface())
+            .modifier(ShelfActionSurface(radius: 23))
     }
 }
 
-private struct ShelfActionSurface: ViewModifier {
+struct ShelfActionSurface: ViewModifier {
     @Environment(\.shelfColors) private var colors
-    private let shape = RoundedRectangle(cornerRadius: 23, style: .continuous)
+    let radius: CGFloat
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
 
     @ViewBuilder func body(content: Content) -> some View {
         #if canImport(SwiftUI, _version: 7.0)

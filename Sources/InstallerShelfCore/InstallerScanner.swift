@@ -4,7 +4,10 @@ enum InstallerScanner {
     private static let temporaryExtensions: Set<String> = [
         "crdownload", "download", "part", "partial", "opdownload", "filepart", "aria2"
     ]
-    private static let archiveExtensions: Set<String> = ["zip", "rar", "7z", "xip", "iso"]
+    // An image can contain arbitrary user data. Keep ISO opt-in even though it shares DMG's inspector.
+    private static let containerKinds: [String: InstallerKind] = [
+        "zip": .compressed, "rar": .compressed, "7z": .compressed, "xip": .compressed, "iso": .diskImage
+    ]
     private static let opaqueBundles: Set<String> = [
         "app", "appex", "bundle", "component", "framework", "kext", "logicx", "mpkg", "musiclibrary", "photoslibrary",
         "pkg", "playground", "plugin", "rtfd", "sparsebundle", "vst", "vst3", "xcarchive", "xcodeproj", "xcworkspace", "xpc"
@@ -30,9 +33,9 @@ enum InstallerScanner {
                 if info.isRegular && info.size == 0 { pending += 1; continue }
                 kind = recognized
                 reason = recognized == .pluginBundle ? .reviewPluginBundle : .fileExtension
-            } else if info.isRegular, archiveExtensions.contains(suffix) {
+            } else if info.isRegular, let containerKind = containerKinds[suffix] {
                 if info.size == 0 { pending += 1; continue }
-                kind = .compressed
+                kind = containerKind
                 if let format = CompressedInstallerFormat(rawValue: suffix),
                    let match = format.find(in: root, name: name, info: info) {
                     reason = .containsInstaller(match.path, needsReview: false)
@@ -79,7 +82,7 @@ enum InstallerScanner {
                   info.isRegular || info.isDirectory else { return nil }
             let suffix = suffix(of: name)
             let kind = installerKind(for: name, suffix: suffix, info: info, in: root)
-                ?? (info.isDirectory ? .folder : archiveExtensions.contains(suffix) ? .compressed : .other)
+                ?? (info.isDirectory ? .folder : containerKinds[suffix] ?? .other)
             let origin = origins[ArchiveKey(name: name, identity: info.identity)]
             return InstallerItem(name: name, kind: kind, reason: .existingArchiveItem, isRetained: false,
                                  origin: origin, disk: info)

@@ -99,6 +99,13 @@ import Testing
                          in: previews.appendingPathComponent("installers-1000.png"), dark: true,
                          width: 1000, height: 640, installers: installers)
     }
+    installers.chooseCategory(.iso)
+    #expect(installers.visibleFileIDs == ["Reference.iso"] && installers.checkedItems.isEmpty)
+    let iso = try #require(installers.visibleItems.first)
+    installers.selectedItemID = iso.id
+    await installers.checkAudio(iso, on: .inbox)
+    #expect(installers.audioResult(iso, on: .inbox) == AudioPluginInspection.initial(for: iso))
+    try await capture("installers-iso", compact: true)
     installers.format = .zip
     #expect(installers.checkedItems.map(\.name) == ["Desk Effects.zip"])
     installers.scope = .review

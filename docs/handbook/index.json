@@ -264,7 +264,7 @@
       ]
     },
     {
-      "task": "怎样运行回归、打包并验证两个系统的发行产物",
+      "task": "怎样运行回归、打包并在不同 macOS 版本上验证发行产物",
       "chapter": "08",
       "entrypoints": [
         "scripts/swift-project.sh",
@@ -471,17 +471,17 @@
         {
           "name": "ArchiveKey",
           "kind": "struct",
-          "line": 60
+          "line": 63
         },
         {
           "name": "FolderMatch",
           "kind": "struct",
-          "line": 104
+          "line": 107
         },
         {
           "name": "PendingDownloads",
           "kind": "struct",
-          "line": 159
+          "line": 162
         }
       ],
       "tests": []
@@ -749,67 +749,67 @@
         {
           "name": "InstallerFileRow",
           "kind": "struct",
-          "line": 76
+          "line": 77
         },
         {
           "name": "ShelfOrder",
           "kind": "enum",
-          "line": 83
+          "line": 84
         },
         {
           "name": "ShelfNotice",
           "kind": "struct",
-          "line": 101
+          "line": 102
         },
         {
           "name": "InstallerTrashRequest",
           "kind": "struct",
-          "line": 108
+          "line": 109
         },
         {
           "name": "FileListOrder",
           "kind": "struct",
-          "line": 116
+          "line": 117
         },
         {
           "name": "VisibleFiles",
           "kind": "struct",
-          "line": 126
+          "line": 127
         },
         {
           "name": "ShelfModel",
           "kind": "class",
-          "line": 154
+          "line": 155
         },
         {
           "name": "AudioKey",
           "kind": "struct",
-          "line": 204
+          "line": 212
         },
         {
           "name": "NameClue",
           "kind": "struct",
-          "line": 220
+          "line": 228
         },
         {
           "name": "AudioRetention",
           "kind": "enum",
-          "line": 783
+          "line": 791
         },
         {
           "name": "Check",
           "kind": "struct",
-          "line": 862
+          "line": 870
         },
         {
           "name": "CachedAudioInspection",
           "kind": "struct",
-          "line": 867
+          "line": 875
         },
         {
           "name": "FileRevision",
           "kind": "struct",
-          "line": 872
+          "line": 880
         }
       ],
       "tests": []
@@ -905,12 +905,12 @@
         {
           "name": "InstallerIssueSheet",
           "kind": "struct",
-          "line": 36
+          "line": 46
         },
         {
           "name": "InstallerTrashConfirmationSheet",
           "kind": "struct",
-          "line": 69
+          "line": 79
         }
       ],
       "tests": []
@@ -927,32 +927,32 @@
         {
           "name": "InstallerFileKeyboard",
           "kind": "struct",
-          "line": 362
+          "line": 360
         },
         {
           "name": "Action",
           "kind": "enum",
-          "line": 363
+          "line": 361
         },
         {
           "name": "Anchor",
           "kind": "class",
-          "line": 390
+          "line": 388
         },
         {
           "name": "AudioRequest",
           "kind": "struct",
-          "line": 423
+          "line": 421
         },
         {
           "name": "InstallerFileInspector",
           "kind": "struct",
-          "line": 429
+          "line": 427
         },
         {
           "name": "InstallerInspectorPanel",
           "kind": "struct",
-          "line": 551
+          "line": 549
         }
       ],
       "tests": []
@@ -1306,62 +1306,62 @@
         {
           "name": "ChoiceBounds",
           "kind": "struct",
-          "line": 265
+          "line": 271
         },
         {
           "name": "Slot",
           "kind": "struct",
-          "line": 266
+          "line": 272
         },
         {
           "name": "ShelfChoiceStyle",
           "kind": "struct",
-          "line": 281
+          "line": 287
         },
         {
           "name": "ShelfAdaptiveChoices",
           "kind": "struct",
-          "line": 305
+          "line": 312
         },
         {
           "name": "ShelfSearchField",
           "kind": "struct",
-          "line": 331
+          "line": 338
         },
         {
           "name": "ShelfCard",
           "kind": "struct",
-          "line": 423
+          "line": 430
         },
         {
           "name": "ShelfHeading",
           "kind": "struct",
-          "line": 441
+          "line": 448
         },
         {
           "name": "ShelfSymbol",
           "kind": "struct",
-          "line": 461
+          "line": 468
         },
         {
           "name": "ShelfMark",
           "kind": "struct",
-          "line": 477
+          "line": 484
         },
         {
           "name": "ShelfBadge",
           "kind": "struct",
-          "line": 499
+          "line": 506
         },
         {
           "name": "ShelfEmptyState",
           "kind": "struct",
-          "line": 512
+          "line": 519
         },
         {
           "name": "ShelfSheet",
           "kind": "struct",
-          "line": 537
+          "line": 544
         }
       ],
       "tests": []
@@ -1608,22 +1608,22 @@
         {
           "name": "RowSelectionAnchor",
           "kind": "struct",
-          "line": 29
+          "line": 30
         },
         {
           "name": "Anchor",
           "kind": "class",
-          "line": 43
+          "line": 49
         },
         {
           "name": "ShelfRowHighlight",
           "kind": "struct",
-          "line": 128
+          "line": 137
         },
         {
           "name": "ShelfSelectionBackground",
           "kind": "struct",
-          "line": 212
+          "line": 221
         }
       ],
       "tests": []
@@ -2235,8 +2235,12 @@
           "line": 6
         },
         {
+          "name": "isoFilterSeparatesImagesAndKeepsReviewAcrossArchiveAndRestore",
+          "line": 65
+        },
+        {
           "name": "installerSortUsesBytesAndDatesAndKeepsCheckedIdentities",
-          "line": 72
+          "line": 134
         }
       ]
     },
@@ -2595,7 +2599,7 @@
         },
         {
           "name": "installerExclusionButtonFiltersConfirmedPackagesBesideRecognitionResults",
-          "line": 300
+          "line": 306
         }
       ]
     },

@@ -14,18 +14,22 @@ on:
       macos_major:
         description: macOS versions to verify
         type: choice
-        default: both
-        options: [both, '15', '27']
+        default: all
+        options: [all, both, '15', '26', '27']
+      intel_15:
+        description: Run the macOS 15 tests on Intel instead of Apple silicon
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 concurrency:
-  group: macos-compatibility-${{ github.ref }}-${{ inputs.release_tag || 'source' }}-${{ inputs.macos_major || 'both' }}
+  group: macos-compatibility-${{ github.ref }}-${{ inputs.release_tag || 'source' }}-${{ inputs.macos_major || 'all' }}-${{ inputs.intel_15 && 'intel' || 'arm' }}
   cancel-in-progress: true
 jobs:
   package:
     if: ${{ !inputs.release_tag }}
-    runs-on: macos-15-intel
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,8 +47,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        major: ${{ fromJSON(inputs.macos_major == '15' && '["15"]' || inputs.macos_major == '27' && '["27"]' || '["15","27"]') }}
-    runs-on: ${{ matrix.major == '15' && 'macos-15-intel' || 'xcode-27' }}
+        major: ${{ fromJSON('{"all":["15","26","27"],"both":["15","27"],"15":["15"],"26":["26"],"27":["27"]}')[inputs.macos_major || 'all'] }}
+    runs-on: ${{ matrix.major == '27' && 'xcode-27' || matrix.major == '26' && 'macos-26' || inputs.intel_15 && 'macos-15-intel' || 'macos-15' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -96,7 +100,7 @@ jobs:
         with:
           name: PluginShelf-universal
           path: dist
-      - name: Run the same packaged binary on both systems
+      - name: Run the same packaged binary on each system
         run: |
           ditto -x -k dist/PluginShelf-universal.zip "$RUNNER_TEMP/shelf"
           app="$RUNNER_TEMP/shelf/PluginShelf.app"

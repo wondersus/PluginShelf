@@ -26,7 +26,7 @@ extension AudioPluginInspection {
 }
 
 public extension InstallerItem {
-    var isDiskImage: Bool { kind == .diskImage || format == "ISO" }
+    var isDiskImage: Bool { kind == .diskImage }
     internal var canInspectAudio: Bool { kind != .other || ["EXE", "MSI", "CAB"].contains(format) }
 }
 

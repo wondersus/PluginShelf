@@ -44,7 +44,7 @@ ROUTES = (
     ("interface", "明暗主题、玻璃按钮与操作栏、下拉菜单和分段悬停动画", "ShelfDesign.swift ShelfGlass.swift ShelfActionBar.swift ShelfDropdown.swift ShelfChoiceTrack.swift ShelfMotion.swift", "AppearanceIntegrationTests.swift DropdownMotionTests.swift MotionTests.swift"),
     ("interface", "表格选中高亮、行分割线和快捷键冲突", "ShelfNativeTable.swift ShelfRowSelection.swift PluginShelfApp.swift", "FileRowRenderingTests.swift KeyboardTests.swift InstallerKeyboardTests.swift"),
     ("performance", "复现耗时、内存和包体对照", "benchmark.py navigation-benchmark.py native-soak.py verify-build.py", "PerformanceTests.swift RecognitionPerformanceTests.swift"),
-    ("testing", "怎样运行回归、打包并验证两个系统的发行产物", "swift-project.sh build-app.sh build-installer-pkg.py verify-build.py macos.yml release.yml", "WorkflowTests.swift"),
+    ("testing", "怎样运行回归、打包并在不同 macOS 版本上验证发行产物", "swift-project.sh build-app.sh build-installer-pkg.py verify-build.py macos.yml release.yml", "WorkflowTests.swift"),
     ("history", "定位旧版本、分叉和优化回归", "CHANGELOG.md Info.plist", ""),
     ("maintenance", "接手维护、查找代码并更新机器可读索引", "handbook-index.py CONTRIBUTING.md Package.swift", ""),
 )

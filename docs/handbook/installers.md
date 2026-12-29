@@ -65,8 +65,11 @@
 | `.dmg` 普通文件、`.pkg` 或 `.mpkg` 文件及目录、`.app` 目录 | 根据扩展名与对象类型直接识别安装候选 |
 | 散装插件目录 | `AudioEvidence.isLoosePlugin` 判断清单，部分格式也会查看 `Contents/MacOS` 下最多 64 个名称。命中后为 `reviewPluginBundle`，保留手选步骤 |
 | 非空 ZIP、RAR、7z | [压缩包初筛](../../Sources/InstallerShelfCore/ArchiveInstaller.swift) 寻找合法相对路径下的 DMG、PKG、MPKG 文件，或 APP、PKG、MPKG 中的 `Contents/Info.plist`。证据不足进入 `reviewArchive` |
-| 非空 XIP、ISO | 初筛保留为待确认。ISO 可在完整音频检查时走映像分支，普通格式筛选仍属于“其他” |
+| 非空 XIP | 归入压缩包，初筛保留为待确认 |
+| 非空 ISO 普通文件 | 2.0 构建 56 起，待整理和已归档共用 `diskImage` 类型与独立 ISO 分类。初筛保持 `reviewArchive`，不根据扩展名自动勾选。1.6.1 中在「其他」查找 |
 | 普通文件夹 | 查找内部安装证据。直接子项命中可成为归档候选，深层命中、裸插件或遍历未完成时需要确认。未找到安装证据的普通文件夹不会全部列出 |
+
+从「可归档」切到 ISO，[ShelfModel](../../Sources/InstallerShelfWorkflow/ShelfModel.swift) 临时显示「待确认」，换回 DMG 时还原原有范围。「已保留」仍能单独筛选 ISO。筛选使用文件类型和标准化的扩展名，因此 `Library.ISO` 与 `Library.iso` 都命中，带有 `.iso` 后缀的目录仍按目录处理。单击分类不会挂载映像。只在普通文件夹内发现 ISO 也不足以把整个文件夹列为安装包。
 
 普通文件夹内的寻找有三重边界。每个顶层文件夹最多向内检查 3 层、合计 1,500 个可见名称、最多 12 次压缩包初查。跳过 `__MACOSX`、`node_modules`、指定的不透明包以及归档目录。发现有关联的未完成下载时会推迟处理。用户选中根文件夹后，归档移动整个文件夹，里面的说明书、预置和其他附带文件都会随它一起走。
 

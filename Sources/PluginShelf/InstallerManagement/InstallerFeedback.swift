@@ -7,28 +7,38 @@ struct InstallerFeedback: View {
 
     var body: some View {
         if let notice = model.notice {
+            let success = notice.issues.isEmpty
+            let summary = success ? notice.title : "\(notice.title) · \(notice.issues.count) 项需处理"
             HStack(spacing: 8) {
-                let summary = notice.issues.isEmpty ? notice.title : "\(notice.title) · \(notice.issues.count) 项需处理"
-                Label(summary, systemImage: notice.issues.isEmpty ? "checkmark.circle" : "exclamationmark.circle")
-                    .shelfType(.label)
-                    .foregroundStyle(notice.issues.isEmpty ? colors.onSecondaryContainer : colors.onRoseContainer)
+                Image(systemName: success ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(success ? colors.primary : colors.error)
+                    .accessibilityHidden(true)
+                Text(summary)
+                    .shelfType(.label).foregroundStyle(colors.ink)
+                    .lineLimit(1).truncationMode(.middle)
+                    .help(summary)
                 if let batchID = notice.batchID {
                     Button("撤销本次", systemImage: "arrow.uturn.backward") { model.restore(batchID: batchID) }
                         .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
+                        .fixedSize()
                         .disabled(model.busy != nil || model.snapshot?.journalWarning != nil)
                 }
-                if !notice.issues.isEmpty {
+                if !success {
                     Button("查看详情") { model.presentedIssues = notice }
                         .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
+                        .fixedSize()
                 }
-                Spacer(minLength: 0)
                 Button("关闭提示", systemImage: "xmark") { model.dismissNotice() }
                     .labelStyle(.iconOnly)
                     .buttonStyle(ShelfButtonStyle(.quiet, compact: true, iconOnly: true))
+                    .help("关闭提示")
             }
-            .padding(.leading, 12).padding(.trailing, 4)
-            .background(notice.issues.isEmpty ? colors.secondaryContainer : colors.roseContainer,
-                        in: RoundedRectangle(cornerRadius: ShelfMetrics.insetRadius))
+            .environment(\.shelfSharesSurface, true)
+            .padding(.leading, 12).padding(.trailing, 3)
+            .frame(minHeight: ShelfMetrics.actionHeight)
+            .modifier(ShelfActionSurface(radius: ShelfMetrics.actionHeight / 2))
+            .frame(maxWidth: .infinity)
         }
     }
 }

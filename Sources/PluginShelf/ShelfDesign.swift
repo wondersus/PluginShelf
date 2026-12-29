@@ -238,7 +238,7 @@ struct ShelfLegacyChoices<Value: Hashable>: View {
                 } label: {
                     Text(choice.0).fixedSize()
                 }
-                .buttonStyle(ShelfChoiceStyle(title: choice.0, selected: selected))
+                .buttonStyle(ShelfChoiceStyle(title: choice.0, selected: selected, dense: choices.count >= 8))
                 .accessibilityLabel(choice.0)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
@@ -257,6 +257,12 @@ struct ShelfLegacyChoices<Value: Hashable>: View {
         }
         .padding(2)
         .background(colors.containerHigh, in: Capsule())
+        .overlay {
+            if colors.showBorders {
+                Capsule().strokeBorder(colors.controlOutline, lineWidth: colors.controlBorderWidth)
+                    .allowsHitTesting(false)
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
     }
@@ -283,6 +289,7 @@ private struct ShelfChoiceStyle: ButtonStyle {
     @Environment(\.shelfReduceMotion) private var reduceMotion
     let title: String
     let selected: Bool
+    let dense: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed && enabled
@@ -291,7 +298,7 @@ private struct ShelfChoiceStyle: ButtonStyle {
         return configuration.label
             .shelfType(.label)
             .foregroundStyle(.clear)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, dense ? 12 : 16)
             .frame(minWidth: ShelfMetrics.compactHeight, minHeight: ShelfMetrics.compactHeight - 4)
             .anchorPreference(key: ChoiceBounds.self, value: .bounds) {
                 [.init(anchor: $0, title: title, selected: selected, pressed: pressed && !reduceMotion,

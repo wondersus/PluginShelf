@@ -499,7 +499,16 @@ private struct InstallerPageHeading: View {
 
     private var subtitle: String {
         switch installers.page {
-        case .inbox: return "勾选项目后，可归档或移到废纸篓。"
+        case .inbox:
+            if installers.format != .audioPlugins {
+                if installers.scope == .kept { return "已保留的项目不会被勾选，可在详情中重新纳入整理。" }
+                if installers.scope == .review {
+                    return installers.format == .iso
+                        ? "ISO 映像默认不勾选。核对内容后，手动勾选需要整理的映像。"
+                        : "核对识别依据后，手动勾选需要整理的项目。"
+                }
+            }
+            return "勾选项目后，可归档或移到废纸篓。"
         case .archive: return "已归档的安装包可恢复到「\(installers.folderName)」。"
         case .history: return "查看整理记录，或恢复仍在归档中的项目。"
         }

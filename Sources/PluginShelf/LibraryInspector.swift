@@ -35,7 +35,7 @@ struct LibraryInspector: View {
                     VStack(alignment: .leading, spacing: 16) {
                         if m.inventoryReady && m.inventory.plugins.isEmpty {
                             hint("plus", "安装插件", "用「安装…」添加已有的插件文件。")
-                            hint("shippingbox", "整理安装包", "下载的 DMG、PKG 和 ZIP 可在侧栏「安装包」中查看。")
+                            hint("shippingbox", "整理安装包", "下载的 DMG、ISO、PKG 和 ZIP 可在侧栏「安装包」中查看。")
                         } else {
                             hint("cursorarrow.click", "选择插件", "点选查看详情，⌘ 点选多项。")
                             hint("archivebox", "暂时停用", "点「停用或删除」，选择「停用并保留」。可从恢复区还原。")

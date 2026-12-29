@@ -145,6 +145,8 @@ func installerNavigationAndActionsInSameWindow() async throws {
     installers.setChecked(false, for: extra)
     installers.selectedItemID = file.lastPathComponent
     let installerTable = try await clickHeader("大小")
+    #expect(installerTable.rect(ofRow: 0).height >= 44)
+    if installerTable.rowHeight >= 44 { #expect(!installerTable.usesAutomaticRowHeights) }
     let firstDirection = installers.fileSort.order
     let firstNames = installers.visibleItems.map(\.name)
     _ = try await clickHeader("大小")
@@ -243,7 +245,11 @@ func installerNavigationAndActionsInSameWindow() async throws {
     let direction = try #require(historyTable.sortDescriptors.first).ascending
     _ = try await clickHeader("项目数量")
     #expect(historyTable.sortDescriptors.first?.ascending != direction)
-    try await press(suffix: "销本批")
+    // Target the trailing action in the bottom bar. OCR can merge the notice's separate undo button.
+    let bottomInset = ShelfMetrics.gap + 6 + ShelfMetrics.actionHeight / 2
+    let batchAction = NSPoint(x: host.bounds.maxX - ShelfMetrics.margin - 60,
+                              y: host.isFlipped ? host.bounds.maxY - bottomInset : host.bounds.minY + bottomInset)
+    try pressFixtureButton(at: host.convert(batchAction, to: nil), in: window)
     try await Task.sleep(for: .milliseconds(350))
     #expect(try Data(contentsOf: file) == Data("fixture".utf8))
     let custom = root.appendingPathComponent("Studio Library", isDirectory: true)

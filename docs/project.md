@@ -39,7 +39,7 @@ PluginShelf 的后续开发、问题追踪和发行统一在 `wondersus/PluginSh
 | RackCore | `Library` 发现插件，`Catalog` 与厂商表解释元数据。 `Receipts` 查询系统收据，`ReceiptRemoval` 处理卸载流程。 `Organizer`、`Vault` 和批量授权模块核对路径、移动文件及记录恢复意图。`HostVisibility` 和 `HostAudioExtensions` 核对宿主可见性。 |
 | InstallerShelfCore | `Disk` 管理目录描述符，`InstallerScanner` 发现安装包，`ShelfStore` 持久化归档和恢复。`ArchiveInstaller`、`ZipInstaller`、`NativeArchiveInstaller` 和 `PackageArchiveMetadata` 读取有界的 ZIP、ZIP64、libarchive、PKG/XAR 等元数据。`AudioPluginInspector` 按载荷、应用类型与名称线索判定。`CArchive` 连接 Apple SDK 的 libarchive 和 zlib。 |
 | InstallerShelfWorkflow | `ShelfModel` 管理下载、归档、历史、勾选、筛选与扫描代次。`PluginRecognitionReport` 发布识别进度和证据，App 的 `InstallerManagement/` 展示结果。 |
-| 测试与发行 | 三套 Swift Testing 覆盖 RackCore、InstallerShelf 和 App，`Tests/Support/` 提供原生探针。脚本验证 App、ZIP、PKG、架构与最低系统。CI 在 macOS 15 和 27 跑兼容检查。 |
+| 测试与发行 | 三套 Swift Testing 覆盖 RackCore、InstallerShelf 和 App，`Tests/Support/` 提供原生探针。脚本验证 App、ZIP、PKG、架构与最低系统。CI 在 macOS 15、26 和 27 跑兼容检查，另可手动选择 macOS 15 Intel。 |
 
 SwiftPM 使用本地目标和系统库。版本由 `Resources/Info.plist` 管理。InstallerShelf 的 MIT 版权声明随 App 打包。迁移源码未包含 PluginShelf 主项目的独立许可文件，公开再分发前应核对从 lzc 获得的授权范围。 [InstallerShelf 许可](../Resources/InstallerShelf-LICENSE.txt)
 

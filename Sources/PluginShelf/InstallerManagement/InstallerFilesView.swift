@@ -7,6 +7,7 @@ struct InstallerFilesView: View {
     @EnvironmentObject private var model: ShelfModel
     @Environment(\.shelfColors) private var colors
     @AppStorage(ShelfPreference.installerInspector) private var showInspector = true
+    @ScaledMetric(relativeTo: .body) private var scaledRowHeight: CGFloat = 44
     let page: ShelfPage
 
     var body: some View {
@@ -45,6 +46,12 @@ struct InstallerFilesView: View {
                                  shortcut: "⌘ F", focusRequest: $model.searchRequest)
                 if model.format.category == .compressed { compressionMenu }
                 if page == .inbox && model.format != .audioPlugins {
+                    let count = model.count(in: .review)
+                    if model.scope == .ready && count > 0 {
+                        Button("待确认 \(count)", systemImage: "questionmark.circle") { model.scope = .review }
+                            .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
+                            .fixedSize()
+                    }
                     ShelfMenu(title: scopeTitle(model.scope), symbol: model.scope.symbol, active: model.scope != .ready) {
                         ShelfScope.allCases.map { scope in
                             .action(scopeTitle(scope), symbol: scope.symbol, selected: scope == model.scope,
@@ -66,14 +73,6 @@ struct InstallerFilesView: View {
                 let category = Binding(get: { model.format.category }, set: model.chooseCategory)
                 ShelfAdaptiveChoices(selection: category, label: "安装包分类",
                                      choices: ShelfFormat.categories.map { ($0.rawValue, $0) }, pinned: .audioPlugins)
-                if page == .inbox && model.scope == .ready && model.format != .audioPlugins {
-                    let count = model.count(in: .review)
-                    if count > 0 {
-                        Button("待确认 \(count)", systemImage: "questionmark.circle") { model.scope = .review }
-                            .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
-                            .fixedSize()
-                    }
-                }
                 ShelfMenu(title: model.order.rawValue, symbol: model.fileSort.order == .forward ? "arrow.up" : "arrow.down") {
                     ShelfMenuItem.choices(ShelfOrder.allCases.filter { $0 != .checked || showsChecks }
                         .map { ($0.rawValue, $0) }, selection: $model.order)
@@ -96,12 +95,13 @@ struct InstallerFilesView: View {
     }
 
     private func scopeTitle(_ scope: ShelfScope) -> String {
-        if scope != .ready { return "\(scope.rawValue) · \(model.count(in: scope))" }
+        if scope != .ready && model.format != .iso { return "\(scope.rawValue) · \(model.count(in: scope))" }
         return scope.rawValue
     }
 
     private func fileTable(_ rows: [InstallerFileRow], compact: Bool) -> some View {
-        Table(rows, selection: $model.selectedItemID, sortOrder: $model.fileSort.tableSortOrder) {
+        let rowHeight = max(44, scaledRowHeight)
+        return Table(rows, selection: $model.selectedItemID, sortOrder: $model.fileSort.tableSortOrder) {
             if showsChecks {
                 TableColumn(Text("勾选").shelfType(.label), sortUsing: ShelfOrder.checked.comparator) { row in
                     let item = row.item
@@ -140,7 +140,7 @@ struct InstallerFilesView: View {
                 }
                 .padding(.vertical, 2)
                 .help(item.name)
-                .modifier(ShelfRowSelection(selected: item.id == model.selectedItemID))
+                .modifier(ShelfRowSelection(selected: item.id == model.selectedItemID, uniformRowHeight: rowHeight))
             }
             .width(min: 125, ideal: compact ? 175 : 325)
             TableColumn(Text("格式").shelfType(.label), sortUsing: ShelfOrder.format.comparator) { row in
@@ -162,6 +162,7 @@ struct InstallerFilesView: View {
             }
         }
         .tableStyle(.inset)
+        .environment(\.defaultMinListRowHeight, rowHeight)
         .alternatingRowBackgrounds(.disabled)
         .scrollContentBackground(.hidden)
         .background {
@@ -297,9 +298,6 @@ struct InstallerFilesView: View {
                 Button("停止识别") { model.stopPluginRecognition() }.buttonStyle(.link)
                     .disabled(report.phase == .stopping)
             }
-        } else if page == .inbox && model.scope == .review && model.format != .audioPlugins {
-            Label("核对识别依据后，手动勾选需要归档的项目。", systemImage: "info.circle")
-                .shelfType(.supporting).foregroundStyle(colors.muted)
         }
     }
 
@@ -450,7 +448,7 @@ private struct InstallerFileInspector: View {
 
     private func details(_ item: InstallerItem) -> some View {
         let style = colors.kind(item.kind)
-        let kind = item.kind == .compressed && item.format != "ISO" ? "压缩包" : item.kind.title
+        let kind = item.kind.title
         let subtitle = item.format.isEmpty ? kind : "\(kind) · \(item.format)"
         return VStack(alignment: .leading, spacing: compact ? 8 : 10) {
             ShelfInspectorIdentity(name: item.name, subtitle: subtitle, symbol: item.kind.symbol,
@@ -574,7 +572,7 @@ private extension InstallerKind {
         case .folder: return "安装文件夹"
         case .application: return "macOS 应用"
         case .pluginBundle: return "音频插件包"
-        case .compressed: return "压缩包或映像"
+        case .compressed: return "压缩包"
         case .other: return "文件"
         }
     }
