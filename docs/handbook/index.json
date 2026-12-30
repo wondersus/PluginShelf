@@ -74,7 +74,8 @@
         "Sources/InstallerShelfWorkflow/ShelfModel.swift"
       ],
       "tests": [
-        "Tests/PluginShelfTests/NavigationDataTests.swift"
+        "Tests/PluginShelfTests/NavigationDataTests.swift",
+        "Tests/PluginShelfTests/BackgroundUpdateTests.swift"
       ]
     },
     {
@@ -103,6 +104,7 @@
         "Tests/PluginShelfTests/SortTests.swift",
         "Tests/RackCoreTests/LibraryPerformanceTests.swift",
         "Tests/PluginShelfTests/CatalogPropertyTests.swift",
+        "Tests/PluginShelfTests/CatalogSelectionReuseTests.swift",
         "Tests/RackCoreTests/ShelfTests.swift"
       ]
     },
@@ -115,6 +117,7 @@
       ],
       "tests": [
         "Tests/RackCoreTests/ReceiptListingTests.swift",
+        "Tests/RackCoreTests/HostPreviewPropertyTests.swift",
         "Tests/PluginShelfTests/SelectionBoundaryTests.swift",
         "Tests/RackCoreTests/ShelfTests.swift"
       ]
@@ -236,6 +239,7 @@
         "Tests/PluginShelfTests/AppearanceIntegrationTests.swift",
         "Tests/PluginShelfTests/DropdownMotionTests.swift",
         "Tests/PluginShelfTests/ControlPropertyTests.swift",
+        "Tests/PluginShelfTests/LegacyLensTests.swift",
         "Tests/PluginShelfTests/MotionTests.swift"
       ]
     },
@@ -802,29 +806,34 @@
           "line": 202
         },
         {
+          "name": "FileSelection",
+          "kind": "class",
+          "line": 234
+        },
+        {
           "name": "AudioKey",
           "kind": "struct",
-          "line": 263
+          "line": 272
         },
         {
           "name": "FileSort",
           "kind": "typealias",
-          "line": 290
+          "line": 299
         },
         {
           "name": "AudioRetention",
           "kind": "enum",
-          "line": 921
+          "line": 930
         },
         {
           "name": "Check",
           "kind": "enum",
-          "line": 1002
+          "line": 1011
         },
         {
           "name": "CachedAudioInspection",
           "kind": "struct",
-          "line": 1022
+          "line": 1031
         }
       ],
       "tests": []
@@ -846,57 +855,57 @@
         {
           "name": "CatalogFilter",
           "kind": "struct",
-          "line": 43
+          "line": 48
         },
         {
           "name": "SavedSearch",
           "kind": "struct",
-          "line": 52
+          "line": 57
         },
         {
           "name": "CatalogRequest",
           "kind": "struct",
-          "line": 162
+          "line": 167
         },
         {
           "name": "CatalogResults",
           "kind": "class",
-          "line": 176
+          "line": 181
         },
         {
           "name": "RowOrder",
           "kind": "struct",
-          "line": 178
+          "line": 183
         },
         {
           "name": "CatalogIndex",
           "kind": "class",
-          "line": 234
+          "line": 256
         },
         {
           "name": "CatalogData",
           "kind": "struct",
-          "line": 335
+          "line": 357
         },
         {
           "name": "FamilyMembers",
           "kind": "struct",
-          "line": 342
+          "line": 364
         },
         {
           "name": "SortLabel",
           "kind": "struct",
-          "line": 400
+          "line": 422
         },
         {
           "name": "FormatEvidence",
           "kind": "struct",
-          "line": 473
+          "line": 495
         },
         {
           "name": "ProductKey",
           "kind": "struct",
-          "line": 492
+          "line": 514
         }
       ],
       "tests": []
@@ -957,32 +966,32 @@
         {
           "name": "RowOrder",
           "kind": "struct",
-          "line": 102
+          "line": 105
         },
         {
           "name": "RowContent",
           "kind": "struct",
-          "line": 108
+          "line": 111
         },
         {
           "name": "FileKey",
           "kind": "enum",
-          "line": 357
+          "line": 360
         },
         {
           "name": "AudioRequest",
           "kind": "struct",
-          "line": 376
+          "line": 379
         },
         {
           "name": "InstallerFileInspector",
           "kind": "struct",
-          "line": 382
+          "line": 385
         },
         {
           "name": "InstallerInspectorPanel",
           "kind": "struct",
-          "line": 507
+          "line": 510
         }
       ],
       "tests": []
@@ -1045,37 +1054,37 @@
         {
           "name": "ShelfInspectorHeading",
           "kind": "struct",
-          "line": 157
+          "line": 156
         },
         {
           "name": "ShelfInspectorDivider",
           "kind": "struct",
-          "line": 173
+          "line": 172
         },
         {
           "name": "ShelfInspectorIdentity",
           "kind": "struct",
-          "line": 181
+          "line": 180
         },
         {
           "name": "ShelfInspectorField",
           "kind": "struct",
-          "line": 206
+          "line": 205
         },
         {
           "name": "ShelfInspectorReference",
           "kind": "struct",
-          "line": 228
+          "line": 227
         },
         {
           "name": "ShelfInspectorActionLabel",
           "kind": "struct",
-          "line": 247
+          "line": 246
         },
         {
           "name": "ShelfInspectorFileActions",
           "kind": "struct",
-          "line": 261
+          "line": 260
         }
       ],
       "tests": []
@@ -1122,14 +1131,19 @@
           "line": 4
         },
         {
+          "name": "ProgressLabel",
+          "kind": "struct",
+          "line": 78
+        },
+        {
           "name": "HistoryView",
           "kind": "struct",
-          "line": 127
+          "line": 135
         },
         {
           "name": "SnapshotView",
           "kind": "struct",
-          "line": 300
+          "line": 308
         }
       ],
       "tests": []
@@ -1154,9 +1168,14 @@
           "line": 26
         },
         {
+          "name": "ReceiptScanStatus",
+          "kind": "class",
+          "line": 507
+        },
+        {
           "name": "ProgressCadence",
           "kind": "struct",
-          "line": 505
+          "line": 521
         }
       ],
       "tests": []
@@ -1272,13 +1291,13 @@
           "line": 60
         },
         {
-          "name": "Drag",
-          "kind": "struct",
-          "line": 61
-        },
-        {
           "name": "ShelfChoiceRail",
           "kind": "struct",
+          "line": 116
+        },
+        {
+          "name": "Preview",
+          "kind": "typealias",
           "line": 117
         },
         {
@@ -1294,17 +1313,17 @@
         {
           "name": "Lens",
           "kind": "class",
-          "line": 165
+          "line": 166
         },
         {
           "name": "Track",
           "kind": "class",
-          "line": 181
+          "line": 191
         },
         {
           "name": "Segment",
           "kind": "class",
-          "line": 193
+          "line": 203
         }
       ],
       "tests": []
@@ -1574,37 +1593,37 @@
         {
           "name": "TableScrollView",
           "kind": "class",
-          "line": 446
+          "line": 458
         },
         {
           "name": "CheckCell",
           "kind": "class",
-          "line": 465
+          "line": 477
         },
         {
           "name": "HighlightRow",
           "kind": "class",
-          "line": 501
+          "line": 513
         },
         {
           "name": "TableInk",
           "kind": "struct",
-          "line": 578
+          "line": 590
         },
         {
           "name": "TextCell",
           "kind": "class",
-          "line": 590
+          "line": 602
         },
         {
           "name": "LabelMetrics",
           "kind": "struct",
-          "line": 591
+          "line": 603
         },
         {
           "name": "BadgeSymbolCell",
           "kind": "class",
-          "line": 744
+          "line": 764
         }
       ],
       "tests": []
@@ -2130,22 +2149,22 @@
         {
           "name": "ReceiptListing",
           "kind": "class",
-          "line": 294
+          "line": 309
         },
         {
           "name": "Entry",
           "kind": "struct",
-          "line": 295
+          "line": 310
         },
         {
           "name": "Version",
           "kind": "struct",
-          "line": 300
+          "line": 315
         },
         {
           "name": "FileVersion",
           "kind": "struct",
-          "line": 305
+          "line": 320
         }
       ],
       "tests": []
@@ -2583,6 +2602,21 @@
       ]
     },
     {
+      "path": "Tests/PluginShelfTests/BackgroundUpdateTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "installerCursorUpdatesOnlyItsReaders",
+          "line": 12
+        },
+        {
+          "name": "receiptScanPublishesLatestProgressAfterChangingPages",
+          "line": 37
+        }
+      ]
+    },
+    {
       "path": "Tests/PluginShelfTests/CatalogEvidenceTests.swift",
       "kind": "test",
       "types": [],
@@ -2625,6 +2659,17 @@
         {
           "name": "catalogRefreshKeepsNaturalTieBreaksForEveryStartingColumn",
           "line": 183
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/CatalogSelectionReuseTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "catalogSelectionPreservesVisibleOrderWithHiddenAndRepeatedIDs",
+          "line": 6
         }
       ]
     },
@@ -2812,6 +2857,17 @@
         {
           "name": "librarySearchPreservesMarkedTextAcrossFocusRequestsAndReflow",
           "line": 44
+        }
+      ]
+    },
+    {
+      "path": "Tests/PluginShelfTests/LegacyLensTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "legacyChoiceVisibleLensFollowsPathThroughReversalsAndReleases",
+          "line": 7
         }
       ]
     },
@@ -3061,6 +3117,21 @@
         {
           "name": "interruptedAuthorizedBatchAndCancelledRestoreReconcileActualFiles",
           "line": 162
+        }
+      ]
+    },
+    {
+      "path": "Tests/RackCoreTests/HostPreviewPropertyTests.swift",
+      "kind": "test",
+      "types": [],
+      "tests": [
+        {
+          "name": "hostPreviewChecksBundleAncestorsWithFoundationExtensionRules",
+          "line": 5
+        },
+        {
+          "name": "hostPreviewDistinguishesDottedAncestorsFromPackageAndLinkBoundaries",
+          "line": 22
         }
       ]
     },

@@ -334,8 +334,16 @@ where Rows.Index == Int, Rows.Element: Identifiable, Rows.Element.ID == String {
 
         func tableView(_ table: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
             let id = NSUserInterfaceItemIdentifier("ShelfSelection")
-            let view = (table.makeView(withIdentifier: id, owner: nil) as? HighlightRow) ?? HighlightRow()
-            view.identifier = id
+            let view: HighlightRow
+            if let recycled = table.makeView(withIdentifier: id, owner: nil) as? HighlightRow {
+                view = recycled
+            } else {
+                view = HighlightRow()
+                view.identifier = id
+                // Composite static labels together. Interactive file rows keep
+                // the system layers for their checkboxes and status changes.
+                view.canDrawSubviewsIntoLayer = !source.columns.contains(where: \.checkbox)
+            }
             view.configure(fill: rowFill, reduceMotion: source.reduceMotion)
             return view
         }
@@ -354,9 +362,13 @@ where Rows.Index == Int, Rows.Element: Identifiable, Rows.Element.ID == String {
 
         func tableView(_ table: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
             guard source.rows.indices.contains(row), let column, let spec = specification(for: column) else { return nil }
-            let cell = table.makeView(withIdentifier: column.identifier, owner: nil)
-                ?? (spec.checkbox ? CheckCell() : TextCell())
-            cell.identifier = column.identifier
+            let cell: NSView
+            if let recycled = table.makeView(withIdentifier: column.identifier, owner: nil) {
+                cell = recycled
+            } else {
+                cell = spec.checkbox ? CheckCell() : TextCell()
+                cell.identifier = column.identifier
+            }
             configure(cell, column: spec, row: row)
             return cell
         }
@@ -592,11 +604,19 @@ private final class TextCell: NSTableCellView {
         let height: CGFloat
         let inkCenter: CGFloat
         let baseline: CGFloat
+        let simple: Bool
 
         init(_ label: NSTextField) {
             height = label.intrinsicContentSize.height
             inkCenter = (label.font?.capHeight ?? 0) / 2
             baseline = label.firstBaselineOffsetFromTop
+            simple = Self.isSimple(label.stringValue)
+        }
+
+        // Single-line ASCII uses one font. Remeasure fallback glyphs, emoji,
+        // combining marks and line breaks with the actual AppKit field.
+        static func isSimple(_ text: String) -> Bool {
+            !text.isEmpty && text.utf8.allSatisfy { (32...126).contains($0) }
         }
     }
 
@@ -632,13 +652,17 @@ private final class TextCell: NSTableCellView {
         var geometryChanged = false
         if value.stringValue != content.title {
             value.stringValue = content.title
-            geometryChanged = true
+            if titleMetrics?.simple != true || !LabelMetrics.isSimple(content.title) {
+                titleMetrics = nil
+                geometryChanged = true
+            }
         }
         let mode: NSLineBreakMode = content.style == .filename || content.style == .identifier ? .byTruncatingMiddle : .byTruncatingTail
         if value.lineBreakMode != mode { value.lineBreakMode = mode }
         let font = content.style.font
         if value.font != font {
             value.font = font
+            titleMetrics = nil
             geometryChanged = true
         }
         if let subtitle = content.subtitle {
@@ -647,6 +671,7 @@ private final class TextCell: NSTableCellView {
             if label.toolTip != content.subtitleHelp { label.toolTip = content.subtitleHelp }
             if label.stringValue != subtitle {
                 label.stringValue = subtitle
+                captionMetrics = nil
                 geometryChanged = true
             }
             if label.isHidden {
@@ -694,12 +719,7 @@ private final class TextCell: NSTableCellView {
         }
         if toolTip != content.tooltip { toolTip = content.tooltip }
         updateInk()
-        if geometryChanged { invalidateLabelMetrics() }
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        invalidateLabelMetrics()
+        if geometryChanged { needsLayout = true }
     }
 
     override func viewDidChangeBackingProperties() {

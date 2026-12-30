@@ -58,11 +58,10 @@ struct ShelfChoiceTabs<Value: Hashable>: NSViewRepresentable {
 /// The preview never writes to the filter binding. A single release commits the target.
 struct ShelfChoiceSlider: View {
     typealias Slot = ShelfChoiceTrack.Slot
-    private struct Drag: Equatable { let target: Int? }
     @Environment(\.isEnabled) private var enabled
     @Environment(\.shelfReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var activeState
-    @GestureState private var drag: Drag?
+    @GestureState private var dragging = false
     @State private var lens = ShelfChoiceTrack.Lens()
     @State private var hover: Int?
     @State private var cancelled = false
@@ -71,14 +70,8 @@ struct ShelfChoiceSlider: View {
 
     var body: some View {
         let rail = ShelfChoiceRail(slots: slots)
-        let target = enabled && !cancelled ? drag?.target : nil
-        let preview = target.map { index in
-            slots.indices.map { i in
-                Slot(title: slots[i].title, rect: slots[i].rect, selected: i == index,
-                     pressed: false, highlight: i == index ? 0.16 : 0)
-            }
-        }
-        ShelfChoiceTrack(slots: preview ?? restingSlots, lens: target != nil && !reduceMotion ? lens : nil)
+        let active = enabled && !cancelled && dragging
+        ShelfChoiceTrack(slots: restingSlots, lens: active ? lens : nil)
             .contentShape(Rectangle())
             .onContinuousHover { phase in
                 let next: Int?
@@ -87,23 +80,29 @@ struct ShelfChoiceSlider: View {
                 if next != hover { hover = next }
             }
             .gesture(DragGesture(minimumDistance: 0)
-                .updating($drag) { value, state, _ in
+                .updating($dragging) { value, state, _ in
                     let sample = enabled && !cancelled
                         ? rail.preview(from: value.startLocation, to: value.location, reduceMotion: reduceMotion) : nil
-                    // SwiftUI can coalesce a change of segment and its reversal into a single frame.
-                    lens.frame = sample?.frame
-                    if let frame = sample?.frame { lens.track?.moveLens(to: frame) }
-                    let next = Drag(target: sample?.target)
-                    if state != next { state = next }
+                    // Preview directly on the track. SwiftUI observes only the gesture lifetime.
+                    let crossed = lens.preview?.target != sample?.target
+                    lens.preview = sample
+                    if !state {
+                        lens.track = nil
+                        state = true
+                    } else if crossed {
+                        lens.track?.retarget(lens.highlight(slots), frame: sample?.frame)
+                    } else if let frame = sample?.frame {
+                        lens.track?.moveLens(to: frame)
+                    }
                 }
                 .onEnded { value in
                     guard enabled, !cancelled, let target = rail.index(at: value.location) else { return }
                     choose(target)
                 })
             .allowsWindowActivationEvents(true)
-            .onChange(of: drag == nil) { if drag == nil { cancelled = false } }
-            .onChange(of: activeState) { if activeState == .inactive && drag != nil { cancelled = true } }
-            .onChange(of: enabled) { if !enabled && drag != nil { cancelled = true } }
+            .onChange(of: dragging) { if !dragging { cancelled = false } }
+            .onChange(of: activeState) { if activeState == .inactive && dragging { cancelled = true } }
+            .onChange(of: enabled) { if !enabled && dragging { cancelled = true } }
     }
 
     private var restingSlots: [Slot] {
@@ -115,6 +114,7 @@ struct ShelfChoiceSlider: View {
 }
 
 struct ShelfChoiceRail {
+    typealias Preview = (target: Int, frame: CGRect?)
     let slots: [ShelfChoiceTrack.Slot]
 
     func index(at point: CGPoint) -> Int? {
@@ -131,7 +131,7 @@ struct ShelfChoiceRail {
         return nearest
     }
 
-    func preview(from start: CGPoint, to location: CGPoint, reduceMotion: Bool) -> (target: Int, frame: CGRect?)? {
+    func preview(from start: CGPoint, to location: CGPoint, reduceMotion: Bool) -> Preview? {
         guard let target = index(at: location) else { return nil }
         guard !reduceMotion else { return (target, nil) }
         let origin = slots[index(at: start) ?? target].rect
@@ -160,11 +160,20 @@ struct ShelfChoiceTrack: NSViewRepresentable {
         let selected: Bool
         let pressed: Bool
         var highlight: Double
+        var surfaceHighlight: Double { selected ? 0 : highlight }
     }
 
     final class Lens {
         weak var track: Track?
-        var frame: CGRect?
+        var preview: ShelfChoiceRail.Preview?
+
+        func highlight(_ slots: [Slot]) -> [Slot] {
+            guard let target = preview?.target, slots.indices.contains(target) else { return slots }
+            return slots.enumerated().map { index, slot in
+                Slot(title: slot.title, rect: slot.rect, selected: index == target,
+                     pressed: false, highlight: index == target ? 0.16 : 0)
+            }
+        }
     }
 
     @Environment(\.shelfColors) private var colors
@@ -175,7 +184,8 @@ struct ShelfChoiceTrack: NSViewRepresentable {
     func makeNSView(context: Context) -> Track { Track(frame: .zero) }
     func updateNSView(_ view: Track, context: Context) {
         lens?.track = view
-        view.update(slots, colors: colors, reduceMotion: reduceMotion, lens: lens?.frame)
+        view.update(lens?.highlight(slots) ?? slots, colors: colors, reduceMotion: reduceMotion,
+                    lens: reduceMotion ? nil : lens?.preview?.frame)
     }
 
     final class Track: NSView {
@@ -312,9 +322,9 @@ struct ShelfChoiceTrack: NSViewRepresentable {
                                                            cornerHeight: radius, transform: nil)
                     set(shape, on: surface, duration: duration)
                 }
-                if !sameLayout || previous[i].highlight != slot.highlight || previous[i].selected != slot.selected {
+                if !sameLayout || previous[i].surfaceHighlight != slot.surfaceHighlight {
                     tint(surface, base: colors.containerHigh, ink: colors.muted,
-                         highlight: slot.selected ? 0 : slot.highlight, animated: continuous)
+                         highlight: slot.surfaceHighlight, animated: continuous)
                 }
                 if !previous.indices.contains(i) || previous[i].title != slot.title {
                     label.text.string = slot.title
@@ -349,6 +359,11 @@ struct ShelfChoiceTrack: NSViewRepresentable {
             palette = colors
         }
 
+        fileprivate func retarget(_ slots: [Slot], frame: CGRect?) {
+            guard let palette else { return }
+            update(slots, colors: palette, reduceMotion: reduced, lens: reduced ? nil : frame)
+        }
+
         fileprivate func moveLens(to frame: CGRect) {
             guard let previousLens, previousLens != frame, let palette, !reduced else { return }
             CATransaction.begin()
@@ -371,17 +386,31 @@ struct ShelfChoiceTrack: NSViewRepresentable {
             if #available(macOS 26, *), let rect {
                 let glass = (glassLens as? NSGlassEffectView) ?? NSGlassEffectView(frame: rect)
                 if glassLens == nil {
+                    glass.wantsLayer = true
                     addSubview(glass)
                     glassLens = glass
                 }
                 if glass.cornerRadius != rect.height / 2 { glass.cornerRadius = rect.height / 2 }
-                if glass.frame != rect { glass.frame = rect }
+                // AppKit solves the enclosing layout on a frame resize. Composite small changes
+                // until stretching the capsule radius would move its edge by one backing pixel.
+                let base = glass.frame
+                let stretch = rect.width / (glass.layer?.bounds.width ?? base.width)
+                if let layer = glass.layer, base.height == rect.height, stretch.isFinite,
+                   abs(stretch - 1) * glass.cornerRadius * selection.contentsScale <= 1 {
+                    let delta = rect.minX + rect.width * layer.anchorPoint.x - layer.position.x
+                    let move = CGAffineTransform(translationX: delta, y: rect.midY - base.midY)
+                    layer.setAffineTransform(move.scaledBy(x: stretch, y: 1))
+                } else {
+                    glass.layer?.setAffineTransform(.identity)
+                    glass.frame = rect
+                }
                 if glass.isHidden { glass.isHidden = false }
                 if !selection.isHidden { selection.isHidden = true }
                 return
             }
             #endif
             guard selection.isHidden else { return }
+            glassLens?.layer?.setAffineTransform(.identity)
             glassLens?.isHidden = true
             selection.isHidden = false
         }

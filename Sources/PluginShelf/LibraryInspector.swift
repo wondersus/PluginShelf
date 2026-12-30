@@ -5,7 +5,7 @@ struct LibraryInspector: View {
     @Environment(Model.self) private var m
     @Environment(\.shelfColors) private var colors
     @Environment(\.shelfReduceMotion) private var reduceMotion
-    let selected: [CatalogItem]
+    let selected: CatalogResults
     let familyCount: Int
     let edit: (CatalogItem) -> Void
     let family: (CatalogItem) -> Void
@@ -126,8 +126,7 @@ struct LibraryInspector: View {
     }
 
     private var multiple: some View {
-        let ids = Set(selected.map(\.id))
-        let protected = selected.count { m.locked($0.id) }
+        let protected = m.filters.isEmpty ? 0 : selected.count { m.locked($0.id) }
         return VStack(alignment: .leading, spacing: 8) {
             Text("已选 \(selected.count) 个插件").shelfType(.title).foregroundStyle(colors.ink)
                 .accessibilityAddTraits(.isHeader)
@@ -135,17 +134,17 @@ struct LibraryInspector: View {
                 ShelfBadge(title: "\(protected) 项受保护", fill: colors.secondaryContainer, ink: colors.onSecondaryContainer)
             }
             ShelfInspectorDivider().padding(.vertical, 6)
-            Button { m.reveal(Array(ids)) } label: {
+            Button { m.reveal(Array(selected.ids)) } label: {
                 Label("在 Finder 中显示", systemImage: "folder").frame(maxWidth: .infinity, alignment: .leading)
             }
-            Button { copy(ids) } label: {
+            Button { copy(selected.ids) } label: {
                 Label("复制路径", systemImage: "document.on.document").frame(maxWidth: .infinity, alignment: .leading)
             }
-            Button { m.toggleFavorites(ids) } label: {
-                Label(ids.isSubset(of: m.favorites) ? "取消收藏" : "批量收藏", systemImage: "star")
+            Button { m.toggleFavorites(selected.ids) } label: {
+                Label(selected.allSatisfy(\.favorite) ? "取消收藏" : "批量收藏", systemImage: "star")
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Button { group(ids) } label: {
+            Button { group(selected.ids) } label: {
                 Label("归到同一产品系列…", systemImage: "square.stack").frame(maxWidth: .infinity, alignment: .leading)
             }
         }

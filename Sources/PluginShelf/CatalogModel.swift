@@ -19,7 +19,12 @@ enum CatalogOrder: String, CaseIterable, Codable {
     case name = "名称", vendor = "厂商", type = "类型", newest = "日期（最新）", oldest = "日期（最早）",
          family = "产品系列", version = "版本", format = "格式"
 
-    var comparator: KeyPathComparator<CatalogItem> {
+    // Reuse the Foundation comparators when rebuilding columns and switching an existing sort.
+    private static let comparators = Dictionary(uniqueKeysWithValues: allCases.map { ($0, $0.makeComparator()) })
+
+    var comparator: KeyPathComparator<CatalogItem> { Self.comparators[self] ?? makeComparator() }
+
+    private func makeComparator() -> KeyPathComparator<CatalogItem> {
         switch self {
         case .name: return KeyPathComparator(\.plugin.name, comparator: .localizedStandard)
         case .vendor: return KeyPathComparator(\.vendor, comparator: .localizedStandard)
@@ -88,7 +93,7 @@ extension Model {
     var selectedCatalog: [CatalogItem] {
         let ids = selected
         guard !ids.isEmpty else { return [] }
-        return catalogResults.selected(ids)
+        return catalogResults.selected(ids).materialized
     }
 
     var hasCatalogFilters: Bool {
@@ -208,7 +213,8 @@ final class CatalogResults: RandomAccessCollection, Equatable {
     static func == (lhs: CatalogResults, rhs: CatalogResults) -> Bool {
         if lhs === rhs { return true }
         guard lhs.count == rhs.count else { return false }
-        if lhs.order == rhs.order && lhs.items == rhs.items { return true }
+        // A small selection must not compare the hidden inventory on a metadata change.
+        if lhs.count == lhs.items.count && lhs.order == rhs.order && lhs.items == rhs.items { return true }
         return lhs.elementsEqual(rhs)
     }
 
@@ -219,15 +225,31 @@ final class CatalogResults: RandomAccessCollection, Equatable {
         return old.symmetricDifference(new).compactMap { id in cachedPositions[id].map { order[$0] } }
     }
 
-    func selected(_ ids: Set<String>) -> [CatalogItem] {
-        guard !ids.isEmpty else { return [] }
-        if ids.count < count / 4, positions.count == count {
-            return ids.compactMap { positions[$0] }.sorted().map { self[$0] }
+    // A selection is a view of this exact snapshot, in display order, including duplicate rows.
+    func selected(_ ids: Set<String>) -> CatalogResults {
+        var chosen: [Int]
+        if ids.isEmpty {
+            chosen = []
+        } else if ids.count < count / 4, positions.count == count {
+            let lookup = positions
+            chosen = ids.compactMap { lookup[$0] }.sorted().map { order[$0] }
+        } else {
+            // Keep the original indices on select-all. A stale ID can replace a real one
+            // without changing the count, so verify membership and never scan a row twice.
+            guard let gap = order.firstIndex(where: { !ids.contains(items[$0].id) }) else { return self }
+            chosen = Array(order[..<gap])
+            chosen.reserveCapacity(Swift.min(ids.count, count))
+            for index in order[(gap + 1)...] where ids.contains(items[index].id) { chosen.append(index) }
         }
-        let chosen = order.filter { ids.contains(items[$0].id) }
-        // A complete selection in scan order can share the immutable catalog.
-        if chosen.elementsEqual(items.indices) { return items }
-        return chosen.map { items[$0] }
+        return CatalogResults(items: chosen.isEmpty ? [] : items,
+                              rowOrder: .init(inventory: rowOrder.inventory, indices: chosen))
+    }
+
+    var ids: Set<String> { Set(order.lazy.map { self.items[$0].id }) }
+
+    fileprivate var materialized: [CatalogItem] {
+        if order.elementsEqual(items.indices) { return items }
+        return order.map { items[$0] }
     }
 }
 

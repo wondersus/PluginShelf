@@ -59,7 +59,7 @@ struct LibraryView: View {
     private struct SelectedRows<Content: View>: View {
         @Environment(Model.self) private var model
         let results: CatalogResults
-        @ViewBuilder let content: ([CatalogItem]) -> Content
+        @ViewBuilder let content: (CatalogResults) -> Content
 
         var body: some View { content(results.selected(model.selected)) }
     }
@@ -337,7 +337,7 @@ struct LibraryView: View {
         return actions
     }
 
-    private func footer(_ rows: CatalogResults, selected: [CatalogItem]) -> some View {
+    private func footer(_ rows: CatalogResults, selected: CatalogResults) -> some View {
         let allSelected = selected.count == rows.count
         let canManage = selected.contains { !m.locked($0.id) }
         return HStack(spacing: 8) {
@@ -350,7 +350,7 @@ struct LibraryView: View {
             Spacer(minLength: 4)
             if !rows.isEmpty {
                 Button(allSelected ? "取消全选" : "全选结果") {
-                    m.selected = allSelected ? [] : Set(rows.lazy.map(\.id))
+                    m.selected = allSelected ? [] : rows.ids
                 }
                 .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
                 .help(allSelected ? "清除插件库的选择" : "只选择当前筛选结果")
@@ -367,7 +367,7 @@ struct LibraryView: View {
         .shelfActionBar()
     }
 
-    private func organizationMenu(selected: [CatalogItem]) -> some View {
+    private func organizationMenu(selected: CatalogResults) -> some View {
         ShelfMenu(title: "整理目录", symbol: "folder") {
             [.heading("在当前用户的格式目录中整理")] + OrganizationRule.allCases.map { rule in
                 .action("按" + rule.rawValue + "整理所选…", enabled: !selected.isEmpty) { m.previewOrganization(rule) }
@@ -379,7 +379,7 @@ struct LibraryView: View {
         }.fixedSize()
     }
 
-    private func inspector(_ selected: [CatalogItem], catalog: CatalogIndex) -> some View {
+    private func inspector(_ selected: CatalogResults, catalog: CatalogIndex) -> some View {
         LibraryInspector(selected: selected, familyCount: selected.first.map { catalog.familyCount($0.familyKey) } ?? 0,
                          edit: { editItem = $0 }, family: { familyItem = $0 },
                          group: configureGroup, copy: copyPaths)

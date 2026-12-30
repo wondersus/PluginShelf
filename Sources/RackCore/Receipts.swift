@@ -197,9 +197,24 @@ public struct Receipts: Sendable {
         ["app", "framework", "bundle", "appex", "plugin", "kext"] + Format.allCases.map(\.suffix)
     )
     static func insideForeignBundle(_ path: String) -> Bool {
-        return URL(fileURLWithPath: path).deletingLastPathComponent().pathComponents.contains {
-            foreignBundleExtensions.contains(($0 as NSString).pathExtension.lowercased())
+        func isBundle(_ name: String) -> Bool {
+            foreignBundleExtensions.contains((name as NSString).pathExtension.lowercased())
         }
+
+        // Inspect only dotted ancestors. Split on POSIX bytes so a combining mark cannot mask a slash.
+        let bytes = path.utf8, slash = UInt8(ascii: "/")
+        guard bytes.first == slash, bytes.last != slash, let leaf = bytes.lastIndex(of: slash) else {
+            return URL(fileURLWithPath: path).deletingLastPathComponent().pathComponents.contains(where: isBundle)
+        }
+        var ancestors = bytes[..<leaf]
+        while let dot = ancestors.lastIndex(of: UInt8(ascii: ".")),
+              let parent = ancestors[..<dot].lastIndex(of: slash) {
+            let end = ancestors[dot...].firstIndex(of: slash) ?? ancestors.endIndex
+            let name = ancestors[ancestors.index(after: parent)..<end]
+            if isBundle(String(decoding: name, as: UTF8.self)) { return true }
+            ancestors = ancestors[..<parent]
+        }
+        return false
     }
     public func details(_ receipt: Receipt, layout: Layout) throws -> PackageDetails {
         var result = PackageDetails(), seen = Set<String>()

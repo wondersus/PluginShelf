@@ -47,6 +47,12 @@ flowchart TD
 
 `PluginShelfApp` 的 `@State` 持有 `@MainActor @Observable Model`，通过环境传给窗口。`@StateObject` 持有安装包的 `ShelfModel`，通过环境对象传入。`@AppStorage` 持有外观偏好。`ShelfWindow` 组织分栏与内容，窗口最小 890 × 560，默认 1280 × 760。首次挂载时，只有 `inventoryReady` 还没准备好才启动库扫描。
 
+安装包的高亮行由 `ShelfModel.selectedItemID` 访问独立的 Observation 状态，勾选集合仍由安装包工作流管理。隐藏详情时，文件列表也必须读取高亮行，才能接收键盘或程序发起的选中变化。只订阅 `objectWillChange` 的视图不会因光标移动重绘。
+
+每次收据扫描持有独立的 `ReceiptScanStatus`。后台工作只写入这次扫描的最新文案。视图停放时保留扫描任务，只有当前收据页的进度文字订阅更新。切回页面时读取最新值。若刷新取消了旧任务，它持有的状态与新一轮分离。
+
+`CatalogResults` 用当前库存与行号表达选区。全选先逐项核对成员，不能用数量相等代替身份相等。稀疏选择只在位置表无重复时使用索引。生成文件操作输入时再取得实际数组，顺序与当前显示一致。
+
 `Page` 代表五个主页面。用户看到的顺序取自 [ShelfSidebarNavigation](../../Sources/PluginShelf/ShelfSidebarNavigation.swift) 的 `order`。枚举声明把安装包放在末尾，界面第三项却是安装包。这解释了为什么新的 ⌘数字快捷键必须从 `order` 派生。安装包内部还有 `ShelfPage` 区分待整理、已归档、整理记录。外层路由和内层子页共同决定可见内容。
 
 | 生命周期 | 数据举例 | 离开页面后的要求 |

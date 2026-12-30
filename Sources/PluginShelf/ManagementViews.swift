@@ -11,7 +11,7 @@ struct ReceiptView: View {
             if m.scanningReceipts {
                 VStack(spacing: 12) {
                     ProgressView().controlSize(.regular)
-                    Text(m.receiptProgress).shelfType(.body).foregroundStyle(colors.muted)
+                    ProgressLabel().shelfType(.body).foregroundStyle(colors.muted)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .modifier(ShelfCard())
@@ -72,6 +72,14 @@ struct ReceiptView: View {
                 }, open: { _ in })
             }
         }.modifier(ShelfCard())
+    }
+
+    // A parked page keeps its geometry but should not observe progress ticks.
+    private struct ProgressLabel: View {
+        @Environment(Model.self) private var model
+        var body: some View {
+            if model.page == .receipts { Text(model.receiptProgress) }
+        }
     }
 
     @ViewBuilder private var receiptDetail: some View {

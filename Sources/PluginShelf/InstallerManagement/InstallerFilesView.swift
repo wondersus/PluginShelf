@@ -15,7 +15,10 @@ struct InstallerFilesView: View {
         let order = RowOrder(page: page, generation: model.audioGeneration, ids: model.visibleFileIDs)
         let content = RowContent(revision: model.fileContentRevision, scope: model.scope,
                                  audio: model.format == .audioPlugins, locked: selectionLocked)
-        let selected = showInspector || page == .archive ? model.selectedItemID.flatMap { id in
+        // Track the cursor even when the inspector is hidden. A keyboard or
+        // programmatic selection still has to reach the native table.
+        let selectedID = model.selectedItemID
+        let selected = showInspector || page == .archive ? selectedID.flatMap { id in
             order.ids.firstIndex(of: id).map { rows[$0].item }
         } : nil
         GeometryReader { geometry in

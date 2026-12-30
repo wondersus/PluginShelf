@@ -229,7 +229,16 @@ public final class ShelfModel: ObservableObject {
            fileSort.keyPath == \InstallerFileRow.checkRank { order = .name }
     }
     @Published public var query = ""
-    @Published public var selectedItemID: String?
+    // Moving the cursor changes the file list and inspector only. The window,
+    // app commands and recognition UI do not depend on the highlighted row.
+    @Observable fileprivate final class FileSelection {
+        var id: String?
+    }
+    private let selection = FileSelection()
+    public var selectedItemID: String? {
+        get { selection.id }
+        set { selection.id = newValue }
+    }
     @Published public var selectedBatchID: UUID?
     @Published public var historySort = [KeyPathComparator(\ArchiveBatch.date, order: .reverse)]
     @Published public var searchRequest: UUID?

@@ -74,7 +74,11 @@ final class Model {
     var message: String?
     var busy: String?
     var scanningReceipts = false
-    var receiptProgress = ""
+    private var receiptStatus = ReceiptScanStatus()
+    var receiptProgress: String {
+        get { receiptStatus.text }
+        set { receiptStatus.text = newValue }
+    }
     var receiptWarnings: [String] = []
     var baseline: Snapshot? {
         didSet {
@@ -89,7 +93,6 @@ final class Model {
     var inventoryReady = false
     @ObservationIgnored private let receiptReader: Receipts
     @ObservationIgnored private var receiptTask: Task<Void, Never>?
-    @ObservationIgnored private var receiptScanID: UUID?
     @ObservationIgnored private var detailsTask: Task<Void, Never>?
     @ObservationIgnored private var snapshotTask: Task<Void, Never>?
     @ObservationIgnored private var operationID = UUID()
@@ -188,7 +191,7 @@ final class Model {
 
     private func refresh(readSavedBaseline: Bool) {
         guard busy == nil else { return }
-        receiptTask?.cancel(); receiptTask = nil; receiptScanID = nil; scanningReceipts = false
+        receiptTask?.cancel(); receiptTask = nil; scanningReceipts = false
         detailsTask?.cancel(); selectedPackage = nil; details = PackageDetails(); packageSelection = []
         receipts = []; receiptReady = false; receiptWarnings = []
         run("正在扫描插件目录") { [layout] in
@@ -230,9 +233,10 @@ final class Model {
 
     func loadReceipts() {
         guard !receiptReady && !scanningReceipts else { return }
-        scanningReceipts = true; receiptProgress = "准备读取安装收据"
-        let scanID = UUID()
-        receiptScanID = scanID
+        let status = ReceiptScanStatus()
+        status.text = "准备读取安装收据"
+        receiptStatus = status
+        scanningReceipts = true
         let layout = self.layout
         let reader = receiptReader
         receiptTask = Task {
@@ -240,11 +244,7 @@ final class Model {
             let worker = Task.detached {
                 let (rows, warnings) = try await reader.discover(layout) { done, total in
                     guard done == total || progress.shouldPublish() else { return }
-                    Task { @MainActor in
-                        if self.receiptScanID == scanID && self.scanningReceipts {
-                            self.receiptProgress = "已检查 \(done) / \(total) 张收据"
-                        }
-                    }
+                    status.text = "已检查 \(done) / \(total) 张收据"
                 }
                 var dates: [String: Date] = [:]
                 for row in rows {
@@ -498,6 +498,22 @@ final class Model {
         activeTask = Task {
             do { try await work() } catch { message = error.localizedDescription }
             if operationID == id { busy = nil }
+        }
+    }
+}
+
+// Each scan owns its latest value. A cancelled worker cannot publish into a
+// later scan, and a scan with no visible reader never enqueues UI work.
+@Observable private final class ReceiptScanStatus: Sendable {
+    private let latest = OSAllocatedUnfairLock(initialState: "")
+
+    var text: String {
+        get {
+            access(keyPath: \.text)
+            return latest.withLock { $0 }
+        }
+        set {
+            withMutation(keyPath: \.text) { latest.withLock { $0 = newValue } }
         }
     }
 }

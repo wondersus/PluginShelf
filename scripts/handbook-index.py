@@ -29,10 +29,10 @@ FOLDERS = (
 # 章节文件名、常用问题、入口文件、建议阅读的测试。生成时将文件名解析成仓库相对路径。
 ROUTES = (
     ("workflows", "第一次使用，怎样停用插件、检查旧工程再恢复原位", "LibraryView.swift Model.swift Vault.swift", "WorkflowTests.swift"),
-    ("architecture", "应用从哪里启动，谁持有页面状态和异步结果", "PluginShelfApp.swift Model.swift ShelfModel.swift", "NavigationDataTests.swift"),
+    ("architecture", "应用从哪里启动，谁持有页面状态和异步结果", "PluginShelfApp.swift Model.swift ShelfModel.swift", "NavigationDataTests.swift BackgroundUpdateTests.swift"),
     ("catalog", "扫描漏掉插件，厂商或类型识别有误", "Library.swift Catalog.swift VendorCatalog.swift VendorAliases.swift", "CatalogEvidenceTests.swift ShelfTests.swift"),
-    ("catalog", "搜索、排序、收藏或清单对比的结果不对", "CatalogModel.swift Library.swift Catalog.swift", "SortTests.swift LibraryPerformanceTests.swift CatalogPropertyTests.swift ShelfTests.swift"),
-    ("catalog", "安装收据与共用偏好文件如何核对", "Receipts.swift ReceiptRemoval.swift", "ReceiptListingTests.swift SelectionBoundaryTests.swift ShelfTests.swift"),
+    ("catalog", "搜索、排序、收藏或清单对比的结果不对", "CatalogModel.swift Library.swift Catalog.swift", "SortTests.swift LibraryPerformanceTests.swift CatalogPropertyTests.swift CatalogSelectionReuseTests.swift ShelfTests.swift"),
+    ("catalog", "安装收据与共用偏好文件如何核对", "Receipts.swift ReceiptRemoval.swift", "ReceiptListingTests.swift HostPreviewPropertyTests.swift SelectionBoundaryTests.swift ShelfTests.swift"),
     ("vault", "已停用插件移至废纸篓被拒绝，或恢复时原位有同名文件", "Vault.swift Preview.swift Model.swift", "ShelfTests.swift WorkflowTests.swift"),
     ("vault", "批量授权移动取消或中断后如何恢复", "BatchMoveAuthorization.swift BatchMoveWorker.swift Vault.swift", "BatchAuthorizationTests.swift"),
     ("vault", "目录整理时为什么保留配套文件", "Organizer.swift Catalog.swift", "ShelfTests.swift"),
@@ -41,7 +41,7 @@ ROUTES = (
     ("installers", "检查嵌套压缩包、ZIP64 和 PKG 载荷", "ZipInstaller.swift PackageArchiveMetadata.swift NativeArchiveInstaller.swift", "InstallerArchiveRecognitionTests.swift ZipInstallerTests.swift"),
     ("installers", "更换管理目录，归档、撤销或删除安装包", "ManagedInstallerFolder.swift ShelfStore.swift ShelfModel.swift", "ManagedFolderTests.swift ShelfStoreTests.swift InstallerPropertyTests.swift"),
     ("interface", "侧栏点击、开合、焦点和切页卡顿", "ShelfSidebarNavigation.swift ShelfSidebarToggle.swift ShelfPageViewport.swift", "SidebarSelectionTests.swift MotionTests.swift NavigationDataTests.swift"),
-    ("interface", "明暗主题、玻璃按钮与操作栏、下拉菜单和分段悬停动画", "ShelfDesign.swift ShelfGlass.swift ShelfActionBar.swift ShelfDropdown.swift ShelfChoiceTrack.swift ShelfMotion.swift", "AppearanceIntegrationTests.swift DropdownMotionTests.swift ControlPropertyTests.swift MotionTests.swift"),
+    ("interface", "明暗主题、玻璃按钮与操作栏、下拉菜单和分段悬停动画", "ShelfDesign.swift ShelfGlass.swift ShelfActionBar.swift ShelfDropdown.swift ShelfChoiceTrack.swift ShelfMotion.swift", "AppearanceIntegrationTests.swift DropdownMotionTests.swift ControlPropertyTests.swift LegacyLensTests.swift MotionTests.swift"),
     ("interface", "表格选中高亮、行分割线和快捷键冲突", "ShelfNativeTable.swift ShelfRowSelection.swift PluginShelfApp.swift", "FileRowRenderingTests.swift KeyboardTests.swift InstallerKeyboardTests.swift InstallerTablePropertyTests.swift"),
     ("performance", "复现耗时、内存和包体对照", "benchmark.py navigation-benchmark.py native-soak.py verify-build.py", "PerformanceTests.swift RecognitionPerformanceTests.swift"),
     ("testing", "怎样运行回归、打包并在不同 macOS 版本上验证发行产物", "swift-project.sh build-app.sh build-installer-pkg.py verify-build.py macos.yml release.yml", "WorkflowTests.swift"),
