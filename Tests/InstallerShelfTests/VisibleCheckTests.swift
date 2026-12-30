@@ -24,20 +24,24 @@ import Testing
                 let visible = model.visibleItems.filter { !$0.isRetained }
                 let ready = visible.filter { !$0.needsReview }
                 let mixed = !ready.isEmpty && ready.count < visible.count
-                let target = Set((mixed ? ready : visible).map(\.id))
+                let target = Set(visible.map(\.id))
                 let hidden = downloads.first { !$0.isRetained && !model.visibleFileIDs.contains($0.id) }
                 if let hidden { model.setChecked(true, for: hidden) }
                 let expected: InstallerCheckAction? = visible.isEmpty ? nil :
                     mixed ? .selectReady : ready.isEmpty ? .selectReview : .selectAll
                 try #require(model.visibleCheckAction == expected)
                 try #require(model.canIncludeReview == mixed)
+                if mixed {
+                    model.checkVisible(.toggle)
+                    try #require(Set(model.checkedItems.map(\.id)) == Set(ready.map(\.id)))
+                    try #require(model.visibleCheckAction == .clear && model.canIncludeReview)
+                }
                 model.checkVisible(.selectAll)
                 try #require(Set(model.checkedItems.map(\.id)) == target)
                 let revision = model.fileContentRevision
                 model.checkVisible(.selectAll)
                 try #require(model.fileContentRevision == revision)
-                model.checkVisible(.includeReview)
-                try #require(Set(model.checkedItems.map(\.id)) == Set(visible.map(\.id)))
+                try #require(Set(model.checkedItems.map(\.id)) == target)
                 try #require(!model.canIncludeReview && !model.isChecked(kept))
                 if !visible.isEmpty {
                     try #require(model.visibleCheckAction == .clear)
@@ -58,7 +62,7 @@ import Testing
     try fixture.archiveFile("Archived.pkg")
     let model = ShelfModel(store: fixture.store)
     try #require(await model.readSnapshot())
-    model.checkVisible(.includeReview)
+    model.checkVisible(.selectAll)
     #expect(model.visibleCheckedCount == 3)
     try Data("different content".utf8).write(to: image)
     try #require(await model.readSnapshot())
@@ -75,6 +79,6 @@ import Testing
     #expect(model.isChecked(plugin))
     model.page = .archive
     let revision = model.fileContentRevision
-    model.checkVisible(.includeReview)
+    model.checkVisible(.selectAll)
     #expect(model.visibleCheckAction == nil && model.checkedItems.isEmpty && model.fileContentRevision == revision)
 }

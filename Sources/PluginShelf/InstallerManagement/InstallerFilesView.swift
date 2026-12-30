@@ -366,8 +366,8 @@ struct InstallerFilesView: View {
         let action = model.visibleCheckAction
         Group {
             if model.canIncludeReview {
-                Button("全选（含待确认）") { model.checkVisible(.includeReview) }
-                    .help("勾选当前筛选结果，包括待确认项，不会移动文件")
+                Button("全选（含待确认）") { model.checkVisible(.selectAll) }
+                    .help("⌘A 勾选当前结果中的所有项目，包括待确认项，不会移动文件")
             }
             Button(action?.title ?? "全选结果") { model.checkVisible(.toggle) }
                 .disabled(action == nil)
@@ -392,7 +392,7 @@ private extension InstallerCheckAction {
     var hint: String {
         switch self {
         case .clear: "清除当前列表的勾选，保留筛选外的勾选"
-        case .selectReady: "⌘A 只补选可归档项，保留手动勾选的待确认项"
+        case .selectReady: "只补选可归档项，保留已勾选的待确认项"
         case .selectAll, .selectReview: "⌘A 勾选当前筛选结果，不会移动文件"
         }
     }

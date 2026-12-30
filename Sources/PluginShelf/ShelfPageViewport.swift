@@ -509,7 +509,7 @@ private struct InstallerPageHeading: View {
                 if installers.scope == .pending && installers.count(in: .review) > 0 {
                     return installers.count(in: .ready) == 0
                         ? "这些项目都需要确认。核对后，可逐项勾选或按 ⌘A 全选。"
-                        : "⌘A 只补选可归档项。如需包含待确认项，请在底栏全选。"
+                        : "⌘A 全选当前结果，包括待确认项。归档前请核对内容。"
                 }
             }
             return "勾选项目后，可归档或移到废纸篓。"

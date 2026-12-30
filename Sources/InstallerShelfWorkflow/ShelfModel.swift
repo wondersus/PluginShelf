@@ -99,7 +99,7 @@ public enum InstallerCheckAction: Equatable {
 }
 
 public enum InstallerCheckCommand {
-    case selectAll, toggle, includeReview
+    case selectAll, toggle
 }
 
 public enum ShelfOrder: String, CaseIterable {
@@ -594,19 +594,19 @@ public final class ShelfModel: ObservableObject {
         updateChecks(items, action: checked ? target : .clear)
     }
 
-    // Resolve at dispatch time. Only the toggle button can clear, and only the
-    // explicit include-review button can add unchecked review files to a mixed list.
+    // The footer toggle can target ready items only. Select All always includes
+    // every eligible row in the current snapshot, even when the toggle says Clear.
     public func checkVisible(_ command: InstallerCheckCommand) {
         guard !checksLocked, recognitionReport == nil, presentedIssues == nil, trashRequest == nil else { return }
         let files = visibleFiles
-        guard var action = files.checkAction else { return }
+        guard let toggleAction = files.checkAction else { return }
+        let action: InstallerCheckAction
         switch command {
         case .selectAll:
-            guard action != .clear else { return }
-        case .includeReview:
-            guard files.canIncludeReview else { return }
+            guard files.checkedCount < files.eligibleCount else { return }
             action = .selectAll
-        case .toggle: break
+        case .toggle:
+            action = toggleAction
         }
         let items = files.rows.lazy.map(\.item)
         if format == .audioPlugins {

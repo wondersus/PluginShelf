@@ -37,6 +37,7 @@ func installerFileListKeyCommandsRespectFocusAndEligibility() async throws {
     let second = try #require(candidates.first { $0.name == names[1] })
     let excluded = try #require(candidates.first { $0.name == names[2] })
     let retained = try #require(candidates.first { $0.name == names[3] && $0.isRetained })
+    let review = try #require(candidates.first { $0.name == names[4] && $0.needsReview })
 
     let suite = "test.PluginShelf.installerKeys." + UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -93,13 +94,14 @@ func installerFileListKeyCommandsRespectFocusAndEligibility() async throws {
     }
     try #require(window.makeFirstResponder(filtered))
     try send(0, "a", modifiers: .command)
-    #expect(Set(model.checkedItems.map(\.id)) == [first.id, second.id])
+    #expect(Set(model.checkedItems.map(\.id)) == [first.id, second.id, review.id])
     try send(0, "a", modifiers: .command)
-    #expect(Set(model.checkedItems.map(\.id)) == [first.id, second.id])
+    #expect(Set(model.checkedItems.map(\.id)) == [first.id, second.id, review.id])
     #expect(!model.isChecked(excluded) && !model.isChecked(retained))
     filtered.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
     _ = try await waitForInstallerKeyboard("选中待确认 ISO") { model.selectedItemID == names[4] ? true : nil }
     try send(49, " ")
+    #expect(model.checkedItems.map(\.name) == [first.name, second.name])
     try send(0, "a", modifiers: .command)
     #expect(model.checkedItems.map(\.name) == [first.name, second.name, names[4]])
     try send(49, " ")
@@ -111,7 +113,20 @@ func installerFileListKeyCommandsRespectFocusAndEligibility() async throws {
     editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
     try send(49, " ")
     _ = try await waitForInstallerKeyboard("搜索框接收空格") { editor.string == "Keyboard " ? true : nil }
-    try send(0, "a", modifiers: .command)
+    // Swift Testing has no application Edit menu. Supply its native command so
+    // the event must pass the table's local monitor to reach the field editor.
+    do {
+        let previousMenu = application.mainMenu
+        let menu = NSMenu()
+        let edit = NSMenu(title: "编辑")
+        menu.addItem(withTitle: "编辑", action: nil, keyEquivalent: "").submenu = edit
+        edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a").target = editor
+        application.mainMenu = menu
+        defer { application.mainMenu = previousMenu }
+        try send(0, "a", modifiers: .command)
+    }
+    #expect(editor.selectedRange() == NSRange(location: 0, length: editor.string.utf16.count))
+    #expect(!model.isChecked(review))
     try send(51, "\u{7f}", modifiers: .command)
     #expect(model.trashRequest == nil)
     #expect(!model.isChecked(first) && model.isChecked(second))

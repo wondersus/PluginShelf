@@ -2565,7 +2565,7 @@
         },
         {
           "name": "installerExplicitBulkReviewTracksFileRevisionAndAudioSelection",
-          "line": 53
+          "line": 57
         }
       ]
     },
@@ -2827,7 +2827,7 @@
         },
         {
           "name": "installerFileCopyPublishesAFileURLToAnIsolatedPasteboard",
-          "line": 156
+          "line": 171
         }
       ]
     },

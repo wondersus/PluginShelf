@@ -11,7 +11,7 @@
 </p>
 <p align="center">macOS 15.0 or later · Apple silicon and Intel · Simplified Chinese interface</p>
 
-**[2.0 prerelease · Build 61](https://github.com/wondersus/PluginShelf/releases/tag/v2.0.0-beta.61)** · Restores the Select All button and ⌘A in Installers. ISO images and other files needing review start unchecked. In mixed results, use **全选（含待确认）** to include those files explicitly. [Preview](website/assets/installers.webp) · [Build notes](docs/release-2.0.0.md) · The stable download remains 1.6.1.
+**[2.0 prerelease · Build 62](https://github.com/wondersus/PluginShelf/releases/tag/v2.0.0-beta.62)** · Press ⌘A in Installers to check all current results, including files awaiting review. Use **全选可归档项** to check only files ready to archive. [Preview](website/assets/installers.webp) · [Build notes](docs/release-2.0.0.md) · The stable download remains 1.6.1.
 
 ![PluginShelf's dark plug-in library, with navigation at left, the plug-in table, and file details at right](docs/media/plugin-library.png)
 
@@ -53,7 +53,7 @@ If you choose **移至废纸篓**, Finder takes over once a plug-in or installer
 | `⌘1`–`⌘5` | Switch between Plug-in Library, Install Receipts, Installers, Recovery, and Manifest Comparison |
 | `⌥⌘1`–`⌥⌘3` | Switch between the Inbox, Archive, and History in the Installers page |
 | `⌘F` / `⌘R` | Search / refresh the current page |
-| `⌘A` | Check the current Inbox results. In mixed results, add only items ready to archive. When editing a search query, select the text. |
+| `⌘A` | Check all eligible files in the current Inbox results, including files awaiting review. When editing a search query, select the text. |
 | `⇧⌘A` | Archive the checked installers in the current results |
 | `⌘O` | Install a local plug-in |
 | `⇧⌘E` | Export the plug-in manifest |
