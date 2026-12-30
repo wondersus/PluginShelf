@@ -167,6 +167,7 @@ async function sync(){
  const r=parseRelease(value)
  if(!r||r.tag.localeCompare(tag,'en',{numeric:true})<=0)return
  for(const b of $$('[data-version]'))b.textContent=r.tag
+ for(const note of $$('[data-release]'))note.href=r.url
  for(const a of $$('[data-asset]'))a.href=a.dataset.asset==='sums'?r.sums:r[a.dataset.asset].href
  for(const el of $$('[data-bytes]'))el.textContent=(r[el.dataset.bytes].size/1e6).toFixed(2)+' MB'
 }

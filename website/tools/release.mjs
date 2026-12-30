@@ -14,7 +14,7 @@ function release(version, pkgSize, zipSize) {
   };
 }
 
-export const fallback = release('1.6.1', 2422763, 3360604);
+export const fallback = release('2.0.0', 2583989, 3474230);
 
 export function parseRelease(value) {
   if (value?.draft !== false || value.prerelease !== false) return null;

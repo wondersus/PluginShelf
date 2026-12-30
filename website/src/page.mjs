@@ -3,11 +3,11 @@ const icon=name=>`<span class="symbol" aria-hidden="true">${name}</span>`
 const external=icon('arrow_outward')
 const brand=`<a href="#top" class="brand" aria-label="PluginShelf，回到顶部"><img src="./assets/pluginshelf.png" alt="" width="44" height="44">PluginShelf</a>`
 const features=[
- ['search','搜索与筛选','按厂商、类型或格式筛选。同名插件分开显示，可逐一核对版本和安装路径。','filtered','插件库筛选出两个 VST3 插件，右侧显示 Copper Delay 详情',1780,1184],
+ ['search','搜索与筛选','按厂商、类型或格式筛选。同名插件分开显示，可逐一核对版本和安装路径。','filtered','插件库筛选出两个 VST3 插件，右侧显示 Copper Delay 详情',2360,1480],
  ['settings_backup_restore','停用与恢复','退出音频宿主后，预览将要停用的插件。选择「停用并保留」，之后可从恢复区还原到原路径。','deactivate','停用预览中，将处理 VST3，受保护的 AU 会保留',1340,1016],
- ['package_2','安装包归档','识别压缩包里的音频插件，按批次归档或撤销。整理安装包不会卸载已安装的插件。','recognition','安装包识别报告列出压缩包内的 VST3 路径和 CLAP 插件',1300,930],
- ['tune','清单与安装收据','对比安装前后的插件清单，也可查阅 macOS 安装收据，核对写入的文件。','receipts','安装收据中列出的 AU 和 VST3 文件',2560,1544],
- ['computer','2.0 开发预览','切换格式，勾选状态随文件保留。ISO 映像需要单独勾选，归档后可直接撤销。','installers','安装包的全部格式列表中，待确认的 ISO 与 DMG、PKG 一起显示，底部提示可撤销归档',2560,1664],
+ ['package_2','识别与归档','识别压缩包里的音频插件，按批次归档或撤销。整理安装包不会卸载已安装的插件。','recognition','安装包识别报告列出压缩包内的 VST3 路径和 CLAP 插件',1300,930],
+ ['computer','批量勾选安装包','在「待整理」按 <kbd>⌘A</kbd>，一次勾选当前结果，包括待确认的 ISO 映像。切换筛选条件后，勾选仍会保留。','installers','安装包列表中 8 项全部勾选，其中两份 ISO 映像标为待确认',2560,1664],
+ ['tune','清单与安装收据','对比安装前后的插件清单，也可查阅 macOS 安装收据，核对写入的文件。','receipts','安装收据中列出的 AU 和 VST3 文件',2560,1648],
 ]
 const faq=[
  ['支持哪些插件格式？','支持 AU、VST2、VST3、AAX、CLAP 和 RTAS。同一插件的不同格式可以单独管理。'],
@@ -64,14 +64,16 @@ ${brand}
 <div class="copy">
 <h1 id="name">PluginShelf</h1>
 <p class="tagline">Mac 音频插件管理工具</p>
-<p class="lede">按厂商和格式查找插件，批量停用或恢复，<br>集中管理安装包和安装记录。</p>
+<p class="lede">按厂商和格式查找插件，批量停用或恢复。<br>识别并归档安装包，核对安装记录。</p>
+<div class="hero-actions">
 <a class="primary" href="${r.zip.href}" data-asset="zip" aria-label="下载 macOS 版，通用 ZIP 压缩包">${icon('download')}下载 macOS 版</a>
+<a class="notes" href="${r.url}" data-release>版本说明 ${external}</a>
+</div>
 <p class="compat"><span data-version>${r.tag}</span><i></i>macOS 15 及以上<i></i>Apple 芯片与 Intel</p>
 </div>
 <div class="showcase">
 <button class="window zoom" data-image="library" aria-label="放大查看插件库截图">
-<span class="bar" aria-hidden="true"><i></i><i></i><i></i></span>
-<img src="./assets/library.webp" srcset="./assets/library-sm.webp 1200w, ./assets/library.webp 2560w" sizes="(max-width: 940px) 92vw, (max-width: 1440px) 55vw, 800px" width="2560" height="1544" alt="PluginShelf 插件库，筛选器、八个插件文件与选中插件的详情" fetchpriority="high">
+<img src="./assets/library.webp" srcset="./assets/library-sm.webp 1200w, ./assets/library.webp 2560w" sizes="(max-width: 940px) 92vw, (max-width: 1440px) 55vw, 800px" width="2560" height="1640" alt="PluginShelf 插件库，列出 13 个插件文件，右侧为 Copper Delay 的 VST3 版本详情" fetchpriority="high">
 <span class="expand">${enlarge}</span></button>
 <div class="switch" role="group" aria-label="预览应用外观">
 <button data-view="library" aria-pressed="true">${icon('dark_mode')}深色</button>
@@ -87,9 +89,9 @@ ${features.map(([symbol,label,desc,asset],i)=>`<div class="topic"><h3><button ar
 </div>
 <div class="stage">${features.map(([,label,,asset,alt,w,h],i)=>`<button class="zoom" id="shot${i}" data-image="${asset}" aria-label="放大查看${label}的截图" ${i?'hidden':''}><img src="./assets/${asset}.webp" width="${w}" height="${h}" loading="lazy" alt="${alt}"><span class="expand">${enlarge}</span></button>`).join('')}</div>
 </div></section>
-<section class="download wrap" id="download">
+<section class="download wrap" id="download" aria-labelledby="download-title">
 <div class="get">
-<h2>下载 PluginShelf</h2>
+<h2 id="download-title">下载 PluginShelf</h2>
 <p><span data-version>${r.tag}</span> · macOS 15 及以上 · Apple 芯片与 Intel</p></div>
 <div class="packages"><div>${button('zip',r)}${button('pkg',r)}</div>
 <p>ZIP 解压后拖入「应用程序」，或使用 PKG 安装。</p>

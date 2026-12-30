@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fallback, parseRelease } from './release.mjs';
 
+import { page } from '../src/page.mjs';
+
 const root = 'https://github.com/wondersus/PluginShelf/releases';
 
 function fixture(version = '1.6.1') {
@@ -19,12 +21,28 @@ function fixture(version = '1.6.1') {
   };
 }
 
-test('静态回退与构建 50 的发行文件完全对应', () => {
-  assert.deepEqual(parseRelease(fixture()), fallback);
-  assert.equal(fallback.version, '1.6.1');
-  assert.equal(fallback.tag, 'v1.6.1');
-  assert.equal(fallback.pkg.size, 2422763);
-  assert.equal(fallback.zip.size, 3360604);
+test('构建 50 的历史正式包仍使用原来的文件名和体积', () => {
+  const r = parseRelease(fixture());
+  assert.equal(r.version, '1.6.1');
+  assert.equal(r.tag, 'v1.6.1');
+  assert.equal(r.pkg.size, 2422763);
+  assert.equal(r.zip.size, 3360604);
+});
+
+test('构建 62 正式版是离线下载和结构化元数据的共同来源', () => {
+  const data = fixture('2.0.0');
+  data.assets[0].size = 3474230;
+  data.assets[1].size = 2583989;
+  assert.deepEqual(parseRelease(data), fallback);
+  const html = page(fallback, '', 0);
+  for (const url of [fallback.pkg.href, fallback.zip.href, fallback.sums, fallback.url]) {
+    assert.ok(html.includes(`href="${url}"`));
+  }
+  const schema = JSON.parse(html.match(/<script type="application\/ld\+json">(.+?)<\/script>/)[1]);
+  assert.equal(schema.downloadUrl, fallback.zip.href);
+  assert.equal(schema.softwareVersion, '2.0.0');
+  assert.doesNotMatch(html, /beta|预发行|开发预览|v1\.6\.1/i);
+  assert.equal(parseRelease({...data, prerelease: true, tag_name:'v2.0.0-beta.62'}), null);
 });
 
 test('新正式版的三个文件按名称匹配，更新版本、链接与字节数', () => {

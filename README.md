@@ -11,7 +11,7 @@
 </p>
 <p align="center">macOS 15.0 及更新版本 · Apple 芯片与 Intel · 简体中文界面</p>
 
-**[2.0 预发行版 · 构建 62](https://github.com/wondersus/PluginShelf/releases/tag/v2.0.0-beta.62)**　「安装包」中按一次 ⌘A 即可勾选当前结果，包括待确认项。只想整理可归档项时，仍可用底栏的「全选可归档项」。[构建记录](docs/release-2.0.0.md) · [界面预览](website/assets/installers.webp) · 稳定版仍为 1.6.1。
+**[PluginShelf 2.0.0 正式版 · 构建 62](https://github.com/wondersus/PluginShelf/releases/tag/v2.0.0)**　新版采用原生 macOS 控件，支持拖动切换格式和单独筛选 ISO。在「安装包」按 ⌘A 可勾选当前结果，包括待确认项。[构建记录](docs/release-2.0.0.md) · [安装包界面](website/assets/installers.webp)
 
 ![PluginShelf 插件库的深色界面，左侧为页面导航，中间为插件列表，右侧为文件详情](docs/media/plugin-library.png)
 

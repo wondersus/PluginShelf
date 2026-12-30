@@ -11,7 +11,7 @@
 </p>
 <p align="center">macOS 15.0 or later · Apple silicon and Intel · Simplified Chinese interface</p>
 
-**[2.0 prerelease · Build 62](https://github.com/wondersus/PluginShelf/releases/tag/v2.0.0-beta.62)** · Press ⌘A in Installers to check all current results, including files awaiting review. Use **全选可归档项** to check only files ready to archive. [Preview](website/assets/installers.webp) · [Build notes](docs/release-2.0.0.md) · The stable download remains 1.6.1.
+**[PluginShelf 2.0.0 · Build 62](https://github.com/wondersus/PluginShelf/releases/tag/v2.0.0)** · Drag across native macOS controls to switch formats, filter ISO images separately, and press ⌘A in Installers to check all current results, including files awaiting review. [Installers screenshot](website/assets/installers.webp) · [Build notes](docs/release-2.0.0.md)
 
 ![PluginShelf's dark plug-in library, with navigation at left, the plug-in table, and file details at right](docs/media/plugin-library.png)
 

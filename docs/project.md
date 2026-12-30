@@ -2,9 +2,9 @@
 
 [开发手册](handbook/README.md) · [维护任务导航](handbook/maintenance.md) · [项目索引 JSON](handbook/index.json)
 
-PluginShelf 的后续开发、问题追踪和发行统一在 `wondersus/PluginShelf`。开发起点为 lzc 的 1.0.0 构建 30，提交 `024f5ce89be8f1f543aaca5a19d50bdbfff84177`。2.0 开发分支是 `codex/pluginshelf-2.0.0`，独立版本从 1.0.1（构建 31）开始，当前公开发行版本为 1.6.1（构建 50）。Git 历史保留上游作者、`v1.0.0` 和历史标签。 [当前仓库](https://github.com/wondersus/PluginShelf) · [上游历史](https://github.com/simonli41/PluginShelf) · [构建 30 验收](build-30-sidebar-and-memory.md) · [构建 31 验收](build-31-independent.md)
+PluginShelf 的后续开发、问题追踪和发行统一在 `wondersus/PluginShelf`。开发起点为 lzc 的 1.0.0 构建 30，提交 `024f5ce89be8f1f543aaca5a19d50bdbfff84177`。2.0 开发分支是 `codex/pluginshelf-2.0.0`，独立版本从 1.0.1（构建 31）开始，当前正式版为 [2.0.0（构建 62）](https://github.com/wondersus/PluginShelf/releases/tag/v2.0.0)。Git 历史保留上游作者、`v1.0.0` 和历史标签。 [当前仓库](https://github.com/wondersus/PluginShelf) · [上游历史](https://github.com/simonli41/PluginShelf) · [构建 30 验收](build-30-sidebar-and-memory.md) · [构建 31 验收](build-31-independent.md)
 
-2.0 的首个公开预发行包为 [构建 61](https://github.com/wondersus/PluginShelf/releases/tag/v2.0.0-beta.61)。预发行标签包含构建号，正式版下载入口保持独立。复查安装包全选时，先看[勾选范围与可见结果](handbook/installers.md)和[构建验收](release-2.0.0.md)。
+2.0 的首个公开预发行包为 [构建 61](https://github.com/wondersus/PluginShelf/releases/tag/v2.0.0-beta.61)。构建 62 经确认转为正式版，原有预发行标签保留。正式版 ZIP、PKG 和校验文件沿用已验收的同一批文件。复查安装包全选时，先看[勾选范围与可见结果](handbook/installers.md)和[构建验收](release-2.0.0.md)。
 
 ## 历史迁移与回滚
 

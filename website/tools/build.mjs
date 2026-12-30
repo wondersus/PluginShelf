@@ -34,7 +34,7 @@ try {
  const tab=await browser.newPage({viewport:{width:1200,height:630}})
  await tab.goto(new URL('../dist/index.html',import.meta.url).href)
  await tab.addStyleTag({content:`
-   *{animation:none!important}header,.primary,.compat,.switch{display:none!important}
+   *{animation:none!important}header,.hero-actions,.compat,.switch{display:none!important}
    .hero{height:630px;width:1090px;padding:0;grid-template-columns:36% 61%;gap:3%}
    h1{font-size:72px}.tagline{font-size:26px}.lede{font-size:16px}
  `})

@@ -1,8 +1,12 @@
-# PluginShelf 2.0.0 开发验收
+# PluginShelf 2.0.0 正式版验收
 
 ## 构建 62 · ⌘A 包含待确认项
 
-[下载预发行版](https://github.com/wondersus/PluginShelf/releases/tag/v2.0.0-beta.62) · 对照构建 61（`f6269b3`）。最低版本仍为 macOS 15.0。
+[下载正式版](https://github.com/wondersus/PluginShelf/releases/tag/v2.0.0) · 对照构建 61（`f6269b3`）。最低版本仍为 macOS 15.0。
+
+构建 62 以 `v2.0.0` 正式发布。沿用 [8197000](https://github.com/wondersus/PluginShelf/commit/819700081ee69e7bc5476e409410b86d08f15a42) 已验收的 ZIP、PKG 和 SHA256SUMS.txt，应用源码和资源不变。旧标签保留用于比对。下方各构建的版本状态以当时记录为准。
+
+[原提交的云端任务](https://github.com/wondersus/PluginShelf/actions/runs/52805342850) 未获得 GitHub 托管的 Mac，未执行系统矩阵测试。下列实测结果来自本机。
 
 ### 操作范围
 

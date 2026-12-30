@@ -56,9 +56,16 @@ try{
    await page.click('nav [href="#download"]')
    await page.waitForURL(/#download$/)
    assert.equal(await page.locator('a[data-asset]').count(),4)
+   const tag=await page.locator('.compat [data-version]').textContent()
+   const release='https://github.com/wondersus/PluginShelf/releases'
+   assert.equal(await page.locator('[data-release]').getAttribute('href'),release+'/tag/'+tag)
+   assert.equal(await page.locator('.primary').getAttribute('href'),await page.locator('.action.zip').getAttribute('href'))
    for(const a of await page.locator('a[data-asset]').all()){
      const href=await a.getAttribute('href')
      assert.ok(href.startsWith('https://github.com/wondersus/PluginShelf/releases/download/'))
+     const type=await a.getAttribute('data-asset')
+     const name=type==='sums'?'SHA256SUMS.txt':'PluginShelf-'+tag.slice(1)+'-universal.'+type
+     assert.equal(href,release+'/download/'+tag+'/'+name)
    }
    assert.deepEqual(errors,[])
    console.log(width,'导航、主题、截图、键盘、FAQ、下载入口通过')
