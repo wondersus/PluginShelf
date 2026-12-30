@@ -43,6 +43,7 @@ PLUGIN_SHELF_NATIVE_UI=1 scripts/swift-project.sh test -c release -Xswiftc -Osiz
 | 普通压缩包被识别为安装器 | [zipDirectoryIdentifiesInstallersWithoutPromotingOrdinaryArchives](../../Tests/InstallerShelfTests/ZipInstallerTests.swift) | 普通 ZIP 和含安装器的 ZIP 分开判断 |
 | 归档撤销时已有同名新文件 | [undoConflictLeavesBothItemsAndCanBeRetried](../../Tests/InstallerShelfTests/ShelfStoreTests.swift) | 冲突后两件都留存，解除冲突后可以再试 |
 | 焦点在搜索栏时误触发文件操作 | [installerFileListKeyCommandsRespectFocusAndEligibility](../../Tests/PluginShelfTests/InstallerKeyboardTests.swift) | 开启原生窗口开关，检查焦点、选择和可用状态 |
+| 全选入口缺失或勾选范围不一致 | [筛选矩阵](../../Tests/InstallerShelfTests/VisibleCheckTests.swift) 与 [原生全选](../../Tests/PluginShelfTests/InstallerSelectAllTests.swift) | 检查纯待确认、混合结果、重复 ⌘A、原生菜单与底栏点击 |
 | 选中行上方多出一条分割线 | [libraryDividersStayAwayFromBothEdgesOfSelectedRows](../../Tests/PluginShelfTests/FileRowRenderingTests.swift) | 开启原生窗口开关，检查选中行两侧的实际像素 |
 | 菜单切换时留有浮层或键盘焦点丢失 | [dropdownMenusRespondToKeyboardAndSwitchWithoutLeavingExtraPanels](../../Tests/PluginShelfTests/DropdownMotionTests.swift) | 开启原生窗口开关，检查键盘操作和关闭后的面板数量 |
 

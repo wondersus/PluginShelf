@@ -42,9 +42,7 @@ public enum ShelfScope: String, CaseIterable, Identifiable {
         }
     }
 
-    fileprivate func allowsBulkCheck(_ item: InstallerItem) -> Bool {
-        self == .review ? Self.review.matches(item) : Self.ready.matches(item)
-    }
+    fileprivate var bulkAction: InstallerCheckAction { self == .review ? .selectReview : .selectReady }
 }
 
 public enum ShelfFormat: String, Hashable {
@@ -86,6 +84,22 @@ public struct InstallerFileRow: Identifiable, Sendable {
     public let isChecked: Bool
     public var id: String { item.id }
     var checkRank: Int { isChecked ? 1 : 0 }
+}
+
+public enum InstallerCheckAction: Equatable {
+    case selectAll, selectReady, selectReview, clear
+
+    fileprivate func includes(_ item: InstallerItem) -> Bool {
+        switch self {
+        case .selectReady: ShelfScope.ready.matches(item)
+        case .selectReview: ShelfScope.review.matches(item)
+        case .selectAll, .clear: !item.isRetained
+        }
+    }
+}
+
+public enum InstallerCheckCommand {
+    case selectAll, toggle, includeReview
 }
 
 public enum ShelfOrder: String, CaseIterable {
@@ -139,6 +153,8 @@ private struct VisibleFiles {
     let checkedCount: Int
     let eligibleCount: Int
     let hasUncheckedBulkItems: Bool
+    let checkAction: InstallerCheckAction?
+    let canIncludeReview: Bool
     let counts: [ShelfScope: Int]
 
     init(filter: FileListFilter, ordered: [InstallerFileRow]) {
@@ -182,12 +198,15 @@ private struct VisibleFiles {
         var checked = 0
         var eligible = 0
         var canSelectMore = false
+        var uncheckedReview = false
         for row in rows {
             ids.append(row.id)
             if row.isChecked { checked += 1 }
             guard !row.item.isRetained else { continue }
             eligible += 1
-            if !canSelectMore && !row.isChecked && (filter.format == .audioPlugins || scope.allowsBulkCheck(row.item)) {
+            guard !row.isChecked else { continue }
+            if !uncheckedReview && row.item.needsReview { uncheckedReview = true }
+            if !canSelectMore && (filter.format == .audioPlugins || scope.bulkAction.includes(row.item)) {
                 canSelectMore = true
             }
         }
@@ -195,6 +214,19 @@ private struct VisibleFiles {
         checkedCount = checked
         eligibleCount = eligible
         hasUncheckedBulkItems = filter.page == .inbox && canSelectMore
+        // Base the command on the actual results, including a search or a format
+        // filter which leaves only review items in the default pending scope.
+        let mixed = scope == .pending && counts[.ready, default: 0] > 0 && counts[.review, default: 0] > 0
+        canIncludeReview = mixed && uncheckedReview
+        if filter.page != .inbox || eligible == 0 {
+            checkAction = nil
+        } else if mixed {
+            checkAction = canSelectMore ? .selectReady : .clear
+        } else if checked == eligible {
+            checkAction = .clear
+        } else {
+            checkAction = filter.format != .audioPlugins && uncheckedReview ? .selectReview : .selectAll
+        }
     }
 }
 
@@ -386,6 +418,9 @@ public final class ShelfModel: ObservableObject {
     public var visibleCheckedCount: Int { visibleFiles.checkedCount }
     public var visibleEligibleCount: Int { visibleFiles.eligibleCount }
     public var hasUncheckedBulkItems: Bool { visibleFiles.hasUncheckedBulkItems }
+    public var visibleCheckAction: InstallerCheckAction? { visibleFiles.checkAction }
+    public var canIncludeReview: Bool { visibleFiles.canIncludeReview }
+    public var checksLocked: Bool { busy != nil && (format != .audioPlugins || activeRecognition == nil) }
 
     private var visibleFiles: VisibleFiles {
         let filter = FileListFilter(page: page, format: format, scope: scope,
@@ -552,13 +587,40 @@ public final class ShelfModel: ObservableObject {
             togglePluginSelection(items)
             return
         }
-        let scope = scope
-        var updated = checks
-        let checked = (scope == .review || !updated.isEmpty) && items.contains {
-            scope.allowsBulkCheck($0) && !Self.isChecked($0, in: updated)
+        let target = scope.bulkAction, current = checks
+        let checked = (target == .selectReview || !current.isEmpty) && items.contains {
+            target.includes($0) && !Self.isChecked($0, in: current)
         }
+        updateChecks(items, action: checked ? target : .clear)
+    }
+
+    // Resolve at dispatch time. Only the toggle button can clear, and only the
+    // explicit include-review button can add unchecked review files to a mixed list.
+    public func checkVisible(_ command: InstallerCheckCommand) {
+        guard !checksLocked, recognitionReport == nil, presentedIssues == nil, trashRequest == nil else { return }
+        let files = visibleFiles
+        guard var action = files.checkAction else { return }
+        switch command {
+        case .selectAll:
+            guard action != .clear else { return }
+        case .includeReview:
+            guard files.canIncludeReview else { return }
+            action = .selectAll
+        case .toggle: break
+        }
+        let items = files.rows.lazy.map(\.item)
+        if format == .audioPlugins {
+            updatePluginSelection(items, selected: action != .clear)
+        } else {
+            updateChecks(items, action: action)
+        }
+    }
+
+    private func updateChecks(_ items: some RandomAccessCollection<InstallerItem>, action: InstallerCheckAction) {
+        var updated = checks
+        let checked = action != .clear
         if !checked { updated.reserveCapacity(items.count) }
-        for item in items where !item.isRetained && (!checked || scope.allowsBulkCheck(item)) {
+        for item in items where action.includes(item) {
             updated[item.id] = Check(item, value: checked)
         }
         checks = updated
@@ -614,9 +676,14 @@ public final class ShelfModel: ObservableObject {
     }
 
     public func togglePluginSelection(_ items: [InstallerItem]) {
+        let current = pluginSelection
+        let select = items.contains { !$0.isRetained && !Self.isPluginSelected($0, in: current) }
+        updatePluginSelection(items, selected: select)
+    }
+
+    private func updatePluginSelection(_ items: some RandomAccessCollection<InstallerItem>, selected: Bool) {
         var updated = pluginSelection
-        let select = items.contains { !$0.isRetained && !Self.isPluginSelected($0, in: updated) }
-        for item in items where !item.isRetained { updated[item.id] = select ? item.revision : nil }
+        for item in items where !item.isRetained { updated[item.id] = selected ? item.revision : nil }
         pluginSelection = updated
     }
 

@@ -14,7 +14,7 @@ struct InstallerFilesView: View {
         let rows = model.visibleRows
         let order = RowOrder(page: page, generation: model.audioGeneration, ids: model.visibleFileIDs)
         let content = RowContent(revision: model.fileContentRevision, scope: model.scope,
-                                 audio: model.format == .audioPlugins, locked: selectionLocked)
+                                 audio: model.format == .audioPlugins, locked: model.checksLocked)
         // Track the cursor even when the inspector is hidden. A keyboard or
         // programmatic selection still has to reach the native table.
         let selectedID = model.selectedItemID
@@ -142,7 +142,7 @@ struct InstallerFilesView: View {
                 let item = row.item
                 let help = item.isRetained ? "已保留，可在详情中重新纳入整理" : row.isChecked ? "取消勾选" : "勾选以归档"
                 return ShelfTableCellContent(title: "归档 \(item.name)", tooltip: help,
-                                             check: ShelfTableCheck(checked: row.isChecked, enabled: !item.isRetained && !selectionLocked) {
+                                             check: ShelfTableCheck(checked: row.isChecked, enabled: !item.isRetained && !model.checksLocked) {
                     model.setChecked($0, for: item)
                 })
             },
@@ -164,7 +164,7 @@ struct InstallerFilesView: View {
         return ShelfNativeTable(rows: rows, rowOrder: order, selection: selected, sort: $model.fileSort,
                                 columns: columns.filter { !$0.checkbox || !$0.hidden }, colors: colors, protectedPaths: [], contentRevision: content,
                                 label: page == .inbox ? "待整理安装包" : "已归档安装包", rowHeight: max(44, scaledRowHeight),
-                                multipleSelection: false, keyAction: { event, index in
+                                multipleSelection: false, selectAllChecks: selectAllChecks, keyAction: { event, index in
             guard let action = FileKey(event: event) else { return false }
             return event.isARepeat || handleShortcut(action, at: index, in: rows)
         }, onDisplay: { row in
@@ -206,20 +206,12 @@ struct InstallerFilesView: View {
 
     private func handleShortcut(_ action: FileKey, at index: Int, in rows: [InstallerFileRow]) -> Bool {
         guard model.page == page else { return false }
-        if action == .checkAll {
-            guard showsChecks else { return false }
-            if !selectionLocked && model.hasUncheckedBulkItems {
-                model.toggleAll(model.visibleItems)
-            }
-            return true
-        }
         if action == .toggleCheck && !showsChecks { return false }
         guard rows.indices.contains(index), rows[index].id == model.selectedItemID else { return true }
         let item = rows[index].item
         switch action {
-        case .checkAll: break
         case .toggleCheck:
-            if !selectionLocked && !item.isRetained { model.setChecked(!model.isChecked(item), for: item) }
+            if !model.checksLocked && !item.isRetained { model.setChecked(!model.isChecked(item), for: item) }
         case .reveal:
             model.reveal(item, on: page)
         case .copyFile:
@@ -232,11 +224,15 @@ struct InstallerFilesView: View {
         return true
     }
 
-    private var selectionLocked: Bool {
-        model.busy != nil && (model.format != .audioPlugins || model.activeRecognition == nil)
-    }
-
     private var showsChecks: Bool { page == .inbox && (model.format == .audioPlugins || model.scope != .kept) }
+
+    private var selectAllChecks: (() -> Void)? {
+        guard showsChecks, !model.checksLocked, model.visibleCheckAction != nil else { return nil }
+        return {
+            guard model.page == page else { return }
+            model.checkVisible(.selectAll)
+        }
+    }
 
     @ViewBuilder
     private var emptyState: some View {
@@ -302,38 +298,35 @@ struct InstallerFilesView: View {
 
     private func footer(resultCount: Int, selected: InstallerItem?) -> some View {
         let checked = model.visibleCheckedCount
-        let canSelectMore = model.hasUncheckedBulkItems
         return HStack(spacing: 8) {
-            Text("\(resultCount) 项结果").shelfType(.label).foregroundStyle(colors.muted)
-            if checked > 0 {
-                ShelfBadge(title: "已勾选 \(checked)", fill: colors.primaryContainer, ink: colors.onPrimaryContainer)
-                    .layoutPriority(1)
-            }
+            resultSummary(total: resultCount, checked: checked)
             Spacer(minLength: 0)
             if page == .inbox {
                 if let count = model.snapshot?.pendingDownloads, count > 0, model.scope == .pending, model.format == .all {
-                    Label("跳过 \(count) 项未完成下载", systemImage: "hourglass")
-                        .shelfType(.supporting).foregroundStyle(colors.muted)
-                        .lineLimit(1)
-                }
-                if (canSelectMore || checked > 0) && (model.scope != .review || model.format == .audioPlugins) {
-                    let mixed = model.scope == .pending && model.format != .audioPlugins && model.count(in: .review) > 0
-                    Button(canSelectMore ? (mixed ? "全选可归档项" : "全选结果") : "取消全选") { model.toggleAll(model.visibleItems) }
-                        .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
-                        .disabled(selectionLocked)
-                        .help(mixed ? "⌘A 只勾选可归档项，待确认项须单独勾选。取消全选会清空当前列表的勾选。" : "只影响当前列表中的勾选项，按 ⌘A 全选可整理的结果")
+                    ViewThatFits(in: .horizontal) {
+                        Label("跳过 \(count) 项未完成下载", systemImage: "hourglass").fixedSize()
+                        Label("\(count)", systemImage: "hourglass").fixedSize()
+                        Image(systemName: "hourglass")
+                    }
+                    .shelfType(.supporting).foregroundStyle(colors.muted)
+                    .layoutPriority(-1)
+                    .accessibilityLabel("跳过 \(count) 项未完成下载")
+                    .help("跳过 \(count) 项未完成下载")
                 }
                 if showsChecks {
+                    checkButtons
                     Button("移到废纸篓…", systemImage: "trash") {
                         model.requestTrash(model.checkedItems, from: .downloads)
                     }
                     .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
+                    .fixedSize()
                     .disabled(checked == 0 || !model.canTrash(from: .downloads))
                     .help("将当前勾选的安装包移到系统废纸篓")
                     Button(checked > 0 ? "归档 \(checked) 项" : "归档已勾选项", systemImage: "archivebox") {
                         model.archiveChecked()
                     }
                     .buttonStyle(ShelfButtonStyle(.filled))
+                    .fixedSize()
                     .disabled(checked == 0 || !model.canArchive)
                     .help("移动到「\(model.folderName)」里的「\(model.locations.archive.lastPathComponent)」（⇧⌘A）")
                 }
@@ -348,6 +341,61 @@ struct InstallerFilesView: View {
         }
         .shelfActionBar()
     }
+
+    @ViewBuilder private func resultSummary(total: Int, checked: Int) -> some View {
+        let results = Text("\(total) 项结果").shelfType(.label).foregroundStyle(colors.muted)
+        if checked > 0 {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    results
+                    ShelfBadge(title: "已勾选 \(checked)", fill: colors.primaryContainer, ink: colors.onPrimaryContainer)
+                }
+                .fixedSize()
+                ShelfBadge(title: "\(checked) / \(total)", fill: colors.primaryContainer, ink: colors.onPrimaryContainer)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(total) 项结果，已勾选 \(checked) 项")
+            .help("\(total) 项结果，已勾选 \(checked) 项")
+        } else {
+            results.lineLimit(1)
+        }
+    }
+
+    @ViewBuilder private var checkButtons: some View {
+        let action = model.visibleCheckAction
+        Group {
+            if model.canIncludeReview {
+                Button("全选（含待确认）") { model.checkVisible(.includeReview) }
+                    .help("勾选当前筛选结果，包括待确认项，不会移动文件")
+            }
+            Button(action?.title ?? "全选结果") { model.checkVisible(.toggle) }
+                .disabled(action == nil)
+                .help(action?.hint ?? "没有可勾选的结果")
+        }
+        .fixedSize()
+        .buttonStyle(ShelfButtonStyle(.quiet, compact: true))
+        .disabled(model.checksLocked)
+    }
+}
+
+private extension InstallerCheckAction {
+    var title: String {
+        switch self {
+        case .selectAll: "全选结果"
+        case .selectReady: "全选可归档项"
+        case .selectReview: "全选待确认项"
+        case .clear: "取消全选"
+        }
+    }
+
+    var hint: String {
+        switch self {
+        case .clear: "清除当前列表的勾选，保留筛选外的勾选"
+        case .selectReady: "⌘A 只补选可归档项，保留手动勾选的待确认项"
+        case .selectAll, .selectReview: "⌘A 勾选当前筛选结果，不会移动文件"
+        }
+    }
 }
 
 @MainActor
@@ -358,12 +406,11 @@ func copyInstallerFile(_ url: URL, to pasteboard: NSPasteboard = .general) -> Bo
 }
 
 private enum FileKey {
-    case checkAll, toggleCheck, reveal, copyFile, copyPath, trash
+    case toggleCheck, reveal, copyFile, copyPath, trash
 
     init?(event: NSEvent) {
         let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
         switch (modifiers, event.charactersIgnoringModifiers?.lowercased()) {
-        case (.command, "a"): self = .checkAll
         case ([], " "): self = .toggleCheck
         case ([], "\r"), ([], "\u{3}"): self = .reveal
         case (.command, "c"): self = .copyFile

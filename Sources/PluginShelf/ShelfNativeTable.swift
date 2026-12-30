@@ -84,6 +84,7 @@ where Rows.Index == Int, Rows.Element: Identifiable, Rows.Element.ID == String {
     var label = "插件库"
     var rowHeight: CGFloat = 35
     var multipleSelection = true
+    var selectAllChecks: (() -> Void)?
     var keyAction: ((NSEvent, Int) -> Bool)?
     var onDisplay: ((Row) -> Task<Void, Never>?)?
     let menuItems: (Set<String>, Row?) -> [ShelfTableAction]
@@ -120,6 +121,7 @@ where Rows.Index == Int, Rows.Element: Identifiable, Rows.Element.ID == String {
             return coordinator?.menu(for: row, table: table)
         }
         table.keyAction = keyAction
+        table.selectAllChecks = selectAllChecks
         scroll.documentView = table
         ShelfTableHeader.apply(to: table)
         return scroll
@@ -133,6 +135,7 @@ where Rows.Index == Int, Rows.Element: Identifiable, Rows.Element.ID == String {
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
         guard let table = scroll.documentView as? InputTable else { return }
         table.contextItems = nil
+        table.selectAllChecks = nil
         table.keyAction = nil
         table.target = nil
         table.delegate = nil
@@ -142,6 +145,9 @@ where Rows.Index == Int, Rows.Element: Identifiable, Rows.Element.ID == String {
     final class InputTable: NSTableView {
         var contextItems: ((Int) -> NSMenu?)?
         private var monitor: Any?
+        var selectAllChecks: (() -> Void)? {
+            didSet { if keyAction == nil && (selectAllChecks == nil) != (oldValue == nil) { updateMonitor() } }
+        }
         var keyAction: ((NSEvent, Int) -> Bool)? {
             didSet { if (keyAction == nil) != (oldValue == nil) { updateMonitor() } }
         }
@@ -153,15 +159,38 @@ where Rows.Index == Int, Rows.Element: Identifiable, Rows.Element.ID == String {
 
         deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
 
+        private var acceptsCommands: Bool {
+            guard let window, isEnabled, !isHiddenOrHasHiddenAncestor else { return false }
+            return window.attachedSheet == nil && !ShelfMenu.isPresented(in: window)
+        }
+
+        override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+            if item.action == #selector(selectAll(_:)), selectAllChecks != nil { return acceptsCommands }
+            return super.validateUserInterfaceItem(item)
+        }
+
+        override func selectAll(_ sender: Any?) {
+            guard let selectAllChecks else { return super.selectAll(sender) }
+            if acceptsCommands { selectAllChecks() }
+        }
+
         private func updateMonitor() {
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
-            guard window != nil, keyAction != nil else { return }
-            // Resolve commands before the app menu, and only for this table's own first responder.
+            guard window != nil, keyAction != nil || selectAllChecks != nil else { return }
+            // A checked list has one cursor. Only Select All can act from elsewhere
+            // on the page. Text editing and all row commands keep their own focus.
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, let window = self.window, event.window === window, window.firstResponder === self,
-                      self.isEnabled, window.attachedSheet == nil, !self.isHiddenOrHasHiddenAncestor,
-                      !ShelfMenu.isPresented(in: window) else { return event }
+                guard let self, let window = self.window, event.window === window, self.acceptsCommands else { return event }
+                if let selectAll = self.selectAllChecks,
+                   event.modifierFlags.intersection([.command, .option, .shift, .control]) == .command,
+                   event.charactersIgnoringModifiers?.lowercased() == "a" {
+                    if let editor = window.firstResponder as? NSTextView,
+                       !editor.isFieldEditor || !editor.string.isEmpty || editor.hasMarkedText() { return event }
+                    if !event.isARepeat { selectAll() }
+                    return nil
+                }
+                guard window.firstResponder === self else { return event }
                 return self.keyAction?(event, self.selectedRow) == true ? nil : event
             }
         }
@@ -210,6 +239,7 @@ where Rows.Index == Int, Rows.Element: Identifiable, Rows.Element.ID == String {
             applying = true
             defer { applying = false }
             table.keyAction = next.keyAction
+            table.selectAllChecks = next.selectAllChecks
             if table.rowHeight != next.rowHeight { table.rowHeight = next.rowHeight }
             if colorsChanged {
                 rowFill = NSColor(next.colors.rowSelection).cgColor

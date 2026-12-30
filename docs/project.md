@@ -4,6 +4,8 @@
 
 PluginShelf 的后续开发、问题追踪和发行统一在 `wondersus/PluginShelf`。开发起点为 lzc 的 1.0.0 构建 30，提交 `024f5ce89be8f1f543aaca5a19d50bdbfff84177`。2.0 开发分支是 `codex/pluginshelf-2.0.0`，独立版本从 1.0.1（构建 31）开始，当前公开发行版本为 1.6.1（构建 50）。Git 历史保留上游作者、`v1.0.0` 和历史标签。 [当前仓库](https://github.com/wondersus/PluginShelf) · [上游历史](https://github.com/simonli41/PluginShelf) · [构建 30 验收](build-30-sidebar-and-memory.md) · [构建 31 验收](build-31-independent.md)
 
+2.0 的首个公开预发行包为 [构建 61](https://github.com/wondersus/PluginShelf/releases/tag/v2.0.0-beta.61)。预发行标签包含构建号，正式版下载入口保持独立。复查安装包全选时，先看[勾选范围与可见结果](handbook/installers.md)和[构建验收](release-2.0.0.md)。
+
 ## 历史迁移与回滚
 
 以下记录描述最初迁移时的本地备份、Git 引用和远端配置。公开仓库的普通克隆只需在包含 `Package.swift` 的目录工作，无需迁移压缩包或旧工作目录。历史构建文档按当时的版本阅读，见[版本演进](handbook/history.md)。
