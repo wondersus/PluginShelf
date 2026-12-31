@@ -1,4 +1,5 @@
 import {mkdir,writeFile,copyFile,readFile,rm,rename,mkdtemp} from 'node:fs/promises'
+import {constants} from 'node:fs'
 import {basename,join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {fileURLToPath,pathToFileURL} from 'node:url'
@@ -9,16 +10,15 @@ import sharp from 'sharp'
 process.chdir(fileURLToPath(new URL('../',import.meta.url)))
 const origin=process.env.SITE_URL?new URL(process.env.SITE_URL).href.replace(/\/?$/,'/'):''
 if(origin&&!/^https:\/\/[a-z0-9.-]+\/[\w./-]*$/i.test(origin))throw Error('SITE_URL 需为 HTTPS 网站根地址')
-const source=process.env.PLUGINSHELF_PACKAGES || join('../dist',r.tag)
-const packages=await Promise.all(files.map(path=>readFile(join(source,basename(path)))))
-verifyDownloads(...packages)
+const source=process.env.PLUGINSHELF_PACKAGES || join('../dist/website',r.tag)
 
 const staging=await mkdtemp(join(tmpdir(),'PluginShelfSite-'))
 const out=join(staging,'site')
 let restore=false
 try {
  await mkdir(join(out,'downloads',r.tag),{recursive:true})
- for(const [i,path] of files.entries())await writeFile(join(out,path),packages[i])
+ for(const path of files)await copyFile(join(source,basename(path)),join(out,path),constants.COPYFILE_FICLONE)
+ verifyDownloads(...await Promise.all(files.map(path=>readFile(join(out,path)))))
  await mkdir(join(out,'assets'))
  const assets=['GoogleSansFlex-OFL.txt','MaterialSymbols-LICENSE.txt','deactivate.webp','filtered.webp','installers.webp','library-sm.webp','library.webp','light.webp','pluginshelf.png','receipts.webp','recognition.webp','sans.woff2','symbols.woff2']
  for(const name of assets)await copyFile('assets/'+name,join(out,'assets',name))

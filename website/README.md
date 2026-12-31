@@ -1,10 +1,10 @@
 # PluginShelf 产品官网
 
-本目录与 macOS 工程独立。页面以静态 HTML、CSS 和原生 JavaScript 交付。只发布 `dist/` 的内容。站点直接提供 ZIP、PKG 和 SHA-256 清单。所有下载都与页面同源，无需脚本或第三方下载服务。
+本目录与 macOS 工程独立。页面以静态 HTML、CSS 和原生 JavaScript 交付。只发布 `dist/` 的内容。站点直接提供 DMG、PKG 和 SHA-256 清单。所有下载都与页面同源，无需脚本或第三方下载服务。
 
 ## 开发与构建
 
-构建前请将正式版的 `PluginShelf-2.0.0-universal.zip`、`PluginShelf-2.0.0-universal.pkg` 和 `SHA256SUMS.txt` 放在仓库根目录的 `dist/v2.0.0/`，也可将环境变量 `PLUGINSHELF_PACKAGES` 指向包含这三个文件的本地目录。安装包和构建输出不提交到 Git。
+构建前请将正式版的 `PluginShelf-2.0.0-universal.dmg`、`PluginShelf-2.0.0-universal.pkg` 和 `SHA256SUMS.txt` 放在仓库根目录的 `dist/website/v2.0.0/`，也可将环境变量 `PLUGINSHELF_PACKAGES` 指向包含这三个文件的本地目录。安装包和构建输出不提交到 Git。
 
 使用 Node.js 22 及以上、npm 和本地 Chrome。在本目录执行以下命令。构建时会使用 Chrome 渲染 1200 × 630 的分享图。默认读取 macOS 的 Chrome，其他位置可为单次命令传入 `CHROME_PATH`。
 
@@ -17,7 +17,7 @@ npm run preview
 
 本地预览地址为 http://127.0.0.1:4173/ 。首次部署可使用相对路径。取得正式域名后，下一次构建传入以 HTTPS 开头的站点根地址 `SITE_URL`，生成绝对规范网址、Open Graph 链接和结构化数据中的下载网址。构建不查询线上版本。
 
-- `src/page.mjs` 维护导航、产品说明、五个正式版场景、常见问题和下载区。首屏与下载区共用同一个 ZIP 地址，版本说明指向相应标签下的更新日志。
+- `src/page.mjs` 维护导航、产品说明、五个正式版场景、常见问题和下载区。首屏与下载区共用同一个 DMG 地址，版本说明指向相应标签下的更新日志。
 - `src/style.css` 管理与应用相呼应的浅雾蓝和深海蓝色调、排版、断点和运动。`src/app.js` 控制网站外观、图片预览、功能切换。首屏截图可通过点击、拖动和左右方向键切换，独立于网站外观。
 - `assets/` 存放产品截图、原版图标、精简本地字体和许可。2.0.0（构建 62）的明暗主图来自同一组 13 个合成插件文件，保留原生标题栏。`installers.webp` 使用三个 DMG、三个 PKG 和两份待确认 ISO，按下 ⌘A 后勾选数从 6 变为 8。更新时可从 `Tests/PluginShelfTests/WorkflowTests.swift` 和 `InstallerManagementTests.swift` 的预览输出选取，检查每张图的路径和文件名，再以原比例输出 WebP。小图供窄屏使用。
 - `tools/build.mjs` 复制明确列出的文件，在干净输出目录构建。构建成功后整体替换 `dist/`。不要在其中保存其他文件。
@@ -25,9 +25,11 @@ npm run preview
 
 ## 发布新版本
 
-1. 以核实过的正式包为准，更新 `tools/release.mjs` 中的版本号、PKG 与 ZIP 的字节数及清单本身的 SHA-256。版本目录由版本号生成。
+官网单独保存镜像和校验清单，原有发行目录保持不变。先对原始发行包执行 `shasum -a 256 -c SHA256SUMS.txt`。在干净的临时目录中用 `ditto -x -k` 解出应用，旁边创建指向 `/Applications` 的 `Applications` 符号链接。用 `hdiutil create -srcfolder <临时目录> -volname PluginShelf -fs HFS+ -format UDZO -imagekey zlib-level=9 <镜像路径>` 生成镜像。通过 `hdiutil verify` 后只读挂载，核对应用文件与原版一致，检查签名和双架构，再卸载。
+
+1. 将已验证的 DMG 和原始 PKG 放入官网版本目录，在该目录用 `shasum -a 256 *.dmg *.pkg > SHA256SUMS.txt` 生成只含这两个文件的清单。保留已验证的镜像供后续构建使用，重新制作镜像会改变摘要。更新 `tools/release.mjs` 中的版本号、PKG 与 DMG 的字节数及清单本身的 SHA-256。版本目录由版本号生成。
 2. 运行 `npm test`、`npm run build`。构建会核对清单和两个安装包的摘要，只写入验证通过的原始字节。有文件缺失或不符时，保留上次构建结果。
-3. 将 **整个 `website/dist/`** 部署为静态站点，保留 `downloads/v2.0.0/` 等版本目录。确认托管允许提供 `.pkg`、`.zip` 和 `.txt`，不要将下载路径重写到首页。首页和脚本应随版本一起刷新。若以前的版本仍需保持可下载，在托管端保留对应版本目录。
+3. 将 **整个 `website/dist/`** 部署为静态站点，保留 `downloads/v2.0.0/` 等版本目录。确认托管允许提供 `.pkg`、`.dmg` 和 `.txt`，不要将下载路径重写到首页。首页和脚本应随版本一起刷新。从旧站点迁移时，移除同版本下已替换的压缩包并刷新校验清单缓存。
 4. 用下方交互检查复核线上地址。部署在子路径时，地址以斜线结尾。只更新应用仓库不会改变已部署网页的下载内容。
 
 ## 浏览器验收

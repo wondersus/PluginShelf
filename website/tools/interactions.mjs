@@ -64,7 +64,7 @@ try{
    const tag=await page.locator('.compat [data-version]').textContent()
    assert.equal(tag,downloads.tag)
    assert.equal(await page.locator('[data-release]').getAttribute('href'),downloads.url)
-   assert.equal(await page.locator('.primary').getAttribute('href'),await page.locator('.action.zip').getAttribute('href'))
+   assert.equal(await page.locator('.primary').getAttribute('href'),await page.locator('.action.dmg').getAttribute('href'))
    const saved={}
    for(const a of await page.locator('a[data-asset]').all()){
      const type=await a.getAttribute('data-asset')
@@ -81,7 +81,7 @@ try{
      saved[type]=bytes
      await file.delete()
    }
-   verifyDownloads(saved.zip,saved.pkg,saved.sums)
+   verifyDownloads(saved.dmg,saved.pkg,saved.sums)
    assert.deepEqual(errors,[])
    console.log(width,'导航、主题、截图、键盘、FAQ、四处直链下载和 SHA-256 校验通过')
    await page.close()

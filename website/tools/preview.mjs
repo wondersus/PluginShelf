@@ -4,7 +4,7 @@ import {stat} from 'node:fs/promises'
 import {basename,extname} from 'node:path'
 import {files} from './release.mjs'
 
-const types={'.js':'text/javascript','.css':'text/css','.html':'text/html','.svg':'image/svg+xml','.txt':'text/plain','.png':'image/png','.webp':'image/webp','.woff2':'font/woff2','.zip':'application/zip','.pkg':'application/octet-stream'}
+const types={'.js':'text/javascript','.css':'text/css','.html':'text/html','.svg':'image/svg+xml','.txt':'text/plain','.png':'image/png','.webp':'image/webp','.woff2':'font/woff2','.dmg':'application/x-apple-diskimage','.pkg':'application/octet-stream'}
 createServer(async(req,res)=>{
  const path=req.url.split('?')[0].replace(/^\/$/,'/index.html')
  const download=files.includes('.'+path)

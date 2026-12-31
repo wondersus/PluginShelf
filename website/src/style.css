@@ -103,7 +103,7 @@ h2{font-weight:600;font-size:clamp(30px,2.65vw,42px);letter-spacing:-.035em;line
 .action .symbol:first-child{font-size:30px}
 .action .symbol:last-child{margin-left:auto;font-size:23px}
 .action small{display:block;font-size:14px;font-weight:470;opacity:.9}
-.action.zip{background:var(--primary);color:var(--on-primary)}
+.action:first-child{background:var(--primary);color:var(--on-primary)}
 .packages p{margin-top:16px}
 .packages p+p{font-size:14px;margin-top:7px}
 .resources{grid-column:1/-1;gap:30px;margin-top:24px;padding-top:18px;border-top:1px solid var(--outline-variant);flex-wrap:wrap}

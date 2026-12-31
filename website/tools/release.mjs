@@ -3,7 +3,8 @@ import { basename } from 'node:path';
 
 const releases = 'https://github.com/wondersus/PluginShelf/releases';
 
-function release(version, pkgSize, zipSize, local = false) {
+function release(version, pkgSize, imageSize, format = 'zip') {
+  const local = format === 'dmg';
   const tag = `v${version}`;
   const base = local ? `./downloads/${tag}` : `${releases}/download/${tag}`;
   const file = `${base}/PluginShelf-${version}-universal`;
@@ -11,17 +12,17 @@ function release(version, pkgSize, zipSize, local = false) {
     version,
     tag,
     pkg: { href: `${file}.pkg`, size: pkgSize },
-    zip: { href: `${file}.zip`, size: zipSize },
+    [format]: { href: `${file}.${format}`, size: imageSize },
     sums: `${base}/SHA256SUMS.txt`,
     url: local ? `https://github.com/wondersus/PluginShelf/blob/${tag}/CHANGELOG.md` : `${releases}/tag/${tag}`,
   };
 }
 
-export const downloads = release('2.0.0', 2583989, 3474230, true);
-export const manifestSHA256 = '7adf0879f203f9baf7da90e1b41fa56ae173b90eb2e5a800381c08262825f3f3';
+export const downloads = release('2.0.0', 2583989, 3513541, 'dmg');
+export const manifestSHA256 = '21404e0703748888abffbe0fac7758e262a91a210f1b702481f6ad8dc6dd1c27';
 
 // 保留历史发行元数据的校验接口。站点只使用 downloads。
-export const fallback = release(downloads.version, downloads.pkg.size, downloads.zip.size);
+export const fallback = release('2.0.0', 2583989, 3474230);
 
 export function parseRelease(value) {
   if (value?.draft !== false || value.prerelease !== false) return null;
@@ -46,13 +47,13 @@ export function parseRelease(value) {
   return result.pkg.size && result.zip.size ? result : null;
 }
 
-export const files = [downloads.zip.href, downloads.pkg.href, downloads.sums];
+export const files = [downloads.dmg.href, downloads.pkg.href, downloads.sums];
 
-export function verifyDownloads(zip, pkg, sums) {
+export function verifyDownloads(dmg, pkg, sums) {
   const digest = bytes => createHash('sha256').update(bytes).digest('hex');
   if (digest(sums) !== manifestSHA256) throw Error('SHA256SUMS.txt 与正式版清单不符');
   const lines = new Set(sums.toString('utf8').trimEnd().split('\n'));
-  for (const [asset, bytes] of [[downloads.zip, zip], [downloads.pkg, pkg]]) {
+  for (const [asset, bytes] of [[downloads.dmg, dmg], [downloads.pkg, pkg]]) {
     const name = basename(asset.href);
     if (bytes.length !== asset.size || !lines.has(`${digest(bytes)}  ${name}`)) {
       throw Error(`${name} 的文件大小或 SHA-256 不符`);

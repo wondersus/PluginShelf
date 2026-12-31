@@ -16,10 +16,12 @@ const faq=[
 ]
 function button(type,r){
  const {href,size}=r[type]
- return `<a class="action ${type}" href="${href}" download data-asset="${type}">${icon(type==='zip'?'folder_zip':'package_2')}<span>下载 ${type.toUpperCase()}<small>${(size/1e6).toFixed(2)} MB</small></span>${icon('download')}</a>`
+ return `<a class="action ${type}" href="${href}" download data-asset="${type}">${icon(type==='pkg'?'package_2':'computer')}<span>下载 ${type.toUpperCase()}<small>${(size/1e6).toFixed(2)} MB</small></span>${icon('download')}</a>`
 }
 const enlarge=icon('expand_content')
 export function page(r,origin){
+ const primary=r.dmg?'dmg':'zip'
+ const href=r[primary].href
  const title='PluginShelf · Mac 音频插件管理工具'
  const description='在 Mac 上查找、停用和恢复音频插件，识别与归档安装包，核对安装前后的变化。支持 AU、VST2、VST3、AAX、CLAP 和 RTAS。'
  return `<!doctype html>
@@ -44,9 +46,9 @@ ${origin?`<link rel="canonical" href="${origin}"><meta property="og:url" content
 <script>let initial='system';try{initial=localStorage.getItem('ps-theme')||initial}catch{}
 document.documentElement.dataset.initialMode=initial
 document.documentElement.dataset.theme=initial==='dark'||(initial==='system'&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light'</script>
-<link href="./style.css" rel="stylesheet">
+<link href="./style.css?v=2" rel="stylesheet">
 <script defer src="./app.js?v=direct1"></script>
-<script type="application/ld+json">${JSON.stringify({'@context':'https://schema.org','@type':'SoftwareApplication',name:'PluginShelf',applicationCategory:'MultimediaApplication',operatingSystem:'macOS 15.0+',description,softwareVersion:r.version,downloadUrl:origin?new URL(r.zip.href,origin).href:r.zip.href,offers:{'@type':'Offer',price:'0',priceCurrency:'CNY'}})}</script>
+<script type="application/ld+json">${JSON.stringify({'@context':'https://schema.org','@type':'SoftwareApplication',name:'PluginShelf',applicationCategory:'MultimediaApplication',operatingSystem:'macOS 15.0+',description,softwareVersion:r.version,downloadUrl:origin?new URL(href,origin).href:href,offers:{'@type':'Offer',price:'0',priceCurrency:'CNY'}})}</script>
 </head>
 <body id="top">
 <a class="skip" href="#main">跳至主要内容</a>
@@ -66,7 +68,7 @@ ${brand}
 <p class="tagline">Mac 音频插件管理工具</p>
 <p class="lede">按厂商和格式查找插件，批量停用或恢复。<br>识别并归档安装包，核对安装记录。</p>
 <div class="hero-actions">
-<a class="primary" href="${r.zip.href}" download data-asset="zip" aria-label="下载 macOS 版，通用 ZIP 压缩包">${icon('download')}下载 macOS 版</a>
+<a class="primary" href="${href}" download data-asset="${primary}" aria-label="下载 macOS 版，${primary.toUpperCase()} 通用版">${icon('download')}下载 macOS 版</a>
 <a class="notes" href="${r.url}" data-release>版本说明 ${external}</a>
 </div>
 <p class="compat"><span data-version>${r.tag}</span><i></i>macOS 15 及以上<i></i>Apple 芯片与 Intel</p>
@@ -93,9 +95,9 @@ ${features.map(([symbol,label,desc,asset],i)=>`<div class="topic"><h3><button ar
 <div class="get">
 <h2 id="download-title">下载 PluginShelf</h2>
 <p><span data-version>${r.tag}</span> · macOS 15 及以上 · Apple 芯片与 Intel</p></div>
-<div class="packages"><div>${button('zip',r)}${button('pkg',r)}</div>
-<p>ZIP 解压后拖入「应用程序」，或使用 PKG 安装。</p>
-<p>应用采用临时签名，PKG 未签名，均未经 Apple 公证。</p></div>
+<div class="packages"><div>${button(primary,r)}${button('pkg',r)}</div>
+<p>${r.dmg?'打开 DMG，将 PluginShelf 拖入「应用程序」。':'解压后将 PluginShelf 拖入「应用程序」。'}也可使用 PKG 安装。</p>
+<p>应用采用临时签名，安装包未签名，均未经 Apple 公证。</p></div>
 <div class="resources"><a href="${repo}/blob/main/CHANGELOG.md">更新日志 ${external}</a><a href="${r.sums}" download data-asset="sums">SHA-256 校验文件 ${icon('download')}</a></div>
 </section>
 <section class="faq wrap"><h2>常见问题</h2>
