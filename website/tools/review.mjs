@@ -10,7 +10,6 @@ const sizes = [
   [768, 1024], [390, 844], [375, 812],
 ];
 const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
-const latestAPI = /api\.github\.com\/repos\/wondersus\/PluginShelf\/releases?\/latest/i;
 
 async function settle(page) {
   await page.evaluate(async () => {
@@ -75,10 +74,9 @@ async function review(browser, width, height, colorScheme) {
     viewport: { width, height }, colorScheme, deviceScaleFactor: 1,
     locale: 'zh-CN', acceptDownloads: false,
   });
-  const run = { name, width, height, colorScheme, errors: [], releaseWarnings: [], screenshots: {} };
+  const run = { name, width, height, colorScheme, errors: [], screenshots: {} };
   const record = message => {
-    const bucket = latestAPI.test(message) ? run.releaseWarnings : run.errors;
-    if (!bucket.includes(message)) bucket.push(message);
+    if (!run.errors.includes(message)) run.errors.push(message);
   };
   try {
     const page = await context.newPage();
@@ -87,12 +85,17 @@ async function review(browser, width, height, colorScheme) {
     page.on('console', message => {
       if (message.type() === 'error') record(`控制台 ${message.location().url} ${message.text()}`);
     });
+    page.on('request', request => {
+      if (/^https?:/.test(request.url()) && new URL(request.url()).origin !== new URL(url).origin) {
+        record(`站外请求 ${request.url()}`);
+      }
+    });
     page.on('response', response => {
       if (response.status() >= 400) record(`HTTP ${response.status()} ${response.url()}`);
     });
     page.on('requestfailed', request => {
       const error = request.failure()?.errorText;
-      if (error !== 'net::ERR_ABORTED' || latestAPI.test(request.url())) {
+      if (error !== 'net::ERR_ABORTED') {
         record(`请求失败 ${error} ${request.url()}`);
       }
     });
@@ -128,7 +131,7 @@ try {
       const run = await review(browser, width, height, colorScheme);
       report.runs.push(run);
       console.log(run.name, run.ok ? '通过' : '需检查', '错误', run.errors.length,
-        'axe 违规规则', run.axe?.violations.length ?? '未检查', '版本接口提示', run.releaseWarnings.length);
+        'axe 违规规则', run.axe?.violations.length ?? '未检查');
       if (!run.ok) process.exitCode = 1;
     }
   }

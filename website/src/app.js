@@ -1,4 +1,3 @@
-import {parseRelease} from './release.js'
 const $=query=>document.querySelector(query)
 const $$=query=>[...document.querySelectorAll(query)]
 const root=document.documentElement, prefersDark=matchMedia('(prefers-color-scheme: dark)')
@@ -147,28 +146,3 @@ for(const b of $$('.zoom')) b.onclick=()=>{
   dialog.scrollLeft=0
 }
 dialog.onclick=e=>{if(e.target===dialog||e.target.closest('button'))dialog.close()}
-async function sync(){
- if (Date.now()-Number(root.dataset.checked)<6*3600_000) return
- const tag=$('[data-version]').textContent
- const key='release-'+tag
- let value
- try{
-   const cached=JSON.parse(localStorage.getItem(key))
-   if(Date.now()-cached?.when<3600000)value=cached.data
- }catch{}
- if(!value){
-   const response=await fetch('https://api.github.com/repos/wondersus/PluginShelf/releases/latest',{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(4500)})
-   if(!response.ok)return
-   value=await response.json()
-   if(parseRelease(value)){
-     try{localStorage.setItem(key,JSON.stringify({when:Date.now(),data:value}))}catch{}
-   }
- }
- const r=parseRelease(value)
- if(!r||r.tag.localeCompare(tag,'en',{numeric:true})<=0)return
- for(const b of $$('[data-version]'))b.textContent=r.tag
- for(const note of $$('[data-release]'))note.href=r.url
- for(const a of $$('[data-asset]'))a.href=a.dataset.asset==='sums'?r.sums:r[a.dataset.asset].href
- for(const el of $$('[data-bytes]'))el.textContent=(r[el.dataset.bytes].size/1e6).toFixed(2)+' MB'
-}
-window.addEventListener('load',()=>sync().catch(()=>{}))

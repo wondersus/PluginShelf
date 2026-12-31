@@ -1,14 +1,19 @@
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
+import {downloads, verifyDownloads} from './release.mjs'
 const url=process.argv[2]||'http://127.0.0.1:4173/'
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'})
 try{
  for(const width of [1440,390]){
    const page=await browser.newPage({viewport:{width,height:width===390?844:900},reducedMotion:'reduce',colorScheme:'light',hasTouch:width===390,isMobile:width===390})
    page.setDefaultTimeout(6500)
-   await page.goto(url,{waitUntil:'domcontentloaded'})
    const errors=[]
    page.on('pageerror',err=>errors.push(err.message))
+   page.on('request',req=>{
+     if(/^https?:/.test(req.url()) && new URL(req.url()).origin!==new URL(url).origin)errors.push(req.url())
+   })
+   await page.goto(url,{waitUntil:'domcontentloaded'})
    const verify=async selector=>assert.ok(await page.locator(selector).isVisible(),selector)
    await verify('html[data-theme=light]')
    await page.click('#mode')
@@ -57,18 +62,28 @@ try{
    await page.waitForURL(/#download$/)
    assert.equal(await page.locator('a[data-asset]').count(),4)
    const tag=await page.locator('.compat [data-version]').textContent()
-   const release='https://github.com/wondersus/PluginShelf/releases'
-   assert.equal(await page.locator('[data-release]').getAttribute('href'),release+'/tag/'+tag)
+   assert.equal(tag,downloads.tag)
+   assert.equal(await page.locator('[data-release]').getAttribute('href'),downloads.url)
    assert.equal(await page.locator('.primary').getAttribute('href'),await page.locator('.action.zip').getAttribute('href'))
+   const saved={}
    for(const a of await page.locator('a[data-asset]').all()){
-     const href=await a.getAttribute('href')
-     assert.ok(href.startsWith('https://github.com/wondersus/PluginShelf/releases/download/'))
      const type=await a.getAttribute('data-asset')
      const name=type==='sums'?'SHA256SUMS.txt':'PluginShelf-'+tag.slice(1)+'-universal.'+type
-     assert.equal(href,release+'/download/'+tag+'/'+name)
+     const href='./downloads/'+tag+'/'+name
+     assert.equal(await a.getAttribute('href'),href)
+     assert.notEqual(await a.getAttribute('download'),null)
+     const [file]=await Promise.all([page.waitForEvent('download',{timeout:30000}),width===390?a.tap():a.click()])
+     assert.equal(file.url(),new URL(href,url).href)
+     assert.equal(file.suggestedFilename(),name)
+     assert.equal(await file.failure(),null)
+     const bytes=await readFile(await file.path())
+     if(saved[type])assert.ok(bytes.equals(saved[type]))
+     saved[type]=bytes
+     await file.delete()
    }
+   verifyDownloads(saved.zip,saved.pkg,saved.sums)
    assert.deepEqual(errors,[])
-   console.log(width,'导航、主题、截图、键盘、FAQ、下载入口通过')
+   console.log(width,'导航、主题、截图、键盘、FAQ、四处直链下载和 SHA-256 校验通过')
    await page.close()
  }
 }finally{await browser.close()}
