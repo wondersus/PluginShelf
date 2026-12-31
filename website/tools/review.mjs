@@ -72,7 +72,7 @@ async function review(browser, width, height, colorScheme) {
   const name = `${width}x${height}-${colorScheme}`;
   const context = await browser.newContext({
     viewport: { width, height }, colorScheme, deviceScaleFactor: 1,
-    locale: 'zh-CN', acceptDownloads: false,
+    locale: 'zh-CN', acceptDownloads: false, hasTouch: width <= 768, isMobile: width <= 768,
   });
   const run = { name, width, height, colorScheme, errors: [], screenshots: {} };
   const record = message => {

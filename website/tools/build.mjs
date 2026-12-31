@@ -1,10 +1,11 @@
 import {mkdir,writeFile,copyFile,readFile,rm,rename,mkdtemp} from 'node:fs/promises'
+import {createHash} from 'node:crypto'
 import {constants} from 'node:fs'
 import {basename,join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {downloads as r,files,verifyDownloads} from './release.mjs'
-import {page} from '../src/page.mjs'
+import {page,compactImages} from '../src/page.mjs'
 import {chromium} from 'playwright-core'
 import sharp from 'sharp'
 process.chdir(fileURLToPath(new URL('../',import.meta.url)))
@@ -22,8 +23,19 @@ try {
  await mkdir(join(out,'assets'))
  const assets=['GoogleSansFlex-OFL.txt','MaterialSymbols-LICENSE.txt','deactivate.webp','filtered.webp','installers.webp','library-sm.webp','library.webp','light.webp','pluginshelf.png','receipts.webp','recognition.webp','sans.woff2','symbols.woff2']
  for(const name of assets)await copyFile('assets/'+name,join(out,'assets',name))
- for(const file of ['style.css','app.js'])await copyFile('src/'+file,join(out,file))
- await writeFile(join(out,'index.html'),page(r,origin))
+ for(const name of compactImages){
+  await sharp('assets/'+name+'.webp').resize(1200).webp({quality:88}).toFile(join(out,'assets',name+'-sm.webp'))
+ }
+ const logo=sharp('assets/pluginshelf.png')
+ await logo.clone().resize(128).webp({quality:93}).toFile(join(out,'assets/brand.webp'))
+ await logo.clone().resize(48).png().toFile(join(out,'assets/favicon.png'))
+ const hash=createHash('sha256')
+ for(const file of ['style.css','app.js']){
+  const bytes=await readFile('src/'+file)
+  hash.update(bytes)
+  await writeFile(join(out,file),bytes)
+ }
+ await writeFile(join(out,'index.html'),page(r,origin,hash.digest('hex').slice(0,10)))
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'})
  try {
   const tab=await browser.newPage({viewport:{width:1200,height:630}})

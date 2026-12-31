@@ -42,7 +42,22 @@ try{
    await verify('html[data-theme=light]')
    await page.click('.window')
    await verify('dialog[open]')
+   await page.locator('dialog img').evaluate(img=>img.decode())
+   const fit=await page.locator('dialog img').boundingBox()
+   assert.ok(fit.x>=0&&fit.x+fit.width<=width&&fit.y>=0&&fit.y+fit.height<=page.viewportSize().height)
+   await page.click('.magnify')
+   assert.ok((await page.locator('dialog img').boundingBox()).width>fit.width)
+   if(width===1440){
+     await page.mouse.move(720,450)
+     await page.mouse.down()
+     await page.mouse.move(600,430,{steps:5})
+     await page.mouse.up()
+     await verify('.viewer.large')
+   }
+   await page.click('.canvas')
+   await verify('.viewer:not(.large)')
    await page.keyboard.press('Escape')
+   assert.ok(await page.locator('.window').evaluate(el=>document.activeElement===el))
    if(width===390) await page.tap('#menu')
    await page.click('nav [href="#features"]')
    await page.waitForURL(/#features$/)
@@ -50,9 +65,19 @@ try{
      await page.click('#option'+i)
      await verify('#shot'+i)
      await verify('#desc'+i)
+     if(width===390){
+       const box=await page.locator('#shot'+i).boundingBox()
+       assert.ok(box.y>=0&&box.y+box.height<=844,'预览应与当前功能一起可见')
+     }
      await page.click('#shot'+i)
      await page.locator('dialog img').evaluate(img=>img.decode())
+     await verify('.viewer:not(.large)')
      await page.click('dialog button')
+   }
+   if(width===390){
+     await page.click('#option0')
+     assert.equal(await page.locator('#shot0').isVisible(),false)
+     await page.click('#option0')
    }
    await page.locator('#option0').press('ArrowDown')
    await verify('#shot1')
@@ -86,4 +111,12 @@ try{
    console.log(width,'导航、主题、截图、键盘、FAQ、四处直链下载和 SHA-256 校验通过')
    await page.close()
  }
+ const plain=await browser.newPage({viewport:{width:390,height:844},javaScriptEnabled:false})
+ await plain.goto(url)
+ for(const selector of ['nav','#desc4','#shot4','.primary','.action.pkg']){
+   assert.ok(await plain.locator(selector).isVisible(),selector)
+ }
+ assert.equal(await plain.locator('a[download]').count(),4)
+ await plain.close()
+ console.log('无脚本模式的导航、功能说明和下载入口通过')
 }finally{await browser.close()}
