@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {downloads, verifyDownloads} from './release.mjs'
+import {downloads, manifestSHA256, verifyDownloads} from './release.mjs'
 const url=process.argv[2]||'http://127.0.0.1:4173/'
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'})
 try{
@@ -94,7 +94,8 @@ try{
    for(const a of await page.locator('a[data-asset]').all()){
      const type=await a.getAttribute('data-asset')
      const name=type==='sums'?'SHA256SUMS.txt':'PluginShelf-'+tag.slice(1)+'-universal.'+type
-     const href='./downloads/'+tag+'/'+name
+     const revision=type==='pkg'?'':'?v='+manifestSHA256.slice(0,12)
+     const href='./downloads/'+tag+'/'+name+revision
      assert.equal(await a.getAttribute('href'),href)
      assert.notEqual(await a.getAttribute('download'),null)
      const [file]=await Promise.all([page.waitForEvent('download',{timeout:30000}),width===390?a.tap():a.click()])

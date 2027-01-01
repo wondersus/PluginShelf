@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { page } from '../src/page.mjs';
-import { downloads, files } from './release.mjs';
+import { downloads, files, manifestSHA256 } from './release.mjs';
 
 test('静态 HTML 的四个入口只下载本站同一版本的三个文件', () => {
   const html = page(downloads, '');
@@ -10,7 +10,8 @@ test('静态 HTML 的四个入口只下载本站同一版本的三个文件', ()
   const dmg = dir + name + '.dmg';
   assert.deepEqual(files, [dmg, dir + name + '.pkg', dir + 'SHA256SUMS.txt']);
   const links = [...html.matchAll(/href="([^"]+)" download data-asset=/g)];
-  assert.deepEqual(links.map(match => match[1]), [dmg, ...files]);
+  const version = '?v=' + manifestSHA256.slice(0, 12);
+  assert.deepEqual(links.map(match => match[1]), [dmg + version, dmg + version, files[1], files[2] + version]);
   assert.doesNotMatch(html, /\bzip\b|folder_zip/i);
   assert.match(html, /打开 DMG，将 PluginShelf 拖入「应用程序」/);
   assert.doesNotMatch(html, /api\.github\.com|\/releases\b/i);

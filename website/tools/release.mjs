@@ -18,8 +18,8 @@ function release(version, pkgSize, imageSize, format = 'zip') {
   };
 }
 
-export const downloads = release('2.0.0', 2583989, 3513541, 'dmg');
-export const manifestSHA256 = '21404e0703748888abffbe0fac7758e262a91a210f1b702481f6ad8dc6dd1c27';
+const packages = release('2.0.0', 2583989, 3658117, 'dmg');
+export const manifestSHA256 = 'db45506f252915c6fbbf6d66e4362907b55bcc9e5fb0b9a4168500314ff0a90c';
 
 // 保留历史发行元数据的校验接口。站点只使用 downloads。
 export const fallback = release('2.0.0', 2583989, 3474230);
@@ -47,13 +47,20 @@ export function parseRelease(value) {
   return result.pkg.size && result.zip.size ? result : null;
 }
 
-export const files = [downloads.dmg.href, downloads.pkg.href, downloads.sums];
+// 重制同版本镜像时刷新 URL，磁盘文件名保持不变。
+export const files = [packages.dmg.href, packages.pkg.href, packages.sums];
+const revision = '?v=' + manifestSHA256.slice(0, 12);
+export const downloads = {
+  ...packages,
+  dmg: { ...packages.dmg, href: packages.dmg.href + revision },
+  sums: packages.sums + revision,
+};
 
 export function verifyDownloads(dmg, pkg, sums) {
   const digest = bytes => createHash('sha256').update(bytes).digest('hex');
   if (digest(sums) !== manifestSHA256) throw Error('SHA256SUMS.txt 与正式版清单不符');
   const lines = new Set(sums.toString('utf8').trimEnd().split('\n'));
-  for (const [asset, bytes] of [[downloads.dmg, dmg], [downloads.pkg, pkg]]) {
+  for (const [asset, bytes] of [[packages.dmg, dmg], [packages.pkg, pkg]]) {
     const name = basename(asset.href);
     if (bytes.length !== asset.size || !lines.has(`${digest(bytes)}  ${name}`)) {
       throw Error(`${name} 的文件大小或 SHA-256 不符`);
